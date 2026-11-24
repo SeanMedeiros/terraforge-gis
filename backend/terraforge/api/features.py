@@ -212,7 +212,32 @@ def _coerce_props(ds: Dataset, props: dict) -> dict:
                 out[k] = v if isinstance(v, str) else str(v)
         except (ValueError, TypeError) as exc:
             raise HTTPException(422, f"Value {v!r} is not a valid {t} for field '{k}'") from exc
+    _check_geology(ds, out)
     return out
+
+
+def _check_geology(ds: Dataset, props: dict) -> None:
+    """Enforce ranges/domains of a bound geological schema on edited values.
+
+    Required and conditional rules are not enforced per edit (a feature is completed in
+    several steps); they are reported by the QC endpoint."""
+    g = (ds.metadata_ or {}).get("geology")
+    if not g:
+        return
+    from ..geology.schemas import check_value, schema_from_dict
+
+    schema = schema_from_dict(g["schema"])
+    inv = {v: k for k, v in g.get("field_map", {}).items()}
+    errs = []
+    for col, v in props.items():
+        sf = inv.get(col)
+        fdef = schema.field(sf) if sf else None
+        if fdef is not None:
+            m = check_value(fdef, v)
+            if m:
+                errs.append(m)
+    if errs:
+        raise HTTPException(422, "; ".join(errs))
 
 
 def _parse_geom(ds: Dataset, gj: dict | None):
