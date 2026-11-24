@@ -129,7 +129,7 @@ Last update: 2026-11-24 (session 5: Phase 4, part 2: geological cross-sections).
 ## Later phases
 | Phase | Status |
 |---|---|
-| 5 Geophysics (first validated workflow) | ⬜ |
+| 5 Geophysics (first validated workflow: magnetics) | ⬜ **next** |
 | 6 3D modelling (GemPy adapter) | ⬜ |
 | 7 Advanced processing, point clouds (PDAL) | ⬜ |
 | 8 Production readiness (auth, backups, packaging) | ⬜ |
