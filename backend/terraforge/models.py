@@ -1,0 +1,153 @@
+"""Relational / spatial data model.
+
+Design notes
+------------
+* Every dataset keeps a pointer to its preserved original upload
+  (``source_path``) plus a SHA-256 checksum — raw data is never modified.
+* Vector features keep **two** geometries:
+  ``geom_native`` — coordinates exactly as imported (or as edited, transformed
+  back into the native CRS), and ``geom_wgs84`` — EPSG:4326 copy used for
+  display, tiling and spatial queries.  The native CRS is stored as WKT on the
+  dataset so CRSs without an EPSG code are preserved without loss.
+* ``processing_runs`` is the provenance ledger.  Each derived dataset points to
+  the run that produced it.
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime, timezone
+
+from geoalchemy2 import Geometry
+from sqlalchemy import (
+    BigInteger,
+    DateTime,
+    Float,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+)
+from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from .db import Base
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def new_uuid() -> uuid.UUID:
+    return uuid.uuid4()
+
+
+class Project(Base):
+    __tablename__ = "projects"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=new_uuid)
+    name: Mapped[str] = mapped_column(String(255))
+    description: Mapped[str] = mapped_column(Text, default="")
+    crs: Mapped[str] = mapped_column(String(64), default="EPSG:4326")
+    # Saved project state (layer tree, styles, view, bookmarks...). See docs/project-format.md
+    state: Mapped[dict] = mapped_column(JSONB, default=dict)
+    state_schema_version: Mapped[int] = mapped_column(Integer, default=1)
+    # Autosave/recovery state — written continuously, never overwrites `state`.
+    autosave_state: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    autosave_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    metadata_: Mapped[dict] = mapped_column("metadata", JSONB, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    datasets: Mapped[list[Dataset]] = relationship(back_populates="project", cascade="all, delete-orphan")
+
+
+class Dataset(Base):
+    __tablename__ = "datasets"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=new_uuid)
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(255))
+    kind: Mapped[str] = mapped_column(String(16))  # vector | raster
+    # raw | corrected | processed | interpreted
+    data_status: Mapped[str] = mapped_column(String(16), default="raw")
+    source_filename: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    source_format: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    source_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    source_layer: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # Path (relative to data dir) of preserved original file(s)
+    source_path: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    # Path (relative to data dir) of working raster (COG) for rasters
+    storage_path: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    crs_wkt: Mapped[str | None] = mapped_column(Text, nullable=True)
+    crs_epsg: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    crs_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # How the CRS was established: "source" | "user_assigned"
+    crs_origin: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    geometry_type: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    feature_count: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    # [minx, miny, maxx, maxy]
+    bounds_native: Mapped[list | None] = mapped_column(JSONB, nullable=True)
+    bounds_wgs84: Mapped[list | None] = mapped_column(JSONB, nullable=True)
+    # field schema, raster band info, source metadata...
+    metadata_: Mapped[dict] = mapped_column("metadata", JSONB, default=dict)
+    produced_by_run_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("processing_runs.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    project: Mapped[Project] = relationship(back_populates="datasets")
+
+
+class Feature(Base):
+    __tablename__ = "features"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    dataset_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("datasets.id", ondelete="CASCADE"), index=True)
+    properties: Mapped[dict] = mapped_column(JSONB, default=dict)
+    geom_native = mapped_column(Geometry(geometry_type="GEOMETRY", srid=-1, spatial_index=False), nullable=True)
+    geom_wgs84 = mapped_column(Geometry(geometry_type="GEOMETRY", srid=4326, spatial_index=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class FeatureEdit(Base):
+    """Append-only audit log of vector edits."""
+
+    __tablename__ = "feature_edits"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    dataset_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("datasets.id", ondelete="CASCADE"), index=True)
+    feature_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    operation: Mapped[str] = mapped_column(String(16))  # insert | update | delete
+    before: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    after: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ProcessingRun(Base):
+    """Provenance ledger and asynchronous job record."""
+
+    __tablename__ = "processing_runs"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=new_uuid)
+    project_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    operation: Mapped[str] = mapped_column(String(128))
+    operation_version: Mapped[str] = mapped_column(String(32))
+    software_version: Mapped[str] = mapped_column(String(64))
+    library_versions: Mapped[dict] = mapped_column(JSONB, default=dict)
+    parameters: Mapped[dict] = mapped_column(JSONB, default=dict)
+    input_dataset_ids: Mapped[list] = mapped_column(JSONB, default=list)
+    output_dataset_ids: Mapped[list] = mapped_column(JSONB, default=list)
+    # queued | running | succeeded | failed | interrupted
+    status: Mapped[str] = mapped_column(String(16), default="queued")
+    progress: Mapped[float] = mapped_column(Float, default=0.0)
+    message: Mapped[str] = mapped_column(Text, default="")
+    warnings: Mapped[list] = mapped_column(JSONB, default=list)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

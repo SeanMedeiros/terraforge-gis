@@ -1,0 +1,30 @@
+"""Registry of processing operations."""
+
+from __future__ import annotations
+
+from .base import Operation
+from .reproject import RasterReprojectOp, VectorReprojectOp
+from .terrain import AspectOp, HillshadeOp, SlopeOp
+
+_OPS: dict[str, Operation] = {}
+
+
+def register(op: Operation) -> None:
+    if op.id in _OPS:
+        raise ValueError(f"Duplicate operation id {op.id}")
+    _OPS[op.id] = op
+
+
+for _cls in (HillshadeOp, SlopeOp, AspectOp, RasterReprojectOp, VectorReprojectOp):
+    register(_cls())
+
+
+def get_operation(op_id: str) -> Operation:
+    try:
+        return _OPS[op_id]
+    except KeyError as exc:
+        raise KeyError(f"Unknown operation {op_id}") from exc
+
+
+def list_operations() -> list[dict]:
+    return [op.describe() for op in _OPS.values()]

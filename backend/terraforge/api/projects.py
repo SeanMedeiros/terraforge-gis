@@ -1,0 +1,301 @@
+"""Project management: CRUD, save/autosave/recovery, validation, file export/import, duplication."""
+
+from __future__ import annotations
+
+import json
+import shutil
+import uuid
+from datetime import datetime, timezone
+
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi.responses import Response
+from sqlalchemy import select, text
+from sqlalchemy.orm import Session
+
+from .. import __version__
+from ..config import get_settings
+from ..db import get_db
+from ..models import Dataset, Project, utcnow
+from ..schemas import (
+    PROJECT_STATE_SCHEMA_VERSION,
+    ProjectCreate,
+    ProjectState,
+    ProjectUpdate,
+    dataset_out,
+    project_out,
+)
+from ..services.crs_service import CRSError, parse_crs
+from ..services.storage import StorageError, abs_from_data, resolve_inside, sha256_file
+from .deps import get_project
+
+router = APIRouter(prefix="/api/projects", tags=["projects"])
+
+PROJECT_FILE_FORMAT = "terraforge-project"
+PROJECT_FILE_VERSION = 1
+MAX_STATE_BYTES = 5 * 1024 * 1024
+
+
+def _check_crs(code: str) -> str:
+    try:
+        parse_crs(code)
+    except CRSError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return code
+
+
+def _check_state_size(state: dict) -> None:
+    if len(json.dumps(state)) > MAX_STATE_BYTES:
+        raise HTTPException(413, "Project state too large; large data must live in datasets, not project state")
+
+
+@router.get("")
+def list_projects(db: Session = Depends(get_db)):
+    rows = db.scalars(select(Project).order_by(Project.updated_at.desc())).all()
+    return [project_out(p, include_state=False) | {"dataset_count": len(p.datasets)} for p in rows]
+
+
+@router.post("", status_code=201)
+def create_project(body: ProjectCreate, db: Session = Depends(get_db)):
+    p = Project(name=body.name, description=body.description, crs=_check_crs(body.crs), state={},
+                state_schema_version=PROJECT_STATE_SCHEMA_VERSION)
+    db.add(p)
+    db.commit()
+    db.refresh(p)
+    return project_out(p)
+
+
+@router.get("/{project_id}")
+def get_one(project: Project = Depends(get_project)):
+    return project_out(project) | {"datasets": [dataset_out(d) for d in project.datasets]}
+
+
+@router.patch("/{project_id}")
+def update_project(body: ProjectUpdate, project: Project = Depends(get_project), db: Session = Depends(get_db)):
+    if body.name is not None:
+        project.name = body.name
+    if body.description is not None:
+        project.description = body.description
+    if body.crs is not None:
+        project.crs = _check_crs(body.crs)
+    if body.metadata is not None:
+        project.metadata_ = body.metadata
+    db.commit()
+    db.refresh(project)
+    return project_out(project)
+
+
+@router.delete("/{project_id}", status_code=204)
+def delete_project(project: Project = Depends(get_project), db: Session = Depends(get_db)):
+    ids = [d.id for d in project.datasets]
+    db.delete(project)
+    db.commit()
+    for did in ids:
+        shutil.rmtree(resolve_inside(get_settings().datasets_dir, str(did)), ignore_errors=True)
+    return Response(status_code=204)
+
+
+@router.put("/{project_id}/state")
+def save_state(body: ProjectState, project: Project = Depends(get_project), db: Session = Depends(get_db)):
+    _check_state_size(body.state)
+    project.state = body.state
+    project.state_schema_version = PROJECT_STATE_SCHEMA_VERSION
+    project.autosave_state = None
+    project.autosave_at = None
+    project.updated_at = utcnow()
+    db.commit()
+    db.refresh(project)
+    return project_out(project)
+
+
+@router.put("/{project_id}/autosave")
+def autosave(body: ProjectState, project: Project = Depends(get_project), db: Session = Depends(get_db)):
+    _check_state_size(body.state)
+    now = datetime.now(timezone.utc)
+    # Raw UPDATE so that updated_at is not bumped: an autosave is not a save.
+    db.execute(
+        text("UPDATE projects SET autosave_state = CAST(:s AS jsonb), autosave_at = :t WHERE id = :id"),
+        {"s": json.dumps(body.state), "t": now, "id": str(project.id)},
+    )
+    db.commit()
+    return {"autosave_at": now.isoformat()}
+
+
+@router.get("/{project_id}/recovery")
+def get_recovery(project: Project = Depends(get_project)):
+    if project.autosave_state is None:
+        raise HTTPException(404, "No recovery state")
+    return {"state": project.autosave_state, "autosave_at": project.autosave_at.isoformat() if project.autosave_at else None}
+
+
+@router.delete("/{project_id}/recovery", status_code=204)
+def discard_recovery(project: Project = Depends(get_project), db: Session = Depends(get_db)):
+    db.execute(text("UPDATE projects SET autosave_state = NULL, autosave_at = NULL WHERE id = :id"), {"id": str(project.id)})
+    db.commit()
+    return Response(status_code=204)
+
+
+def _referenced_dataset_ids(state: dict) -> set[str]:
+    out: set[str] = set()
+
+    def walk(nodes):
+        for n in nodes or []:
+            if isinstance(n, dict):
+                if n.get("datasetId"):
+                    out.add(str(n["datasetId"]))
+                walk(n.get("children"))
+
+    walk(state.get("layers"))
+    return out
+
+
+@router.get("/{project_id}/validate")
+def validate_project(verify_checksums: bool = False, project: Project = Depends(get_project), db: Session = Depends(get_db)):
+    issues: list[dict] = []
+    ds_by_id = {str(d.id): d for d in project.datasets}
+    for ref in _referenced_dataset_ids(project.state or {}):
+        if ref not in ds_by_id:
+            issues.append({"level": "error", "message": f"Layer references missing dataset {ref}"})
+    for d in project.datasets:
+        if d.source_path:
+            try:
+                p = abs_from_data(d.source_path)
+            except StorageError:
+                p = None
+            if p is None or not p.exists():
+                issues.append({"level": "error", "dataset": str(d.id), "message": f"Original source file missing for {d.name}"})
+            elif verify_checksums and d.source_sha256 and p.suffix.lower() != ".shp":
+                if sha256_file(p) != d.source_sha256:
+                    issues.append({"level": "error", "dataset": str(d.id), "message": f"Checksum mismatch for {d.name}"})
+        if d.kind == "raster":
+            if not d.storage_path or not abs_from_data(d.storage_path).exists():
+                issues.append({"level": "error", "dataset": str(d.id), "message": f"Raster storage missing for {d.name}"})
+        if d.crs_origin == "user_assigned":
+            issues.append({"level": "info", "dataset": str(d.id), "message": f"CRS of {d.name} was assigned by the user"})
+        if (d.metadata_ or {}).get("validation", {}).get("invalid_count"):
+            n = d.metadata_["validation"]["invalid_count"]
+            issues.append({"level": "warning", "dataset": str(d.id), "message": f"{d.name}: {n} invalid geometries"})
+    return {"valid": not any(i["level"] == "error" for i in issues), "issues": issues}
+
+
+@router.get("/{project_id}/export")
+def export_project_file(project: Project = Depends(get_project)):
+    doc = {
+        "format": PROJECT_FILE_FORMAT,
+        "format_version": PROJECT_FILE_VERSION,
+        "state_schema_version": project.state_schema_version,
+        "software": f"terraforge-gis {__version__}",
+        "exported_at": datetime.now(timezone.utc).isoformat(),
+        "project": {
+            "id": str(project.id),
+            "name": project.name,
+            "description": project.description,
+            "crs": project.crs,
+            "metadata": project.metadata_ or {},
+        },
+        "state": project.state or {},
+        # References only — scientific data is never embedded in the project file.
+        "datasets": [
+            {
+                "id": str(d.id),
+                "name": d.name,
+                "kind": d.kind,
+                "data_status": d.data_status,
+                "source_filename": d.source_filename,
+                "source_sha256": d.source_sha256,
+                "source_path": d.source_path,
+                "storage_path": d.storage_path,
+                "crs_wkt": d.crs_wkt,
+                "produced_by_run_id": str(d.produced_by_run_id) if d.produced_by_run_id else None,
+            }
+            for d in project.datasets
+        ],
+    }
+    safe = "".join(c if c.isalnum() or c in "-_" else "_" for c in project.name)
+    return Response(
+        json.dumps(doc, indent=2),
+        media_type="application/json",
+        headers={"Content-Disposition": f'attachment; filename="{safe}.tfproj.json"'},
+    )
+
+
+@router.post("/import", status_code=201)
+async def import_project_file(file: UploadFile = File(...), db: Session = Depends(get_db)):
+    raw = await file.read(MAX_STATE_BYTES * 2 + 1)
+    if len(raw) > MAX_STATE_BYTES * 2:
+        raise HTTPException(413, "Project file too large")
+    try:
+        doc = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise HTTPException(422, f"Invalid JSON: {exc}") from exc
+    if doc.get("format") != PROJECT_FILE_FORMAT:
+        raise HTTPException(422, "Not a TerraForge project file")
+    if int(doc.get("format_version", 0)) > PROJECT_FILE_VERSION:
+        raise HTTPException(422, "Project file was written by a newer version")
+    pj = doc.get("project", {})
+    existing = db.get(Project, uuid.UUID(pj["id"])) if pj.get("id") else None
+    if existing is not None:
+        # Re-open the existing project and apply the stored state
+        existing.state = doc.get("state", {})
+        existing.updated_at = utcnow()
+        db.commit()
+        target = existing
+    else:
+        target = Project(name=pj.get("name", "Imported project"), description=pj.get("description", ""),
+                         crs=_check_crs(pj.get("crs", "EPSG:4326")), state=doc.get("state", {}),
+                         metadata_=pj.get("metadata", {}))
+        db.add(target)
+        db.commit()
+    db.refresh(target)
+    known = {str(d.id) for d in target.datasets}
+    missing = [d for d in doc.get("datasets", []) if d["id"] not in known]
+    return project_out(target) | {
+        "missing_datasets": missing,
+        "note": "Datasets are referenced, not embedded. Missing datasets must be re-imported." if missing else None,
+    }
+
+
+@router.post("/{project_id}/duplicate", status_code=201)
+def duplicate_project(project: Project = Depends(get_project), db: Session = Depends(get_db)):
+    new = Project(name=f"{project.name} (copy)", description=project.description, crs=project.crs,
+                  metadata_=dict(project.metadata_ or {}), state={})
+    db.add(new)
+    db.flush()
+    idmap: dict[str, str] = {}
+    settings = get_settings()
+    for d in project.datasets:
+        nid = uuid.uuid4()
+        idmap[str(d.id)] = str(nid)
+        src_dir = resolve_inside(settings.datasets_dir, str(d.id))
+        dst_dir = resolve_inside(settings.datasets_dir, str(nid))
+        if src_dir.exists():
+            shutil.copytree(src_dir, dst_dir)
+
+        def remap(p: str | None) -> str | None:
+            return p.replace(str(d.id), str(nid), 1) if p else p
+
+        nd = Dataset(
+            id=nid, project_id=new.id, name=d.name, kind=d.kind, data_status=d.data_status,
+            source_filename=d.source_filename, source_format=d.source_format, source_sha256=d.source_sha256,
+            source_layer=d.source_layer, source_path=remap(d.source_path), storage_path=remap(d.storage_path),
+            crs_wkt=d.crs_wkt, crs_epsg=d.crs_epsg, crs_name=d.crs_name, crs_origin=d.crs_origin,
+            geometry_type=d.geometry_type, feature_count=d.feature_count, bounds_native=d.bounds_native,
+            bounds_wgs84=d.bounds_wgs84, metadata_=dict(d.metadata_ or {}) | {"duplicated_from": str(d.id)},
+            produced_by_run_id=d.produced_by_run_id,
+        )
+        db.add(nd)
+        db.flush()
+        db.execute(
+            text(
+                "INSERT INTO features (dataset_id, properties, geom_native, geom_wgs84, created_at, updated_at) "
+                "SELECT :new, properties, geom_native, geom_wgs84, created_at, updated_at FROM features "
+                "WHERE dataset_id = :old ORDER BY id"
+            ),
+            {"new": str(nid), "old": str(d.id)},
+        )
+    state_json = json.dumps(project.state or {})
+    for old, newid in idmap.items():
+        state_json = state_json.replace(old, newid)
+    new.state = json.loads(state_json)
+    db.commit()
+    db.refresh(new)
+    return project_out(new)

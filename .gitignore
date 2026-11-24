@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+node_modules/
+frontend/dist/
+backend/var/
+var/
+*.egg-info/
+.env
+e2e-artifacts/
