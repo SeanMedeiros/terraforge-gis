@@ -1,0 +1,39 @@
+# TerraForge GIS — self-hosted deployment.
+#   cp .env.example .env   (set a strong POSTGRES_PASSWORD)
+#   docker compose up -d --build
+#   open http://localhost:8000
+services:
+  db:
+    image: postgis/postgis:16-3.4
+    environment:
+      POSTGRES_DB: terraforge
+      POSTGRES_USER: terraforge
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U terraforge -d terraforge"]
+      interval: 5s
+      retries: 20
+    restart: unless-stopped
+
+  app:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      TERRAFORGE_DATABASE_URL: postgresql+psycopg://terraforge:${POSTGRES_PASSWORD}@db:5432/terraforge
+      TERRAFORGE_DATA_DIR: /data
+      TERRAFORGE_MAX_UPLOAD_BYTES: ${TERRAFORGE_MAX_UPLOAD_BYTES:-2147483648}
+      TERRAFORGE_JOB_WORKERS: ${TERRAFORGE_JOB_WORKERS:-2}
+      TERRAFORGE_CORS_ORIGINS: ${TERRAFORGE_CORS_ORIGINS:-http://localhost:8000}
+    volumes:
+      - tfdata:/data
+    ports:
+      - "${TERRAFORGE_PORT:-8000}:8000"
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  tfdata:

@@ -66,7 +66,8 @@ def test_vector_import_preserves_coordinates_and_attributes(client, project):
     np.testing.assert_allclose(out["dip"].values, src["dip"].values)
     assert list(out["station"]) == list(src["station"])
     # WGS84 display geometry is consistent with PROJ
-    f = client.get(f"/api/datasets/{ds['id']}/features/{client.get(f'/api/datasets/{ds['id']}/features', params={'limit': 1}).json()['features'][0]['id']}").json()
+    first_id = client.get(f"/api/datasets/{ds['id']}/features", params={"limit": 1}).json()["features"][0]["id"]
+    f = client.get(f"/api/datasets/{ds['id']}/features/{first_id}").json()
     lon, lat = TO_WGS.transform(*f["geometry_native"]["coordinates"][:2])
     assert f["geometry"]["coordinates"][0] == pytest.approx(lon, abs=1e-9)
     assert f["geometry"]["coordinates"][1] == pytest.approx(lat, abs=1e-9)

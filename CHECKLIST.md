@@ -1,0 +1,89 @@
+# Development checklist
+
+Legend:
+- ✅ implemented and covered by automated tests.
+- ☑️ implemented and verified manually or in the browser E2E run, without dedicated unit tests.
+- 🟡 partial (limits noted).
+- ⬜ not started.
+
+Last update: 2026-11-24 (session 1).
+
+## Phase 0–1 — Environment & architecture
+| Item | Status | Notes |
+|---|---|---|
+| Repository structure, git | ✅ | |
+| Architecture document | ✅ | docs/architecture.md |
+| Database schema + Alembic migration | ✅ | `0001_initial_schema` |
+| Dependency licence audit | ✅ | scripts/license_report.py → docs/dependency-licenses.md |
+| Licence choice | ✅ | AGPL-3.0-or-later, docs/licensing.md |
+
+## Phase 2 — Functional GIS foundation
+| Item | Status | Notes |
+|---|---|---|
+| App shell (menu, toolbar, panels, status bar) | ☑️ | |
+| Map canvas: pan / zoom / rotation | ☑️ | MapLibre GL JS 6 |
+| Scale bar, editable scale 1:N, north arrow | ✅ | scale maths unit-tested |
+| Cursor coordinates (DD, DMS, any CRS) | ☑️ | projected read-out via proj4js (display only) |
+| Extent history, bookmarks | ☑️ | |
+| Layer tree: groups, DnD order, visibility, opacity, rename, remove | ☑️ | |
+| Vector symbology: single / categorized / graduated | ✅ | expression builder unit-tested |
+| Raster rendering: pseudocolor, RGB, stretch, histogram | ✅ | tile rendering tested |
+| Attribute filter (map + table) | ✅ | |
+| Layer metadata, statistics, provenance views | ☑️ | stats endpoint tested |
+| Import wizard (inspect, CRS check, field map, preview, summary) | ✅ | GPKG, SHP(.zip), GeoJSON, CSV, GeoTIFF tested; KML/GPX/GML/FGB via the same OGR path, not individually tested |
+| Original-file preservation + SHA-256 | ✅ | |
+| Missing-CRS handling (explicit, recorded) | ✅ | |
+| Vector tiles (MVT from PostGIS) | ✅ | |
+| Raster tiles (COG + overviews) | ✅ | |
+| Identify (vector + raster) | ✅ | |
+| Spatial selection (click, box) | ✅ | box select via API (exact) |
+| Attribute table (paging, sort, filter, selection, zoom) | ☑️ | |
+| Geodesic measurement (distance, area) | ✅ | Karney / geographiclib |
+| CRS search, info, coordinate transformation tool | ✅ | |
+| Vector editing: create / modify vertices / delete | ✅ | API tested; UI exercised in E2E |
+| Snapping (vertex) | ☑️ | vertex-only, active layer, ≤5000 features in view |
+| Undo / redo | ☑️ | session-scoped; id remapping on re-create |
+| Geometry validation, type check, topology warnings | ✅ | overlap check for polygons only |
+| Attribute typing, add field | ✅ | no rename/delete field yet |
+| Edit audit log | ✅ | |
+| Project save / open / autosave / recovery | ✅ | |
+| Project validation, duplication, file export/import | ✅ | |
+| Export: GPKG, GeoJSON, FGB, SHP(.zip + mapping), CSV, COG | ✅ | |
+| XYZ / WMS service layers | 🟡 | manual URL and layer name; no GetCapabilities browser yet |
+| WFS, WMTS, OGC API, STAC | ⬜ | |
+| Multiple map views | ⬜ | |
+| Authentication / multi-user | ⬜ | single-user/trusted-network deployment only (see SECURITY.md) |
+
+## Processing engine
+| Item | Status | Notes |
+|---|---|---|
+| Operation registry, schema-driven UI, validation endpoint | ✅ | |
+| Async job runner, progress, interruption marking | ✅ | in-process thread pool |
+| Provenance (params, versions, inputs, outputs, lineage, JSON export) | ✅ | |
+| Hillshade / slope / aspect (Horn) | ✅ | analytic reference tests; block processing equivalence test |
+| Raster reprojection | ✅ | |
+| Vector reprojection | ✅ | compared with pyproj to 1e-10 |
+| Raster calculator, clip, resample, contours | ⬜ | Phase 7 |
+
+## Later phases
+| Phase | Status |
+|---|---|
+| 3 Geological mapping (schemas, geological symbology, structural symbols, layouts/PDF) | ⬜ |
+| 4 Boreholes & cross-sections | ⬜ |
+| 5 Geophysics (first validated workflow) | ⬜ |
+| 6 3D modelling (GemPy adapter) | ⬜ |
+| 7 Advanced processing, point clouds (PDAL) | ⬜ |
+| 8 Production readiness (auth, backups, packaging) | ⬜ |
+
+## Deployment
+| Item | Status | Notes |
+|---|---|---|
+| Native install (PostgreSQL/PostGIS + uvicorn) | ✅ | tested |
+| Dockerfile + docker-compose.yml | 🟡 | written, **not executed** (no Docker daemon in dev environment) |
+| Synthetic sample data + demo project seeder | ✅ | |
+
+## Known limitations (current)
+- Map display uses Web Mercator (EPSG:3857). Data storage, editing and processing use native CRSs. Polar areas above ~85° cannot be displayed.
+- Vector tiles are regenerated on every request (no tile cache yet).
+- Labels are not rendered yet: offline glyphs need to be bundled.
+- Undo history is lost on page reload. The audit log on the server is permanent.

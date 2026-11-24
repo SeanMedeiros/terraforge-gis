@@ -1,0 +1,46 @@
+# Project file format (`.tfproj.json`)
+
+A JSON document. It holds **references** to datasets, never the data itself.
+
+```jsonc
+{
+  "format": "terraforge-project",
+  "format_version": 1,
+  "state_schema_version": 1,
+  "software": "terraforge-gis 0.1.0",
+  "exported_at": "2026-11-24T15:00:00Z",
+  "project": { "id": "uuid", "name": "...", "description": "...", "crs": "EPSG:31983", "metadata": {} },
+  "state": {
+    "layers": [                       // top of the list = drawn on top
+      { "id": "g1", "type": "group", "name": "Geology", "visible": true, "expanded": true, "children": [ /* layers */ ] },
+      { "id": "a1", "type": "layer", "kind": "vector", "datasetId": "uuid", "name": "Faults",
+        "visible": true, "opacity": 1,
+        "vectorStyle": { "mode": "single|categorized|graduated", "fill": "#hex", "fillOpacity": 0.5,
+                         "stroke": "#hex", "strokeWidth": 1, "pointRadius": 4,
+                         "field": "unit_code", "categories": [{ "value": "Pmq", "color": "#hex" }],
+                         "classes": [{ "min": 0, "max": 10, "color": "#hex" }], "ramp": "viridis" },
+        "filter": { "field": "dip", "op": "gt", "value": "50" } },
+      { "id": "r1", "type": "layer", "kind": "raster", "datasetId": "uuid", "name": "DEM", "visible": true, "opacity": 1,
+        "rasterStyle": { "mode": "pseudocolor|rgb", "bands": [1], "cmap": "terrain", "vmin": [700], "vmax": [1100], "resampling": "bilinear" } },
+      { "id": "s1", "type": "layer", "kind": "xyz|wms", "name": "OSM", "visible": true, "opacity": 1,
+        "service": { "url": "...", "layers": "...", "attribution": "...", "version": "1.3.0" } }
+    ],
+    "view": { "center": [lon, lat], "zoom": 12.5, "bearing": 0, "pitch": 0 },
+    "bookmarks": [{ "id": "b1", "name": "...", "view": { /* as above */ } }],
+    "displayCrs": "EPSG:31983",
+    "coordFormat": "dd|dms|crs"
+  },
+  "datasets": [
+    { "id": "uuid", "name": "...", "kind": "vector", "data_status": "raw", "source_filename": "...",
+      "source_sha256": "...", "source_path": "datasets/<id>/source/...", "storage_path": null,
+      "crs_wkt": "...", "produced_by_run_id": "uuid" }
+  ]
+}
+```
+
+## Rules
+
+- Readers reject files whose `format_version` is newer than they support.
+- When a project file is imported, the datasets it references that are missing on the server are reported as `missing_datasets`. Layers that reference them fail validation until the data is re-imported.
+- The size of the state is limited to 5 MB. Large data belongs in datasets.
+- Version history: v1 (2026-11): initial format.

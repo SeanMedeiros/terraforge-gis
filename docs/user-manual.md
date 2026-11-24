@@ -1,0 +1,98 @@
+# User manual (v0.1)
+
+## 1. Projects
+
+- **Start screen**:
+  - Create a project (name, description, project CRS).
+  - Open an existing one.
+  - Open a `.tfproj.json` file.
+- **Project ▸ Save** (Ctrl+S) stores the layer tree, styles, view and bookmarks.
+  - Changes are autosaved separately every few seconds.
+  - If the browser or server stops unexpectedly, reopening the project offers to **recover** the autosaved state.
+- **Project ▸ Validate** checks that:
+  - every layer references an existing dataset;
+  - the original files exist and still match their SHA-256 checksums.
+- **Project ▸ Save as copy** duplicates the project, its datasets and their files.
+
+## 2. Adding data
+
+**Layer ▸ Add data** (Ctrl+I), or drop files on the wizard.
+
+1. Files are uploaded and **inspected**: format, layers, CRS, fields and a preview.
+2. For a GeoPackage, tick the layers to import.
+3. For CSV/XYZ tables, choose the X, Y and optional Z columns.
+4. If the source has **no CRS**, you must pick the CRS the coordinates were recorded in. Nothing is guessed, and the choice is recorded in provenance.
+5. **Import** shows a summary with feature counts, invalid geometries and rows without coordinates.
+
+Rasters are added beneath vector layers. Original files are kept unchanged. Download one from *Layer properties ▸ Metadata*.
+
+## 3. Navigating
+
+- Mouse: wheel to zoom, drag to pan, right-drag to rotate.
+- Click the north arrow to reset the rotation.
+- Type a scale (e.g. `1:25000`) in the status bar.
+- Toolbar arrows give the previous and next extent.
+- **Bookmarks** save named views with the project.
+- Coordinate display (click *Project CRS* in the status bar): decimal degrees, DMS, or any EPSG CRS.
+
+## 4. Layers
+
+- **Visibility** with the eye icon. **Order** by drag-and-drop or the arrows.
+- **Groups**: drop a layer onto a group's middle area.
+- **Rename** by double-clicking the name.
+- **Layer properties** (double-click the row):
+  - Symbology:
+    - single symbol, categorized (*Classify* uses a `color` attribute when present), or graduated (equal interval);
+    - for rasters, pseudocolor or RGB, min/max or 2–98 % stretch, and a histogram.
+  - Filter.
+  - Metadata (CRS and its origin, extent, source and checksum, fields).
+  - Statistics.
+  - Provenance.
+- **Removing a layer** asks whether to also delete the dataset permanently.
+
+## 5. Inspecting
+
+- **Identify** (i): click to list attributes of visible vector features and raster pixel values.
+- **Select**: click, Shift+click or drag a box on the **active** layer. Selections are highlighted on the map and in the attribute table.
+- **Attribute table**:
+  - Sort by clicking a header; page through rows.
+  - *Selected only* and the layer filter restrict the rows.
+  - Double-click a row to zoom to the feature.
+- **Measure distance or area**: click vertices, double-click to finish, Esc to clear. Results are geodesic (WGS 84).
+
+## 6. Editing vector layers
+
+1. Select a vector layer and press the **pencil** icon to start editing.
+2. **Add feature**: click vertices, then double-click or press Enter to finish. Backspace removes the last vertex; Esc cancels. Points are created with a single click.
+3. An attribute form opens after each new feature. Values are validated against the field types.
+4. **Modify** mode:
+   - Click a feature.
+   - Drag a vertex to move it.
+   - Drag a midpoint to insert a vertex.
+   - Alt+click a vertex to delete it.
+   - Every change is saved immediately.
+5. **Delete** removes the selected feature(s).
+6. **Undo/Redo** apply to this session's edits.
+7. **Snapping** (magnet icon) snaps to vertices of the layer within 10 px.
+8. Invalid geometries (e.g. self-intersections) are refused with an explanation. Overlapping polygons produce a topology warning.
+9. In the attribute table during editing, double-click a cell to edit it, or use *Add field*.
+
+All edits are logged on the server. Original source files are never modified.
+
+## 7. Processing
+
+Open the **Processing toolbox** and pick an operation. Inputs and parameters are validated live, and warnings explain the assumptions (e.g. z-factor). Jobs run in the background. Outputs are added to the map as *processed* datasets.
+
+The **Processing history** lists every run with its parameters, software and library versions, warnings and errors. *Layer properties ▸ Provenance* shows the full lineage of a dataset and exports it as JSON.
+
+Available operations:
+- Hillshade, slope, aspect: see `docs/scientific/terrain-derivatives.md`.
+- Raster and vector reprojection.
+
+## 8. Exporting
+
+*Layer ▸ Export layer*. Formats: GeoPackage, GeoJSON, FlatGeobuf, Shapefile (.zip), CSV+WKT, and COG GeoTIFF for rasters. Vectors can be exported in another CRS (a true transformation).
+
+## 9. Coordinate transformation tool
+
+*Tools ▸ Coordinate transformation*: transform a list of coordinates between any two CRSs. The tool shows the PROJ pipeline and its accuracy.
