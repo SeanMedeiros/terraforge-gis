@@ -1,9 +1,9 @@
 import { create } from 'zustand';
 import type {
-  LayoutDoc, Bookmark, Dataset, GroupNode, LayerItem, LayerNode, ProjectFull, ProjectStateDoc, RasterStyle, VectorStyle, ViewState,
+  LayoutDoc, SectionDoc, Bookmark, Dataset, GroupNode, LayerItem, LayerNode, ProjectFull, ProjectStateDoc, RasterStyle, VectorStyle, ViewState,
 } from '../api/types';
 
-export type Tool = 'pan' | 'identify' | 'measure-line' | 'measure-area' | 'select' | 'edit';
+export type Tool = 'pan' | 'identify' | 'measure-line' | 'measure-area' | 'select' | 'edit' | 'section-line';
 
 export interface Toast { id: number; kind: 'info' | 'error' | 'success' | 'warning'; text: string }
 
@@ -87,12 +87,14 @@ interface State {
   tool: Tool;
   selection: { layerId: string; ids: number[] } | null;
   edit: EditSession | null;
-  panels: { attributes: string | null; identify: boolean; processing: boolean; history: boolean; bookmarks: boolean; structural: boolean; boreholes: boolean };
+  panels: { attributes: string | null; identify: boolean; processing: boolean; history: boolean; bookmarks: boolean; structural: boolean; boreholes: boolean; sections: boolean };
   dialog: { kind: string; payload?: unknown } | null;
   toasts: Toast[];
   tileVersion: Record<string, number>;
   cursor: { lon: number; lat: number } | null;
   jumpRequest: { bounds?: [number, number, number, number]; view?: Partial<ViewState>; n: number } | null;
+  sections: SectionDoc[];
+  setSections: (s: SectionDoc[]) => void;
 
   loadProject: (p: ProjectFull, stateOverride?: ProjectStateDoc) => void;
   closeProject: () => void;
@@ -183,12 +185,14 @@ export const useStore = create<State>((set, get) => ({
   tool: 'pan',
   selection: null,
   edit: null,
-  panels: { attributes: null, identify: false, processing: false, history: false, bookmarks: false, structural: false, boreholes: false },
+  panels: { attributes: null, identify: false, processing: false, history: false, bookmarks: false, structural: false, boreholes: false, sections: false },
   dialog: null,
   toasts: [],
   tileVersion: {},
   cursor: null,
   jumpRequest: null,
+  sections: [],
+  setSections: (sections) => set({ sections }),
 
   loadProject: (p, override) => {
     const st = override ?? p.state ?? {};
@@ -209,11 +213,12 @@ export const useStore = create<State>((set, get) => ({
       selection: null,
       edit: null,
       tool: 'pan',
-      panels: { attributes: null, identify: false, processing: false, history: false, bookmarks: false, structural: false, boreholes: false },
+      panels: { attributes: null, identify: false, processing: false, history: false, bookmarks: false, structural: false, boreholes: false, sections: false },
       jumpRequest: st.view ? { view: st.view, n: jumpSeq++ } : null,
+      sections: [],
     });
   },
-  closeProject: () => set({ project: null, datasets: {}, layers: [], selection: null, edit: null, dirty: false, dialog: null }),
+  closeProject: () => set({ project: null, datasets: {}, layers: [], sections: [], selection: null, edit: null, dirty: false, dialog: null }),
   serialize: () => {
     const s = get();
     return { layers: s.layers, view: s.view, bookmarks: s.bookmarks, layouts: s.layouts, displayCrs: s.displayCrs, coordFormat: s.coordFormat };

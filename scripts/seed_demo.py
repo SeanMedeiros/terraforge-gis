@@ -153,6 +153,19 @@ def main() -> None:
              "bookmarks": [{"id": uid(), "name": "Granite intrusion (synthetic)", "view": {"center": [-43.9585, -19.9468], "zoom": 14, "bearing": 0, "pitch": 0}}],
              "displayCrs": "EPSG:31983", "coordFormat": "crs"}
     c.put(f"/api/projects/{pid}/state", json={"state": state}).raise_for_status()
+
+    # Cross-section A-A' through SYN-DH-04 and SYN-DH-03 (holes drilled roughly along the section azimuth)
+    h4, h3 = (606300.0, 7795500.0), (605200.0, 7796800.0)
+    dx, dy = h3[0] - h4[0], h3[1] - h4[1]
+    line = [[h4[0] - 0.8 * dx, h4[1] - 0.8 * dy], [h3[0] + 1.2 * dx, h3[1] + 1.2 * dy]]
+    sec = c.post(f"/api/projects/{pid}/sections", json={
+        "name": "A–A′", "crs": "EPSG:31983", "line_crs": "EPSG:31983", "line": line, "width": 600,
+        "settings": {"dem_id": dem["id"], "layer_ids": [units["id"], faults["id"], struct["id"]], "borehole_dataset_ids": [bh["id"]],
+                     "interval_table": "lithology", "interval_field": "LITH", "azimuth_reference_default": "true_north"},
+        "display": {"ve": 2}}).raise_for_status().json()
+    data = c.get(f"/api/sections/{sec['id']}/data").raise_for_status().json()
+    print(f"Section {sec['name']}: {data['length']:.0f} m, {len(data['boreholes'])} holes, {len(data['structures'])} measurements, "
+          f"{len(data['line_crossings'])} crossings (no interpretation is seeded)")
     print(f"Demo project created: {pid}")
 
 

@@ -9,6 +9,7 @@ import { NewGeoLayerDialog, OrientationConverter } from './components/GeologyDia
 import { StructuralPanel } from './components/StructuralPanel';
 import { LayoutComposer } from './components/LayoutComposer';
 import { BoreholeImportWizard, BoreholesPanel, LogViewer } from './components/Boreholes';
+import { NewSectionDialog, SectionsPanel, SectionViewer, loadSections } from './components/Sections';
 import { LayerPanel } from './components/LayerPanel';
 import { LayerProperties } from './components/LayerProperties';
 import { MenuBar } from './components/MenuBar';
@@ -53,6 +54,8 @@ function DialogHost() {
     case 'layout': return <LayoutComposer payload={p} onClose={close} />;
     case 'bh-import': return <BoreholeImportWizard onClose={close} />;
     case 'bh-log': return <LogViewer payload={p} onClose={close} />;
+    case 'section-new': return <NewSectionDialog payload={p} onClose={close} />;
+    case 'section-view': return <SectionViewer payload={p} onClose={close} />;
     default: return null;
   }
 }
@@ -65,6 +68,7 @@ function Workspace() {
 
   useEffect(() => {
     const unsub = startAutosave();
+    void loadSections();
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); void saveProject(); }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'i') { e.preventDefault(); useStore.getState().openDialog('import'); }
@@ -89,8 +93,9 @@ function Workspace() {
           </div>
           {panels.attributes && <AttributeTable layerId={panels.attributes} />}
         </div>
-        {(panels.processing || panels.history || panels.bookmarks || panels.structural || panels.boreholes) && (
+        {(panels.processing || panels.history || panels.bookmarks || panels.structural || panels.boreholes || panels.sections) && (
           <div className="right-dock">
+            {panels.sections && <SectionsPanel />}
             {panels.boreholes && <BoreholesPanel />}
             {panels.structural && <StructuralPanel />}
             {panels.processing && <ProcessingPanel />}

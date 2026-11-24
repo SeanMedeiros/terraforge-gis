@@ -9,6 +9,7 @@ import { EDIT_SOURCE, EditController, editorHolder } from './editor';
 import { styleLayerIds, syncLayers } from './layerSync';
 import { installGeoSymbols } from './geoSymbols';
 import { mapHolder, extentHistory } from './mapHolder';
+import { sectionOverlay } from './sectionOverlay';
 
 // MapLibre 6 runs its worker from a separate module; let Vite emit it and point MapLibre at it.
 setWorkerUrl(maplibreWorkerUrl);
@@ -32,6 +33,11 @@ function addOverlays(map: MLMap) {
   map.addLayer({ id: 'ovl-edit-mid', type: 'circle', source: EDIT_SOURCE, filter: ['==', ['get', 'role'], 'mid'], paint: { 'circle-radius': 3.5, 'circle-color': '#fff', 'circle-stroke-color': '#1c7ed6', 'circle-stroke-width': 1, 'circle-opacity': 0.8 } });
   map.addLayer({ id: 'ovl-edit-vertex', type: 'circle', source: EDIT_SOURCE, filter: ['==', ['get', 'role'], 'vertex'], paint: { 'circle-radius': 5, 'circle-color': '#1c7ed6', 'circle-stroke-color': '#fff', 'circle-stroke-width': 1.5 } });
   map.addLayer({ id: 'ovl-edit-snap', type: 'circle', source: EDIT_SOURCE, filter: ['==', ['get', 'role'], 'snap'], paint: { 'circle-radius': 8, 'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-color': '#e8590c', 'circle-stroke-width': 2 } });
+  map.addSource('ovl-sections', { type: 'geojson', data: EMPTY_FC });
+  map.addLayer({ id: 'ovl-sections-corridor', type: 'fill', source: 'ovl-sections', filter: ['==', ['get', 'role'], 'corridor'], paint: { 'fill-color': '#5f3dc4', 'fill-opacity': 0.12 } });
+  map.addLayer({ id: 'ovl-sections-corridor-edge', type: 'line', source: 'ovl-sections', filter: ['==', ['get', 'role'], 'corridor'], paint: { 'line-color': '#7950f2', 'line-width': 1, 'line-dasharray': [2, 2] } });
+  map.addLayer({ id: 'ovl-sections-line', type: 'line', source: 'ovl-sections', filter: ['==', ['get', 'role'], 'line'], paint: { 'line-color': '#5f3dc4', 'line-width': 2.5 } });
+  map.addLayer({ id: 'ovl-sections-end', type: 'circle', source: 'ovl-sections', filter: ['==', ['get', 'role'], 'end'], paint: { 'circle-radius': 4, 'circle-color': '#5f3dc4', 'circle-stroke-color': '#fff', 'circle-stroke-width': 1.5 } });
   map.addSource('ovl-identify', { type: 'geojson', data: EMPTY_FC });
   map.addLayer({ id: 'ovl-identify-pt', type: 'circle', source: 'ovl-identify', paint: { 'circle-radius': 6, 'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-color': '#c2255c', 'circle-stroke-width': 2 } });
 }
@@ -149,7 +155,8 @@ export function MapView() {
     canvas.style.cursor = tool === 'pan' ? '' : 'crosshair';
     const measureSrc = () => map.getSource('ovl-measure') as GeoJSONSource;
     const editing = !!edit && edit.mode !== 'idle';
-    if (tool.startsWith('measure') || editing) map.doubleClickZoom.disable();
+    const drawing = tool.startsWith('measure') || tool === 'section-line';
+    if (drawing || editing) map.doubleClickZoom.disable();
     else map.doubleClickZoom.enable();
 
     const drawMeasure = (hover?: [number, number]) => {
@@ -158,7 +165,7 @@ export function MapView() {
       if (tool === 'measure-area' && pts.length >= 3) feats.push({ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [[...pts, pts[0]]] } });
       else if (pts.length >= 2) feats.push({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: pts } });
       measureSrc()?.setData({ type: 'FeatureCollection', features: feats });
-      if (tool === 'measure-line' && pts.length >= 2) {
+      if ((tool === 'measure-line' || tool === 'section-line') && pts.length >= 2) {
         const segs = geodesicLength(pts.slice(-2));
         setMeasure({ kind: 'line', text: formatLength(geodesicLength(pts)), detail: `${pts.length - 1} segment(s); last ${formatLength(segs)} · geodesic, WGS84 ellipsoid` });
       } else if (tool === 'measure-area' && pts.length >= 3) {
@@ -184,7 +191,7 @@ export function MapView() {
             if (layer) st.setSelection({ layerId: layer.id, ids: [first.feature_id!] });
           }
         } catch (err) { st.toast('error', (err as Error).message); }
-      } else if (tool === 'measure-line' || tool === 'measure-area') {
+      } else if (tool === 'measure-line' || tool === 'measure-area' || tool === 'section-line') {
         if (measureDone.current) { measurePts.current = []; measureDone.current = false; setMeasure(null); }
         measurePts.current.push([e.lngLat.lng, e.lngLat.lat]);
         drawMeasure();
@@ -200,10 +207,19 @@ export function MapView() {
     const onDbl = async (e: MapMouseEvent) => {
       if (editing && edit?.mode === 'add') { e.preventDefault(); await editorHolder.current?.finishSketch(); return; }
       if (tool.startsWith('measure')) { e.preventDefault(); measureDone.current = true; drawMeasure(); }
+      if (tool === 'section-line') {
+        e.preventDefault();
+        // the double-click also registered a click: drop the duplicate last vertex
+        const pts = measurePts.current.filter((p, i, a) => i === 0 || p[0] !== a[i - 1][0] || p[1] !== a[i - 1][1]);
+        measureDone.current = true;
+        drawMeasure();
+        if (pts.length >= 2) useStore.getState().openDialog('section-new', { line: pts });
+        else useStore.getState().toast('info', 'A section line needs at least two points');
+      }
     };
     const onMove = (e: MapMouseEvent) => {
       if (editing) { editorHolder.current?.onMove(e); return; }
-      if (tool.startsWith('measure') && measurePts.current.length && !measureDone.current) drawMeasure([e.lngLat.lng, e.lngLat.lat]);
+      if (drawing && measurePts.current.length && !measureDone.current) drawMeasure([e.lngLat.lng, e.lngLat.lat]);
     };
     let boxStart: { x: number; y: number } | null = null;
     const onDown = (e: MapMouseEvent) => {
@@ -249,7 +265,7 @@ export function MapView() {
       else if (editing && ev.key === 'Backspace') editorHolder.current?.removeLastVertex();
       else if (editing && ev.key === 'Delete') void editorHolder.current?.deleteSelected();
     };
-    if (!tool.startsWith('measure')) { measurePts.current = []; measureDone.current = false; measureSrc()?.setData(EMPTY_FC); setMeasure(null); }
+    if (!drawing) { measurePts.current = []; measureDone.current = false; measureSrc()?.setData(EMPTY_FC); setMeasure(null); }
     if (tool !== 'identify') (map.getSource('ovl-identify') as GeoJSONSource | undefined)?.setData(EMPTY_FC);
     map.on('click', onClick);
     map.on('dblclick', onDbl);
@@ -269,6 +285,12 @@ export function MapView() {
     };
   }, [tool, edit, ready]);
 
+  const sections = useStore((s) => s.sections);
+  useEffect(() => {
+    if (!ready || !mapHolder.current) return;
+    return sectionOverlay(mapHolder.current, sections);
+  }, [sections, ready]);
+
   useEffect(() => {
     if (!edit) editorHolder.current?.cancel();
     else void editorHolder.current?.refreshSnapCache();
@@ -284,7 +306,7 @@ export function MapView() {
         <div className="measure-panel" data-testid="measure-result">
           <div className="measure-value">{measure.text}</div>
           <div className="measure-detail">{measure.detail}</div>
-          <div className="measure-hint">Double-click to finish · Esc to clear</div>
+          <div className="measure-hint">{tool === 'section-line' ? 'Section line A→A′: click vertices, double-click to finish · Esc to clear' : 'Double-click to finish · Esc to clear'}</div>
         </div>
       )}
     </div>

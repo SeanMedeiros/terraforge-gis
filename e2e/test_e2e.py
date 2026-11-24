@@ -409,3 +409,165 @@ def test_drillholes_workflow(page: Page):
     page.keyboard.press("Escape")
     page.get_by_test_id("tb-save").click()
     expect(page.get_by_test_id("toast-success").last).to_contain_text("saved")
+
+
+def _api_seed_section_project(name: str) -> str:
+    """Create a project with DEM, geology and drillholes through the API (the UI workflow under test is the section)."""
+    import httpx
+
+    c = httpx.Client(base_url=URL, timeout=120)
+    pid = c.post("/api/projects", json={"name": name, "crs": "EPSG:31983"}).raise_for_status().json()["id"]
+
+    def up(*paths):
+        return c.post("/api/uploads", files=[("files", (p.name, p.read_bytes())) for p in paths]).raise_for_status().json()
+
+    def imp(u, **body):
+        return c.post(f"/api/projects/{pid}/datasets/import", params={"upload_id": u["upload_id"]},
+                      json={"path": u["items"][0]["path"], **body}).raise_for_status().json()
+
+    g = up(SAMPLES / "synthetic_geology_utm23s.gpkg")
+    for layer, sid in (("geological_units", "builtin:geological_unit"), ("faults", "builtin:fault"), ("structural_measurements", "builtin:structural_measurement")):
+        d = imp(g, layer=layer, name=f"{layer} (synthetic)")
+        c.put(f"/api/datasets/{d['id']}/geology", json={"schema_id": sid}).raise_for_status()
+    imp(up(SAMPLES / "synthetic_dem_utm23s.tif"), name="DEM 25 m (synthetic)")
+    files = [SAMPLES / f"synthetic_dh_{n}.csv" for n in ("collar", "survey", "lithology")]
+    u = up(*files)
+    path = {i["file"]: i["path"] for i in u["items"]}
+    c.post(f"/api/projects/{pid}/boreholes/import", params={"upload_id": u["upload_id"]}, json={
+        "name": "Drillholes (synthetic)", "crs": "EPSG:31983", "dip_convention": "negative_down",
+        "collar": {"path": path["synthetic_dh_collar.csv"], "hole_id": "HOLE_ID", "x": "EAST", "y": "NORTH", "z": "RL",
+                   "total_depth": "MAX_DEPTH", "azimuth": "AZI", "dip": "DIP"},
+        "survey": {"path": path["synthetic_dh_survey.csv"], "hole_id": "HOLE_ID", "depth": "DEPTH", "azimuth": "AZI", "dip": "DIP"},
+        "intervals": [{"path": path["synthetic_dh_lithology.csv"], "table": "lithology", "hole_id": "HOLE_ID",
+                       "depth_from": "FROM", "depth_to": "TO", "full_coverage": True}]}).raise_for_status()
+    return pid
+
+
+def test_cross_section_workflow(page: Page):
+    """Phase 4b: draw a section line, project data, interpret on the section, save, export SVG/PDF/GeoJSON, persist."""
+    import json as _json
+
+    import httpx
+    from pyproj import Transformer
+
+    name = f"E2E sections {int(time.time())}"
+    pid = _api_seed_section_project(name)
+    page.goto(URL)
+    page.locator(".project-open", has_text=name).click()
+    expect(page.get_by_test_id("project-title")).to_contain_text(name)
+
+    # A -> A' through SYN-DH-04 and SYN-DH-03 (same line as the demo)
+    h4, h3 = (606300.0, 7795500.0), (605200.0, 7796800.0)
+    dx, dy = h3[0] - h4[0], h3[1] - h4[1]
+    a = (h4[0] - 0.8 * dx, h4[1] - 0.8 * dy)
+    b = (h3[0] + 1.2 * dx, h3[1] + 1.2 * dy)
+    tr = Transformer.from_crs("EPSG:31983", "EPSG:4326", always_xy=True)
+    la, lb = tr.transform(*a), tr.transform(*b)
+    page.get_by_test_id("menu-drillholes").click()
+    page.get_by_test_id("menu-section-new").click()
+    expect(page.get_by_test_id("sections-panel")).to_be_visible()
+    page.wait_for_timeout(500)  # the dock changes the map size
+    page.evaluate("() => window.__tfMap.resize()")
+    page.evaluate(f"() => window.__tfMap.jumpTo({{center: [{(la[0] + lb[0]) / 2}, {(la[1] + lb[1]) / 2}], zoom: 13}})")
+    page.wait_for_timeout(800)
+    pa = page.evaluate(f"() => {{ const p = window.__tfMap.project([{la[0]}, {la[1]}]); return [p.x, p.y]; }}")
+    pb = page.evaluate(f"() => {{ const p = window.__tfMap.project([{lb[0]}, {lb[1]}]); return [p.x, p.y]; }}")
+    box = page.get_by_test_id("map").bounding_box()
+
+    page.mouse.click(box["x"] + pa[0], box["y"] + pa[1])
+    page.mouse.dblclick(box["x"] + pb[0], box["y"] + pb[1])
+    dlg = page.get_by_test_id("section-new")
+    expect(dlg).to_be_visible()
+    expect(page.get_by_test_id("section-crs")).to_have_value("EPSG:31983")  # project CRS (projected) — shown, not hidden
+    page.get_by_test_id("section-width").fill("600")
+    dlg.locator("label.check", has_text="geological_units").locator("input").check()
+    dlg.locator("label.check", has_text="faults").locator("input").check()
+    dlg.locator("label.check", has_text="structural_measurements").locator("input").check()
+    expect(page.get_by_test_id("section-dem")).not_to_have_value("")
+    expect(page.get_by_test_id("section-table")).to_have_value("lithology")
+    dlg.locator("input[type=number]").nth(1).fill("2")  # VE
+    page.get_by_test_id("section-create").click()
+
+    viewer = page.get_by_test_id("section-viewer")
+    expect(viewer).to_be_visible(timeout=30000)
+    svg = page.get_by_test_id("section-svg")
+    expect(page.get_by_test_id("section-ve-label")).to_contain_text("V.E. ×2")
+    expect(page.get_by_test_id("sec-hole-SYN-DH-03")).to_be_attached()
+    expect(page.get_by_test_id("sec-hole-SYN-DH-04")).to_be_attached()
+    expect(svg).to_contain_text("SYNTHETIC DATA")
+    secs = httpx.get(f"{URL}/api/projects/{pid}/sections").json()
+    assert len(secs) == 1 and abs(secs[0]["length"] - 5109) < 30, secs  # drawn by mouse: a few pixels of tolerance
+    sid = secs[0]["id"]
+    data = httpx.get(f"{URL}/api/sections/{sid}/data").json()
+    assert {h["hole_id"] for h in data["boreholes"]} >= {"SYN-DH-03", "SYN-DH-04"}
+    assert data["structures"] and data["surface_units"] and data["topography"]
+    shot(page, "s1_section_viewer")
+
+    # Interpret: a fault line (2 vertices) and a unit polygon (3 vertices)
+    fr = svg.locator("rect[stroke='#212529']").bounding_box()
+    P = lambda fx, fy: (fr["x"] + fx * fr["width"], fr["y"] + fy * fr["height"])  # noqa: E731
+    page.get_by_test_id("si-line").click()
+    page.get_by_test_id("si-role").select_option("fault")
+    page.get_by_test_id("si-label").fill("F-interp")
+    page.get_by_test_id("section-viewer").locator("input[type=checkbox]").first.uncheck()  # no snapping for exact clicks
+    page.mouse.click(*P(0.55, 0.15))
+    page.mouse.dblclick(*P(0.62, 0.85))
+    expect(page.get_by_test_id("si-list")).to_contain_text("F-interp")
+    page.get_by_test_id("si-polygon").click()
+    page.get_by_test_id("si-unit").fill("Pms")
+    page.mouse.click(*P(0.70, 0.40))
+    page.mouse.click(*P(0.90, 0.40))
+    page.mouse.click(*P(0.80, 0.80))
+    page.keyboard.press("Enter")
+    expect(page.get_by_test_id("si-list")).to_contain_text("Pms")
+    page.get_by_test_id("section-save").click()
+    expect(page.get_by_test_id("toast-success").last).to_contain_text("version 1")
+    s1 = httpx.get(f"{URL}/api/sections/{sid}").json()
+    feats = s1["interpretation"]["features"]
+    assert [f["kind"] for f in feats] == ["line", "polygon"] and feats[0]["role"] == "fault"
+    assert len(feats[0]["coords"]) == 2 and len(feats[1]["coords"]) == 3
+    # stored in TRUE metres: the screen slope (VE 2) is twice the stored slope
+    (d0, z0), (d1, z1) = feats[0]["coords"]
+    hpx = (0.62 - 0.55) * fr["width"]
+    vpx = (0.85 - 0.15) * fr["height"]
+    assert abs((z0 - z1) / (d1 - d0) * 2 - vpx / hpx) < 0.05 * (vpx / hpx)
+
+    # Edit: drag the first vertex of the fault, save -> version 2
+    page.get_by_test_id("si-list").locator("tr", has_text="F-interp").click()
+    hb = page.get_by_test_id("si-handle-0").bounding_box()
+    page.mouse.move(hb["x"] + 4, hb["y"] + 4)
+    page.mouse.down()
+    page.mouse.move(hb["x"] + 64, hb["y"] + 4, steps=5)
+    page.mouse.up()
+    page.get_by_test_id("section-save").click()
+    expect(page.get_by_test_id("toast-success").last).to_contain_text("version 2")
+    s2 = httpx.get(f"{URL}/api/sections/{sid}").json()
+    assert s2["interpretation"]["features"][0]["coords"][0][0] > d0 + 20
+    shot(page, "s2_section_interpreted")
+
+    # Exports
+    with page.expect_download() as dl:
+        page.get_by_test_id("section-export-svg").click()
+    svg_txt = Path(dl.value.path()).read_text()
+    assert "V.E. ×2" in svg_txt and "SYN-DH-03" in svg_txt
+    assert "data-noexport" not in svg_txt and "si-handle" not in svg_txt  # editing handles are not exported
+    with page.expect_download(timeout=60000) as dl:
+        page.get_by_test_id("section-export-pdf").click()
+    pdf = Path(dl.value.path()).read_bytes()
+    assert pdf[:4] == b"%PDF" and len(pdf) > 10000
+    (OUT / "section.pdf").write_bytes(pdf)
+    with page.expect_download() as dl:
+        page.get_by_test_id("section-export-geojson").click()
+    gj = _json.loads(Path(dl.value.path()).read_text())
+    assert len(gj["features"]) == 2 and len(gj["features"][0]["geometry"]["coordinates"][0]) == 3
+    assert gj["features"][0]["properties"]["data_status"] == "interpreted"
+
+    # Close; the section line is drawn on the map; reopen the project: section and interpretation persist
+    page.locator(".section-viewer .composer-head button[aria-label=Close]").click()
+    expect(page.locator(".section-end-label").first).to_be_visible()
+    page.get_by_test_id("tb-save").click()
+    page.goto(URL)
+    page.locator(".project-open", has_text=name).click()
+    page.get_by_test_id("menu-drillholes").click()
+    page.get_by_test_id("menu-sections").click()
+    expect(page.get_by_test_id("sections-list")).to_contain_text("2 interp.")

@@ -304,3 +304,51 @@ export interface BhHoleDetail {
   issues: BhIssue[];
   conventions: Record<string, string> | null;
 }
+
+/* ---------- cross-sections ---------- */
+
+export interface SectionSettings {
+  dem_id: string | null; layer_ids: string[]; borehole_dataset_ids: string[];
+  interval_table: string | null; interval_field: string | null; profile_step: number | null;
+  azimuth_reference_default: 'true_north' | 'grid_north' | 'magnetic_north'; use_declination_field: boolean;
+}
+
+export interface SectionDisplay { ve: number; z_min: number | null; z_max: number | null; [k: string]: unknown }
+
+export type InterpRole = 'contact' | 'fault' | 'unit' | 'horizon' | 'other';
+
+export interface InterpFeature {
+  id: string; kind: 'line' | 'polygon'; role: InterpRole; coords: [number, number][];
+  properties: { label?: string; unit_code?: string; color?: string; certainty?: string; notes?: string; [k: string]: unknown };
+}
+
+export interface SectionDoc {
+  id: string; project_id: string; name: string; crs: string | null; crs_name: string; line: [number, number][]; width: number;
+  line_wgs84: [number, number][] | null; corridor_wgs84: [number, number][][] | null; settings: SectionSettings; display: SectionDisplay;
+  interpretation: { features: InterpFeature[]; data_status?: string }; interpretation_version: number; length: number;
+  created_at: string; updated_at: string;
+}
+
+interface SecItemBase { dataset_id: string; layer: string; feature_id: number; label: unknown; properties: Record<string, unknown> }
+
+export interface SectionData {
+  section: SectionDoc; length: number; crs_name: string; width: number;
+  segments: { d0: number; d1: number; azimuth_grid: number }[];
+  vertices: { d: number; x: number; y: number }[];
+  topography: null | { dem_id: string; dem_name: string; step: number; method: string; d: number[]; z: (number | null)[]; decimation: number };
+  surface_units: (SecItemBase & { d0: number; d1: number; unit: unknown; color: unknown; lithology: unknown })[];
+  line_crossings: (SecItemBase & { d: number; z_surface: number | null; coincident: boolean; trace_section_angle: number | null; dip_direction?: number; dip?: number; apparent_dip?: number; azimuth_uncorrected?: boolean })[];
+  structures: (SecItemBase & { d: number; offset: number; z: number | null; z_source: string | null; kind: 'planar' | 'linear';
+    dip_direction?: number; dip?: number; apparent_dip?: number; strike_section_angle?: number;
+    trend?: number; plunge?: number; apparent_plunge?: number; angle_to_section?: number; azimuth_reference: string; azimuth_uncorrected?: boolean })[];
+  points: (SecItemBase & { d: number; offset: number; z: number | null; z_source: string | null })[];
+  boreholes: {
+    dataset_id: string; hole_id: string; total_depth: number;
+    collar: { d: number; z: number; offset: number; dem_z?: number | null };
+    trace: [number, number, number, boolean][]; md: number[];
+    min_abs_offset: number; max_abs_offset: number; fraction_in_corridor: number;
+    intervals: { from: number; to: number; value: unknown; path: [number, number][]; offset_mean: number; properties: Record<string, unknown> }[];
+  }[];
+  auto_z: [number, number]; interval_tables: string[]; warnings: string[]; assumptions: string[];
+  provenance: { software: string; computed_at: string; operation: string; operation_version: string; inputs: string[]; parameters: Record<string, unknown> };
+}

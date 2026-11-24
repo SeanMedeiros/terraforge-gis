@@ -3,6 +3,7 @@ import type {
   GeoSchema, QcReport, StereonetResult,
   CrsSearchItem, Dataset, FeaturePage, IdentifyResult, OperationDef, ProjectFull, ProjectStateDoc,
   ProjectSummary, Run, UploadResult, InspectItem,
+  SectionData, SectionDoc, SectionDisplay, SectionSettings, InterpFeature,
 } from './types';
 
 export class ApiError extends Error {
@@ -122,5 +123,15 @@ export const api = {
   hole: (datasetId: string, holeId: string) => req<BhHoleDetail>('GET', `/api/datasets/${datasetId}/boreholes/holes/${encodeURIComponent(holeId)}`),
   bhValidation: (datasetId: string) => req<{ issues: BhIssue[]; counts: Record<string, number>; errors: number }>('GET', `/api/datasets/${datasetId}/boreholes/validation`),
   bhExportUrl: (datasetId: string) => `/api/datasets/${datasetId}/boreholes/export`,
+  sections: (projectId: string) => req<SectionDoc[]>('GET', `/api/projects/${projectId}/sections`),
+  createSection: (projectId: string, body: { name: string; crs: string; line: number[][]; line_crs: string; width: number; settings: Partial<SectionSettings>; display: Partial<SectionDisplay> }) =>
+    req<SectionDoc>('POST', `/api/projects/${projectId}/sections`, body),
+  section: (id: string) => req<SectionDoc>('GET', `/api/sections/${id}`),
+  patchSection: (id: string, body: { name?: string; width?: number; settings?: SectionSettings; display?: SectionDisplay }) => req<SectionDoc>('PATCH', `/api/sections/${id}`, body),
+  deleteSection: (id: string) => req<void>('DELETE', `/api/sections/${id}`),
+  sectionData: (id: string) => req<SectionData>('GET', `/api/sections/${id}/data`),
+  saveInterpretation: (id: string, base_version: number, features: InterpFeature[]) =>
+    req<{ interpretation_version: number; warnings: string[]; n_features: number }>('PUT', `/api/sections/${id}/interpretation`, { base_version, features }),
+  interpretationUrl: (id: string) => `/api/sections/${id}/interpretation.geojson`,
   colormaps: () => req<{ name: string; colors: string[] }[]>('GET', '/api/tiles/colormaps'),
 };

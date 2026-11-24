@@ -71,6 +71,9 @@ export function MenuBar() {
     Drillholes: [
       { label: 'Import drillholes (collar / survey / intervals)…', action: () => st.openDialog('bh-import'), testId: 'menu-bh-import' },
       { label: 'Drillhole panel (holes, logs, validation)', action: () => st.togglePanel('boreholes', true), testId: 'menu-bh-panel' },
+      { sep: true, label: '' },
+      { label: 'New cross-section (draw line on map)', action: () => { st.togglePanel('sections', true); st.setTool('section-line'); }, testId: 'menu-section-new' },
+      { label: 'Cross-sections panel', action: () => st.togglePanel('sections', true), testId: 'menu-sections' },
     ],
     Layout: [
       { label: 'New map layout…', action: () => st.openDialog('layout'), testId: 'menu-new-layout' },

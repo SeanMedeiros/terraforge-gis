@@ -558,9 +558,18 @@ def section_out(sec: Section) -> dict:
         "settings": sec.settings or {}, "display": sec.display or {}, "interpretation": sec.interpretation or {"features": []},
         "interpretation_version": sec.interpretation_version,
         "length": float(sx.SectionLine(np.asarray(sec.line)).length),
+        "corridor_wgs84": _corridor_coords(sec),
         "created_at": sec.created_at.isoformat() if sec.created_at else None,
         "updated_at": sec.updated_at.isoformat() if sec.updated_at else None,
     }
+
+
+def _corridor_coords(sec: Section):
+    try:
+        poly = corridor_wgs84(_line(sec), CRS.from_wkt(sec.crs_wkt), float(sec.width))
+        return mapping(poly)["coordinates"] if poly.geom_type == "Polygon" else None
+    except Exception:  # noqa: BLE001 - display helper only
+        return None
 
 
 def interpretation_geojson(sec: Section) -> dict:

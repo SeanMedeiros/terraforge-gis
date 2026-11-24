@@ -267,3 +267,13 @@ pre.wkt { white-space: pre-wrap; font-size: 11px; background: #f6f7f8; padding: 
 .bh-file { min-width: 210px; align-self: center; }
 .log-scroll { max-height: 62vh; overflow: auto; border: 1px solid var(--line-2); margin: 8px 0; }
 tr.err-row td { background: #fff3f3; }
+
+/* cross-sections */
+.section-end-label { background: rgba(255,255,255,.88); color: #5f3dc4; font: 600 11px/1.2 var(--font, system-ui); padding: 1px 4px; border-radius: 3px; border: 1px solid #b197fc; white-space: nowrap; pointer-events: none; }
+.section-viewer .composer-body { grid-template-columns: 360px 1fr; }
+.section-canvas { align-items: flex-start; }
+.check-list { display: flex; flex-direction: column; gap: 2px; max-height: 150px; overflow: auto; border: 1px solid var(--line); border-radius: 4px; padding: 4px 6px; }
+.check-list .check { display: flex; gap: 6px; font-size: 12px; }
+.box { border: 1px solid var(--line); border-radius: 4px; padding: 6px 8px; margin: 6px 0; background: #fafbfc; }
+.pre-small { font-size: 10.5px; white-space: pre-wrap; background: #f8f9fa; padding: 6px; border-radius: 4px; max-height: 260px; overflow: auto; }
+tr.selected td { background: #e5dbff; }
