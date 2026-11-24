@@ -49,6 +49,7 @@ class SectionSettings(BaseModel):
     azimuth_reference_default: Literal["true_north", "grid_north", "magnetic_north"] = Field(
         "true_north", description="Reference of structural azimuths for records without a per-record reference field")
     use_declination_field: bool = True
+    profile_raster_ids: list[str] = Field(default_factory=list, max_length=6, description="Grids sampled along the line (e.g. magnetics) and drawn above the section")
 
 
 class SectionDisplay(BaseModel):
@@ -314,6 +315,30 @@ def section_data(db: Session, sec: Section) -> dict:
         except (rasterio.errors.RasterioError, CRSError) as exc:
             warnings.append(f"Topography failed: {exc}")
             dem = None
+
+    # ---------- grid profiles (geophysics or any raster), sampled like the topography
+    out["profiles"] = []
+    for rid in st.profile_raster_ids:
+        r = db.get(Dataset, uuid.UUID(rid))
+        if r is None or r.project_id != sec.project_id or r.kind != "raster":
+            warnings.append(f"Profile grid {rid} not found; skipped.")
+            continue
+        inputs.append(str(r.id))
+        try:
+            with rasterio.open(abs_from_data(r.storage_path)) as src:
+                px = abs(src.transform.a)
+                rcrs = CRS.from_wkt(src.crs.to_wkt())
+            step = st.profile_step or (px if rcrs.is_projected else max(1.0, line.length / 1000.0))
+            dd = line.sample_chainages(min(step, line.length / 50.0))
+            xy = line.point_at(dd)
+            vv, info = sample_dem(r, crs, xy[:, 0], xy[:, 1])
+        except (rasterio.errors.RasterioError, CRSError) as exc:
+            warnings.append(f"Profile of {r.name} failed: {exc}")
+            continue
+        g = (r.metadata_ or {}).get("geophysics") or {}
+        out["profiles"].append({"dataset_id": str(r.id), "name": r.name, "quantity": g.get("quantity") or (r.metadata_ or {}).get("descriptions", [None])[0],
+                                "units": g.get("units"), "data_status": r.data_status, "method": "bilinear",
+                                "d": [_r(v) for v in dd], "v": [_r(v, 6) for v in vv]})
 
     # ---------- vector layers
     corridor = corridor_wgs84(line, crs, width)

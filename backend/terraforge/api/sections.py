@@ -78,6 +78,8 @@ def _check_refs(db: Session, project_id: uuid.UUID, st: SectionSettings) -> None
         chk(i, ("vector",), "Layer")
     for i in st.borehole_dataset_ids:
         chk(i, ("boreholes",), "Drillhole set")
+    for i in st.profile_raster_ids:
+        chk(i, ("raster",), "Profile grid")
 
 
 @router.get("/api/projects/{project_id}/sections")

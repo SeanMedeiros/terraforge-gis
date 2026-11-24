@@ -176,6 +176,13 @@ def test_section_data(client, setup):
     lo, hi = d["auto_z"]
     assert lo < h2["trace"][-1][1] and hi > max(v for v in topo["z"] if v is not None)
     assert d["provenance"]["inputs"] and d["assumptions"]
+    assert d["profiles"] == []
+    # any grid can be profiled along the line (here the DEM itself): values equal the plane
+    client.patch(f"/api/sections/{sec['id']}", json={"settings": {**sec["settings"], "profile_raster_ids": [setup["dem"]["id"]]}})
+    p = client.get(f"/api/sections/{sec['id']}/data").json()["profiles"][0]
+    pd_, pv = np.array(p["d"]), np.array([np.nan if v is None else v for v in p["v"]])
+    ok = ~np.isnan(pv)
+    assert ok.sum() > 100 and np.allclose(pv[ok], plane_z(601000 + pd_[ok], Y0), atol=1e-3)
 
 
 def test_line_in_wgs84_is_transformed_and_crs_checked(client, setup):

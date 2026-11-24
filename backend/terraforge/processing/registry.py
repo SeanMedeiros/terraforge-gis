@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from .base import Operation
+from .geophysics import GEOPHYSICS_OPS
 from .reproject import RasterReprojectOp, VectorReprojectOp
 from .terrain import AspectOp, HillshadeOp, SlopeOp
 
@@ -15,7 +16,7 @@ def register(op: Operation) -> None:
     _OPS[op.id] = op
 
 
-for _cls in (HillshadeOp, SlopeOp, AspectOp, RasterReprojectOp, VectorReprojectOp):
+for _cls in (HillshadeOp, SlopeOp, AspectOp, RasterReprojectOp, VectorReprojectOp, *GEOPHYSICS_OPS):
     register(_cls())
 
 
