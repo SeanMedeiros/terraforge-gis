@@ -136,3 +136,19 @@ Click points to select the features on the map, and export the plots as SVG and 
 5. *Store in project* keeps the layout; save the project to persist it.
 
 The legend follows the visible layers and their current styles. See [map-layouts.md](map-layouts.md) for the accuracy notes and limitations.
+
+## 13. Drillholes
+
+1. *Drillholes ▸ Import* (drill icon): drop the collar, survey and interval CSV files.
+2. For each file, confirm its role (collar / survey / interval table) and the column mapping.
+3. Choose the CRS of the collars (projected, metres), the depth and elevation units, and **the dip convention used in your files**. The dip convention is mandatory; the wizard only describes the preview values.
+4. *Import & desurvey* stores the tables and computes the hole trajectories by minimum curvature. It then adds map layers (collars, traces, one per interval table) and shows the validation summary.
+5. The **Drillhole panel** lists the holes with their issue counts and the validation report. Click a hole to open its **strip log**:
+   - categorical or numeric tracks, with log scale for assays;
+   - survey values;
+   - overlaps and gaps marked on the tracks;
+   - SVG export.
+6. *Identify* on a collar or interval segment offers a link to the hole's log.
+7. *ZIP* exports the canonical tables (metres, dip positive downward) and the desurveyed traces.
+
+See [scientific/drillholes.md](scientific/drillholes.md).

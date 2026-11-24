@@ -68,6 +68,10 @@ export function MenuBar() {
       { label: 'Coordinate transformation…', action: () => st.openDialog('transform') },
       { label: 'Coordinate display settings…', action: () => st.openDialog('coord-settings') },
     ],
+    Drillholes: [
+      { label: 'Import drillholes (collar / survey / intervals)…', action: () => st.openDialog('bh-import'), testId: 'menu-bh-import' },
+      { label: 'Drillhole panel (holes, logs, validation)', action: () => st.togglePanel('boreholes', true), testId: 'menu-bh-panel' },
+    ],
     Layout: [
       { label: 'New map layout…', action: () => st.openDialog('layout'), testId: 'menu-new-layout' },
       ...st.layouts.map((l) => ({ label: `Open “${l.name}”`, action: () => st.openDialog('layout', { layoutId: l.id }) })),

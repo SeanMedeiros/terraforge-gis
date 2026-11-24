@@ -353,3 +353,59 @@ def test_layout_composer_exports(page: Page):
     page.locator(".project-open", has_text=name).click()
     page.get_by_test_id("menu-layout").click()
     expect(page.locator(".menu-item", has_text="Layout 1")).to_be_visible()
+
+
+def test_drillholes_workflow(page: Page):
+    """Phase 4: drillhole import with explicit conventions, validation, derived layers, strip log, identify link."""
+    name = f"E2E drillholes {int(time.time())}"
+    page.goto(URL)
+    page.get_by_test_id("new-project-name").fill(name)
+    pick_crs(page, ".start .crs-picker", "EPSG:31983")
+    page.get_by_test_id("create-project").click()
+    expect(page.get_by_test_id("project-title")).to_contain_text(name)
+
+    page.get_by_test_id("menu-drillholes").click()
+    page.get_by_test_id("menu-bh-import").click()
+    page.get_by_test_id("bh-files").set_input_files([str(SAMPLES / f"synthetic_dh_{n}.csv") for n in ("collar", "survey", "lithology", "assay")])
+    expect(page.get_by_test_id("bh-run")).to_be_visible(timeout=30000)
+    # Convention is never assumed: importing without choosing it is refused
+    page.get_by_test_id("bh-run").click()
+    expect(page.get_by_test_id("toast-warning").last).to_contain_text("dip convention")
+    expect(page.locator(".field-hint", has_text="negative")).to_be_visible()
+    page.get_by_test_id("bh-dip").select_option("negative_down")
+    page.get_by_test_id("bh-name").fill("Synthetic drillholes")
+    page.get_by_test_id("bh-run").click()
+    expect(page.get_by_test_id("bh-summary")).to_contain_text("Imported 8 holes", timeout=60000)
+    expect(page.get_by_test_id("bh-summary")).to_contain_text("2 validation error(s)")
+    page.get_by_test_id("bh-done").click()
+
+    tree = page.get_by_test_id("layer-tree").inner_text()
+    for n in ("collars", "traces", "lithology", "assay"):
+        assert n in tree, tree
+    expect(page.get_by_test_id("bh-holes")).to_contain_text("SYN-DH-08")
+    expect(page.get_by_test_id("bh-hole-SYN-DH-03")).to_contain_text("2 err")
+    shot(page, "d1_drillholes_map")
+
+    page.get_by_test_id("bh-hole-SYN-DH-03").click()
+    expect(page.get_by_test_id("bh-log-svg")).to_be_visible()
+    log = page.get_by_test_id("bh-log")
+    expect(log).to_contain_text("lithology")
+    expect(log).to_contain_text("overlap")
+    assert page.locator("[data-testid=bh-log-svg] rect[fill='#c92a2a']").count() >= 1  # overlap marker on the track
+    shot(page, "d2_strip_log")
+    page.keyboard.press("Escape")
+
+    page.get_by_test_id("bh-qc-tab").click()
+    expect(page.get_by_test_id("bh-panel")).to_contain_text("Gap 40-45 m")
+
+    # Identify a collar -> link to its log
+    page.get_by_test_id("tb-identify").click()
+    pt = page.evaluate("""() => { const m = window.__tfMap; const p = m.project([-43.994846134332626, -19.922322438379414]); return [p.x, p.y]; }""")
+    box = page.get_by_test_id("map").bounding_box()
+    page.mouse.click(box["x"] + pt[0], box["y"] + pt[1])
+    expect(page.get_by_test_id("open-log").first).to_contain_text("SYN-DH-03", timeout=10000)
+    page.get_by_test_id("open-log").first.click()
+    expect(page.get_by_test_id("bh-log")).to_contain_text("SYN-DH-03")
+    page.keyboard.press("Escape")
+    page.get_by_test_id("tb-save").click()
+    expect(page.get_by_test_id("toast-success").last).to_contain_text("saved")

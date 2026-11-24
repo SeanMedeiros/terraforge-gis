@@ -20,7 +20,6 @@ import geopandas as gpd
 import numpy as np
 import pandas as pd
 from pydantic import BaseModel, Field
-from pyproj import CRS
 from shapely.geometry import LineString, Point
 from sqlalchemy import insert, select
 from sqlalchemy.orm import Session
@@ -128,7 +127,6 @@ def import_boreholes(db: Session, project: Project, upload_id: str, req: Borehol
     efac = FT if req.elevation_units == "ft" else 1.0
 
     issues: list[dict] = []
-    warnings: list[str] = []
     # ---------------- collars
     c = req.collar
     cdf = _read(files["collar"], c.hole_id)
@@ -248,8 +246,6 @@ def import_boreholes(db: Session, project: Project, upload_id: str, req: Borehol
         message=f"Imported {len(collars)} holes",
     )
     ds.produced_by_run_id = import_run.id
-    wgs = CRS.from_epsg(4326)
-    _ = wgs
     collar_ids: dict[str, int] = {}
     for h, cd in collars.items():
         dv = traces.get(h)
@@ -378,4 +374,4 @@ def hole_detail(db: Session, ds: Dataset, hole_id: str) -> dict | None:
     }
 
 
-__all__ = ["BoreholeImportIn", "import_boreholes", "hole_detail", "uuid", "Path"]
+__all__ = ["BoreholeImportIn", "import_boreholes", "hole_detail"]

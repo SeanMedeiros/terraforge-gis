@@ -55,3 +55,21 @@ Imports are recorded as runs too (`import.vector`, `import.raster`), so every da
 Built-in schemas live in code (`terraforge/geology/schemas.py`) and are read-only.
 
 Dataset binding is stored in `datasets.metadata.geology = {schema_id, schema_version, schema (snapshot), field_map}`.
+
+## Drillholes (migration 0003)
+
+| Table | Columns / notes |
+|---|---|
+| `bh_collars` | `id, dataset_id (kind = boreholes), hole_id (unique per dataset), x, y, z, total_depth, azimuth, dip (positive down), properties jsonb, desurvey jsonb {method, step, trace {md, xyz, warnings, dogleg_severity}}, geom_wgs84 Point` |
+| `bh_surveys` | `id, collar_id, depth (m), azimuth, dip (positive down), properties` |
+| `bh_intervals` | `id, collar_id, table_name, depth_from, depth_to (m), properties` |
+
+The borehole dataset's `metadata` holds:
+- `conventions` (source dip convention and units, stored units, azimuth reference, desurvey method);
+- `tables` (fields and units per interval table, coverage flag, source file);
+- `validation` (issues and counts);
+- `derived` (ids of the collar, trace and interval layer datasets).
+
+## Migration 0004
+
+`features.geom_native` is now an unconstrained `geometry` column (2D or 3D, Z preserved).

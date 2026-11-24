@@ -61,6 +61,24 @@ def main() -> None:
     soils = imp(upload(SAMPLES / "synthetic_soil_samples_utm23s.csv"), name="Soil samples (synthetic)",
                 x_field="easting", y_field="northing", assign_crs="EPSG:31983")
 
+    # Drillholes: collar / survey / lithology / assay tables (dip in the "negative downward" convention)
+    dh_files = [SAMPLES / f"synthetic_dh_{n}.csv" for n in ("collar", "survey", "lithology", "assay")]
+    multi = [("files", (f.name, f.read_bytes())) for f in dh_files]
+    dup = c.post("/api/uploads", files=multi).raise_for_status().json()
+    path = {i["file"]: i["path"] for i in dup["items"]}
+    bh = c.post(f"/api/projects/{pid}/boreholes/import", params={"upload_id": dup["upload_id"]}, json={
+        "name": "Drillholes (synthetic)", "crs": "EPSG:31983", "dip_convention": "negative_down",
+        "collar": {"path": path["synthetic_dh_collar.csv"], "hole_id": "HOLE_ID", "x": "EAST", "y": "NORTH", "z": "RL",
+                   "total_depth": "MAX_DEPTH", "azimuth": "AZI", "dip": "DIP"},
+        "survey": {"path": path["synthetic_dh_survey.csv"], "hole_id": "HOLE_ID", "depth": "DEPTH", "azimuth": "AZI", "dip": "DIP"},
+        "intervals": [
+            {"path": path["synthetic_dh_lithology.csv"], "table": "lithology", "hole_id": "HOLE_ID", "depth_from": "FROM", "depth_to": "TO", "full_coverage": True},
+            {"path": path["synthetic_dh_assay.csv"], "table": "assay", "hole_id": "HOLE_ID", "depth_from": "FROM", "depth_to": "TO",
+             "units": {"Au_ppm": "ppm", "Cu_ppm": "ppm"}},
+        ]}).raise_for_status().json()
+    der = bh["metadata"]["derived"]
+    print(f"Drillholes: {bh['metadata']['holes']} holes, {bh['metadata']['validation']['errors']} validation errors (deliberate)")
+
     # Bind the geological attribute schemas (fields matched by name; reported, not assumed)
     for ds_, sid in ((struct, "builtin:structural_measurement"), (faults, "builtin:fault"), (units, "builtin:geological_unit")):
         r = c.put(f"/api/datasets/{ds_['id']}/geology", json={"schema_id": sid}).raise_for_status().json()
@@ -91,7 +109,22 @@ def main() -> None:
         return {"id": uid(), "type": "layer", "kind": "vector", "datasetId": ds["id"], "name": name, "visible": True,
                 "opacity": 1, "vectorStyle": {**base, **style}, "filter": filter}
 
+    lith_vals = c.get(f"/api/datasets/{der['intervals']['lithology']}/unique-values", params={"field": "LITH"}).json()
+    pal = ["#4e79a7", "#f28e2b", "#e15759", "#76b7b2", "#59a14f", "#edc948", "#b07aa1", "#9c755f", "#bab0ac"]
+    dh_group = {"id": uid(), "type": "group", "name": "Drillholes", "visible": True, "expanded": True, "children": [
+        vec({"id": der["collars"]}, "Collars", fill="#ffffff", stroke="#1d2a33", strokeWidth=1.6, pointRadius=4.5),
+        vec({"id": der["intervals"]["assay"]}, "Au (ppm), 2 m samples", mode="graduated", field="Au_ppm", strokeWidth=6,
+            classes=[{"min": 0, "max": 0.1, "color": "#ffffb2"}, {"min": 0.1, "max": 0.3, "color": "#fecc5c"},
+                     {"min": 0.3, "max": 1, "color": "#fd8d3c"}, {"min": 1, "max": 100, "color": "#bd0026"}]),
+        vec({"id": der["intervals"]["lithology"]}, "Downhole lithology", mode="categorized", field="LITH", strokeWidth=6, visible_=False,
+            categories=[{"value": v["value"], "color": pal[i % len(pal)], "label": v["value"]} for i, v in enumerate(lith_vals) if v["value"]]),
+        vec({"id": der["traces"]}, "Traces", stroke="#1d2a33", fill="#1d2a33", strokeWidth=1.2),
+    ]}
+    for ch in dh_group["children"]:
+        if ch["vectorStyle"].pop("visible_", True) is False:
+            ch["visible"] = False
     layers = [
+        dh_group,
         {"id": uid(), "type": "group", "name": "Observations", "visible": True, "expanded": True, "children": [
             vec(struct, "Planar structures", filter={"field": "structure_type", "op": "ne", "value": "mineral_lineation"}, mode="structural", structural={
                 "convention": "dip_direction/dip", "azimuthField": "dip_direction", "inclinationField": "dip",

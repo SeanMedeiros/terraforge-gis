@@ -17,7 +17,7 @@ export interface Dataset {
   id: string;
   project_id: string;
   name: string;
-  kind: 'vector' | 'raster';
+  kind: 'vector' | 'raster' | 'boreholes';
   data_status: 'raw' | 'corrected' | 'processed' | 'interpreted';
   source_filename: string | null;
   source_format: string | null;
@@ -285,4 +285,22 @@ export interface StereonetResult {
 export interface QcReport {
   dataset_id: string; schema_id: string; schema_name: string; feature_count: number; features_with_issues: number;
   issue_counts: Record<string, number>; issues: { feature_id: number; rule: string; field: string | null; message: string }[]; truncated: boolean; unmapped_fields: string[];
+}
+
+/* ---------- boreholes ---------- */
+
+export interface BhIssue { level: 'error' | 'warning' | 'info'; rule: string; table?: string; hole_id?: string; row?: number; from?: number; to?: number; message: string }
+
+export interface BhHoleSummary { hole_id: string; x: number; y: number; z: number; total_depth: number; lon: number | null; lat: number | null; desurveyed: boolean; issues: { error: number; warning: number; info: number } }
+
+export interface BhHoleDetail {
+  hole_id: string;
+  collar: { x: number; y: number; z: number; total_depth: number; azimuth: number | null; dip: number | null; properties: Record<string, unknown> };
+  surveys: { depth: number; azimuth: number; dip: number }[];
+  trace: { md: number[]; xyz: [number, number, number][]; warnings: string[]; dogleg_severity: number[] } | null;
+  method: string | null;
+  intervals: Record<string, { from: number; to: number; properties: Record<string, unknown> }[]>;
+  tables: Record<string, { fields: { name: string; type: string; unit?: string | null }[]; full_coverage: boolean; source_file: string }>;
+  issues: BhIssue[];
+  conventions: Record<string, string> | null;
 }

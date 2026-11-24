@@ -1,4 +1,5 @@
 import type {
+  BhHoleDetail, BhHoleSummary, BhIssue,
   GeoSchema, QcReport, StereonetResult,
   CrsSearchItem, Dataset, FeaturePage, IdentifyResult, OperationDef, ProjectFull, ProjectStateDoc,
   ProjectSummary, Run, UploadResult, InspectItem,
@@ -115,5 +116,11 @@ export const api = {
   stereonet: (datasetId: string, body: Record<string, unknown>) => req<StereonetResult>('POST', `/api/datasets/${datasetId}/structural/stereonet`, body),
   convertOrientation: (body: Record<string, unknown>) => req<Record<string, any>>('POST', '/api/geology/orientation/convert', body),
   planeIntersection: (plane1: [number, number], plane2: [number, number]) => req<{ trend: number; plunge: number; angle_between_planes: number }>('POST', '/api/geology/orientation/intersection', { plane1, plane2 }),
+  importBoreholes: (projectId: string, uploadId: string, body: unknown) => req<Dataset>('POST', `/api/projects/${projectId}/boreholes/import?upload_id=${uploadId}`, body),
+  boreholeSets: (projectId: string) => req<Dataset[]>('GET', `/api/projects/${projectId}/boreholes`),
+  holes: (datasetId: string) => req<BhHoleSummary[]>('GET', `/api/datasets/${datasetId}/boreholes/holes`),
+  hole: (datasetId: string, holeId: string) => req<BhHoleDetail>('GET', `/api/datasets/${datasetId}/boreholes/holes/${encodeURIComponent(holeId)}`),
+  bhValidation: (datasetId: string) => req<{ issues: BhIssue[]; counts: Record<string, number>; errors: number }>('GET', `/api/datasets/${datasetId}/boreholes/validation`),
+  bhExportUrl: (datasetId: string) => `/api/datasets/${datasetId}/boreholes/export`,
   colormaps: () => req<{ name: string; colors: string[] }[]>('GET', '/api/tiles/colormaps'),
 };

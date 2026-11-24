@@ -6,7 +6,7 @@ Legend:
 - 🟡 partial (limits noted).
 - ⬜ not started.
 
-Last update: 2026-11-24 (session 3: Phase 3, part 2: map layouts).
+Last update: 2026-11-24 (session 4: Phase 4, part 1: drillholes).
 
 ## Phase 0–1 — Environment & architecture
 | Item | Status | Notes |
@@ -95,10 +95,26 @@ Last update: 2026-11-24 (session 3: Phase 3, part 2: map layouts).
 | Free element positioning, inset maps, atlas | ⬜ | |
 | Stratigraphic colour tables, overturned-bedding symbol | ⬜ | |
 
+## Phase 4 — Drillholes (part 1) and cross-sections (part 2)
+| Item | Status | Notes |
+|---|---|---|
+| Drillhole data model (collars, surveys, interval tables), migration 0003 | ✅ | |
+| Import of separate collar/survey/interval CSVs with column mapping | ✅ | API + wizard + E2E |
+| Explicit dip convention (mandatory), depth/elevation units (m/ft), azimuth reference | ✅ | wrong-convention test |
+| Minimum-curvature desurvey with exact in-segment arc interpolation | ✅ | analytic planar/3D arcs to 1e-7 m |
+| Validation: duplicates, orphans, from/to, overlaps, gaps (coverage-aware), beyond TD, survey issues, doglegs | ✅ | |
+| Derived layers: collars, traces, interval segments (3D, with midpoint XYZ) | ✅ | |
+| Drillhole panel, validation list, strip-log viewer (categorical / numeric / log scale), SVG export | ☑️ | E2E |
+| Identify collar → open log | ✅ | E2E |
+| Canonical export (ZIP: tables, desurveyed traces, CRS, conventions) | ✅ | |
+| Project duplication copies drillhole tables | ✅ | |
+| Drillhole editing, LAS downhole geophysics, compositing | ⬜ | |
+| Cross-section editor (section lines, topographic profile, projected holes, interpretation, SVG/PDF) | ⬜ | **next** |
+| 3D drillhole visualisation | ⬜ | Phase 6 |
+
 ## Later phases
 | Phase | Status |
 |---|---|
-| 4 Boreholes & cross-sections | ⬜ |
 | 5 Geophysics (first validated workflow) | ⬜ |
 | 6 3D modelling (GemPy adapter) | ⬜ |
 | 7 Advanced processing, point clouds (PDAL) | ⬜ |
@@ -115,4 +131,5 @@ Last update: 2026-11-24 (session 3: Phase 3, part 2: map layouts).
 - Map display uses Web Mercator (EPSG:3857). Data storage, editing and processing use native CRSs. Polar areas above ~85° cannot be displayed.
 - Vector tiles are regenerated on every request (no tile cache yet).
 - Text labels from attributes are not rendered (no glyph server); numeric dip labels are drawn as generated images.
+- Fixed in session 4: `features.geom_native` was created 2D-only, so 3D sources failed to import (migration 0004; regression test added).
 - Undo history is lost on page reload. The audit log on the server is permanent.

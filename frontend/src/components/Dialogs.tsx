@@ -18,6 +18,9 @@ export function IdentifyPanel({ payload, onClose }: { payload: { lon: number; la
         {payload.results.map((r, i) => (
           <div key={i} className="identify-item">
             <div className="small"><strong>{r.dataset_name}</strong> {r.kind === 'vector' ? <span className="muted">· feature {r.feature_id} · {r.geometry_type} · {fmtNum(r.distance_m, 2)} m</span> : <span className="muted">· pixel row {r.row}, col {r.col}</span>}</div>
+            {r.kind === 'vector' && typeof r.properties?.hole_id === 'string' && useStore.getState().datasets[r.dataset_id]?.metadata.borehole_dataset ? (
+              <button className="link small" data-testid="open-log" onClick={() => useStore.getState().openDialog('bh-log', { datasetId: useStore.getState().datasets[r.dataset_id].metadata.borehole_dataset as string, holeId: r.properties!.hole_id as string })}>Open drillhole log of {String(r.properties.hole_id)}</button>
+            ) : null}
             {r.kind === 'vector' ? (
               <KV rows={Object.entries(r.properties ?? {}).map(([k, v]) => [k, fmtNum(v, 6)])} />
             ) : (

@@ -80,3 +80,12 @@ The live, complete OpenAPI documentation is served at **`/api/docs`** (Swagger U
   - Body: `{crs, bounds_wgs84: [w, s, e, n], interval?, samples?}`.
   - Returns grid lines (densified lon/lat polylines with their values), the interval, CRS info, and the convergence and scale factor at the centre.
 - `POST /api/cartography/projection-properties`: `{crs, lon, lat}` → meridian convergence, point scale factor, areal scale.
+
+## Drillholes
+- `POST /api/projects/{id}/boreholes/import?upload_id=`
+  - Body: `{name, crs, depth_units, elevation_units, dip_convention, azimuth_reference, collar{...}, survey{...}|null, intervals[{path, table, hole_id, depth_from, depth_to, full_coverage, units}], trace_step, dls_warn}`.
+- `GET /api/projects/{id}/boreholes`: borehole datasets.
+- `GET /api/datasets/{id}/boreholes/holes`: hole summaries with issue counts.
+- `GET /api/datasets/{id}/boreholes/holes/{hole_id}`: collar, surveys, desurveyed trace, intervals, issues, conventions.
+- `GET /api/datasets/{id}/boreholes/validation`
+- `GET /api/datasets/{id}/boreholes/export`: ZIP of canonical tables.

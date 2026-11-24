@@ -9,6 +9,7 @@
 | KML, GPX, GML, FlatGeobuf, SpatiaLite | .kml .gpx .gml .fgb .sqlite | OGR | ⬜ | same code path; no dedicated test yet |
 | Delimited text with coordinates | .csv .txt .tsv .xyz | pandas | ✅ | X/Y(/Z) columns chosen in the wizard; the **CRS must be stated** |
 | GeoTIFF / COG | .tif .tiff | GDAL via rasterio | ✅ | converted to a COG working copy (DEFLATE, 256-px blocks, overviews) |
+| Drillhole tables (collar / survey / intervals) | .csv, .txt | pandas | ✅ | separate tables, column mapping, explicit dip convention and units; see scientific/drillholes.md |
 | ASCII grid, ERDAS IMG, JPEG2000, VRT, NetCDF, Surfer GRD | .asc .img .jp2 .vrt .nc .grd | GDAL | ⬜ | depends on the drivers in the rasterio wheel |
 
 Behaviour on import:

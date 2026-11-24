@@ -8,6 +8,7 @@ import { ImportWizard } from './components/ImportWizard';
 import { NewGeoLayerDialog, OrientationConverter } from './components/GeologyDialogs';
 import { StructuralPanel } from './components/StructuralPanel';
 import { LayoutComposer } from './components/LayoutComposer';
+import { BoreholeImportWizard, BoreholesPanel, LogViewer } from './components/Boreholes';
 import { LayerPanel } from './components/LayerPanel';
 import { LayerProperties } from './components/LayerProperties';
 import { MenuBar } from './components/MenuBar';
@@ -50,6 +51,8 @@ function DialogHost() {
     case 'new-geo-layer': return <NewGeoLayerDialog onClose={close} />;
     case 'orientation': return <OrientationConverter onClose={close} />;
     case 'layout': return <LayoutComposer payload={p} onClose={close} />;
+    case 'bh-import': return <BoreholeImportWizard onClose={close} />;
+    case 'bh-log': return <LogViewer payload={p} onClose={close} />;
     default: return null;
   }
 }
@@ -86,8 +89,9 @@ function Workspace() {
           </div>
           {panels.attributes && <AttributeTable layerId={panels.attributes} />}
         </div>
-        {(panels.processing || panels.history || panels.bookmarks || panels.structural) && (
+        {(panels.processing || panels.history || panels.bookmarks || panels.structural || panels.boreholes) && (
           <div className="right-dock">
+            {panels.boreholes && <BoreholesPanel />}
             {panels.structural && <StructuralPanel />}
             {panels.processing && <ProcessingPanel />}
             {panels.bookmarks && <BookmarksPanel />}
