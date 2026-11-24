@@ -865,3 +865,67 @@ class GridRatioOp(Operation):
 
 
 GEOPHYSICS_OPS = GEOPHYSICS_OPS + (RadDerivedOp, TernaryOp, GridRatioOp)
+
+
+# ------------------------------------------------------------------ seismic
+
+
+class SeismicFilterParams(BaseModel):
+    low: float | None = Field(None, gt=0, description="Low cut (Hz); empty = no high-pass")
+    high: float | None = Field(None, gt=0, description="High cut (Hz); empty = no low-pass")
+    agc_ms: float | None = Field(None, gt=0, le=5000, description="AGC window (ms); empty = no gain")
+    output_name: str | None = None
+
+
+class SeismicFilterOp(Operation):
+    id = "seismic.filter"
+    title = "Seismic band-pass / AGC (new SEG-Y)"
+    category = "Geophysics / Seismic"
+    description = "Zero-phase Butterworth band-pass (order 4, forward-backward) and RMS AGC; writes a new SEG-Y with the original headers."
+    inputs = [InputSpec("line", "seismic", "Post-stack 2-D seismic line")]
+    Params = SeismicFilterParams
+    output_kind = "seismic"
+    references = ["Yilmaz, Ö. (2001). Seismic Data Analysis, 2nd ed. SEG.", "SEG (2017). SEG-Y rev 2.0 Data Exchange format."]
+    limitations = ["AGC destroys relative amplitudes: do not use AGC'd data for amplitude analysis.",
+                   "Output samples are IEEE float32 (format 5) whatever the input format."]
+
+    def validate(self, inputs, params) -> list[str]:
+        from ..geophysics import seismic as sm
+
+        if not (params.low or params.high or params.agc_ms):
+            raise OperationValidationError("Choose at least one of low cut, high cut or AGC")
+        dt = (inputs["line"].metadata_ or {}).get("seismic", {}).get("dt_ms", 1) / 1000.0
+        try:
+            sm.bandpass(np.zeros((1, 512)), dt, params.low, params.high)
+        except sm.SeismicError as exc:
+            raise OperationValidationError(str(exc)) from exc
+        return ["AGC applied: relative amplitudes are not preserved."] if params.agc_ms else []
+
+    def execute(self, ctx: ExecContext, params) -> list[Dataset]:
+        import shutil as _sh
+
+        from ..services import seismic as ss
+        from ..services.storage import rel_to_data
+
+        src = ctx.inputs["line"]
+        out_id = uuid.uuid4()
+        d = _dataset_dir(out_id)
+        out = d / "data.sgy"
+        ctx.progress(0.2, "Filtering")
+        ss.write_filtered(src, ss.DisplayIn(low=params.low, high=params.high, agc_ms=params.agc_ms), out)
+        _sh.copy2(_dataset_dir(src.id) / "traces.csv", d / "traces.csv")
+        meta = dict(src.metadata_ or {})
+        sm_meta = dict(meta.get("seismic", {}))
+        sm_meta["processing"] = list(sm_meta.get("processing", [])) + [{"operation": self.id, "parameters": params.model_dump(), "run_id": str(ctx.run_id)}]
+        sm_meta["format_code"] = 5
+        nd = Dataset(id=out_id, project_id=ctx.project.id, kind="seismic", data_status="processed", name=params.output_name or f"{src.name} — filtered",
+                     source_format="derived", crs_wkt=src.crs_wkt, crs_epsg=src.crs_epsg, crs_name=src.crs_name, crs_origin="inherited",
+                     bounds_native=src.bounds_native, bounds_wgs84=src.bounds_wgs84, feature_count=src.feature_count, produced_by_run_id=ctx.run_id,
+                     storage_path=rel_to_data(out))
+        nd.metadata_ = {"seismic": sm_meta, "derived_from": str(src.id), "operation": self.id}
+        ctx.db.add(nd)
+        ctx.db.flush()
+        return [nd]
+
+
+GEOPHYSICS_OPS = GEOPHYSICS_OPS + (SeismicFilterOp,)

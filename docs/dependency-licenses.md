@@ -14,7 +14,7 @@ Project license: **AGPL-3.0-or-later** (see `docs/licensing.md` for the rational
 | PROJ (bundled in pyproj wheel) | MIT | |
 | GEOS (bundled in shapely wheel) | LGPL-2.1 | dynamically linked inside the wheel |
 
-## Backend (Python) — 47 packages
+## Backend (Python) — 48 packages
 
 | Package | Version | License | AGPL-compatible |
 |---|---|---|---|
@@ -57,6 +57,7 @@ Project license: **AGPL-3.0-or-later** (see `docs/licensing.md` for the rational
 | python-multipart | 0.0.32 | Apache-2.0 | yes |
 | rasterio | 1.5.2 | BSD-3-Clause | yes |
 | scipy | 1.18.1 | BSD License | yes |
+| segyio | 1.9.15 | LGPL-3.0-or-later | yes |
 | shapely | 2.2.0 | BSD-3-Clause | yes |
 | simpeg | 0.26.0 | MIT License | yes |
 | six | 1.17.0 | MIT (MIT License) | yes |

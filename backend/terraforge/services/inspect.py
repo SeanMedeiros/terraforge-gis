@@ -23,6 +23,7 @@ VECTOR_EXT = {".gpkg", ".geojson", ".json", ".shp", ".kml", ".gpx", ".gml", ".fg
 RASTER_EXT = {".tif", ".tiff", ".asc", ".nc", ".vrt", ".img", ".grd", ".jp2"}
 TABLE_EXT = {".csv", ".txt", ".xyz", ".tsv"}
 ERT_EXT = {".ohm", ".dat"}  # unified data format (pyGIMLi/BERT)
+SEGY_EXT = {".sgy", ".segy"}
 SIDE_CAR_ONLY = {".shx", ".dbf", ".prj", ".cpg", ".qix", ".sbn", ".sbx", ".aux", ".xml", ".ovr", ".tfw"}
 
 
@@ -54,7 +55,7 @@ def candidate_files(d: Path) -> list[Path]:
             safe_extract_zip(z, dest, get_settings().max_upload_bytes * 4)
         extracted += sorted(p for p in dest.rglob("*") if p.is_file())
     allf = [p for p in files if p.suffix.lower() != ".zip"] + extracted
-    return [p for p in allf if p.suffix.lower() in VECTOR_EXT | RASTER_EXT | TABLE_EXT | ERT_EXT]
+    return [p for p in allf if p.suffix.lower() in VECTOR_EXT | RASTER_EXT | TABLE_EXT | ERT_EXT | SEGY_EXT]
 
 
 def json_safe(v: Any) -> Any:
@@ -93,6 +94,8 @@ def classify(path: Path) -> str:
         return "table"
     if ext in ERT_EXT:
         return "ert"
+    if ext in SEGY_EXT:
+        return "seismic"
     if ext == ".json":
         # GeoJSON vs. arbitrary JSON: rely on GDAL to decide
         return "vector"
@@ -209,6 +212,19 @@ def inspect_ert(path: Path) -> dict:
             "has_topography": bool(float(u["electrodes"][:, 1].max() - u["electrodes"][:, 1].min()) > 0)}
 
 
+def inspect_segy(path: Path) -> dict:
+    from .seismic import read_headers
+
+    try:
+        h = read_headers(path)
+    except Exception as exc:  # noqa: BLE001
+        raise InspectionError(f"Not a readable SEG-Y file: {exc}") from exc
+    has = lambda a, b: bool((a != 0).any() or (b != 0).any())  # noqa: E731
+    return {"kind": "seismic", "format": "SEG-Y", "n_traces": h["n_traces"], "n_samples": h["n_samples"], "dt_ms": h["dt_us"] / 1000.0,
+            "has_cdp_xy": has(h["cdp_x"], h["cdp_y"]), "has_source_xy": has(h["src_x"], h["src_y"]), "coordinate_scalars": h["scalars"],
+            "textual_header": h["text"][:3200]}
+
+
 def inspect_path(path: Path, layer: str | None = None) -> dict:
     kind = classify(path)
     try:
@@ -218,6 +234,8 @@ def inspect_path(path: Path, layer: str | None = None) -> dict:
             res = inspect_table(path)
         elif kind == "ert":
             res = inspect_ert(path)
+        elif kind == "seismic":
+            res = inspect_segy(path)
         else:
             res = inspect_vector(path, layer)
     except (InspectionError, StorageError):

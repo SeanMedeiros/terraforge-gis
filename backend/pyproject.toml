@@ -15,6 +15,7 @@ dependencies = [
   "numpy>=1.26",
   "simpeg==0.26.0",
   "discretize>=0.13,<0.14",
+  "segyio>=1.9,<2",
   "pandas>=2.1",
   "shapely>=2.0",
   "pyproj>=3.6",

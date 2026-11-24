@@ -493,6 +493,68 @@ def radiometrics(out: Path, geology_path: Path) -> None:
     pd.DataFrame(rows).to_csv(out / "synthetic_radiometrics_utm23s.csv", index=False)
 
 
+def seismic(out: Path, geology_path: Path) -> None:
+    """SYNTHETIC post-stack 2-D seismic line (SEG-Y rev 1, IEEE float) along section A–A' of the demo.
+
+    Convolutional model: five reflectors with dips, displaced 60 ms down on the far side of the NE fault,
+    convolved with a 30 Hz Ricker wavelet; amplitudes decay as 1/t (spherical divergence not removed);
+    0.05 random noise and a 3 Hz low-frequency swell (so that band-pass and AGC have something to do).
+    12.5 m CDP spacing, 2 ms sampling, 1.5 s. CDP X/Y in centimetres with coordinate scalar -100.
+    """
+    import sys as _s
+    _s.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
+    import segyio
+    from terraforge.geophysics.seismic import ricker
+
+    rng = np.random.default_rng(SEED + 19)
+    h4, h3 = np.array([606300.0, 7795500.0]), np.array([605200.0, 7796800.0])
+    dvec = h3 - h4
+    a, b = h4 - 0.8 * dvec, h3 + 1.2 * dvec
+    L = float(np.hypot(*(b - a)))
+    u = (b - a) / L
+    dist = np.arange(0, L, 12.5)
+    xy = a + dist[:, None] * u
+    faults = gpd.read_file(geology_path, layer="faults")
+    fault = max(faults.geometry, key=lambda g: g.length)
+    inter = fault.intersection(LineString([tuple(a), tuple(b)]))
+    d_fault = float(np.hypot(inter.x - a[0], inter.y - a[1])) if not inter.is_empty and inter.geom_type == "Point" else L / 2
+    dt, ns = 0.002, 751
+    t = np.arange(ns) * dt
+    refl = [(0.25, 0.00004, 0.12), (0.45, 0.00003, -0.10), (0.70, 0.00005, 0.15), (0.95, 0.00002, -0.08), (1.20, 0.00004, 0.11)]
+    _, w = ricker(30.0, dt)
+    data = np.zeros((len(dist), ns), dtype=np.float32)
+    for i, d in enumerate(dist):
+        r = np.zeros(ns)
+        for t0, dip, rc in refl:
+            tt = t0 + dip * d + (0.06 if d > d_fault else 0.0)
+            k = int(round(tt / dt))
+            if 0 <= k < ns:
+                r[k] += rc
+        tr = np.convolve(r, w, mode="same") / np.maximum(t, 0.1) * 0.25
+        tr += 0.05 * rng.standard_normal(ns) * 0.25 / np.maximum(t, 0.1) + 0.03 * np.sin(2 * np.pi * 3.0 * t + 0.002 * d)
+        data[i] = tr
+    spec = segyio.spec()
+    spec.format = 5
+    spec.samples = (t * 1000).tolist()
+    spec.tracecount = len(dist)
+    path = out / "synthetic_seismic_line_utm23s.sgy"
+    with segyio.create(str(path), spec) as f:
+        txt = ["C01 SYNTHETIC SEISMIC LINE - TERRAFORGE GIS SAMPLE DATA - NOT REAL DATA",
+               "C02 CONVOLUTIONAL MODEL, 30 HZ RICKER, 5 REFLECTORS, FAULT THROW 60 MS",
+               "C03 CRS EPSG:31983 SIRGAS 2000 UTM 23S. CDP X/Y BYTES 181/185, SCALAR -100",
+               "C04 SAMPLE INTERVAL 2 MS, 751 SAMPLES, 12.5 M CDP SPACING, IEEE FLOAT",
+               "C05 AMPLITUDES DECAY AS 1/T; 3 HZ SWELL AND RANDOM NOISE ADDED",
+               "C40 END TEXTUAL HEADER"]
+        f.text[0] = segyio.tools.create_text_header({i + 1: (ln[4:] if i < 5 else "END TEXTUAL HEADER") for i, ln in enumerate(txt[:5])} | {40: "END TEXTUAL HEADER"})
+        f.bin.update(tsort=segyio.TraceSortingFormat.INLINE_SORTING, hdt=2000, hns=ns, mfeet=1)
+        for i in range(len(dist)):
+            f.header[i] = {segyio.TraceField.TRACE_SEQUENCE_LINE: i + 1, segyio.TraceField.CDP: 1001 + i,
+                           segyio.TraceField.SourceGroupScalar: -100, segyio.TraceField.CDP_X: int(round(xy[i, 0] * 100)),
+                           segyio.TraceField.CDP_Y: int(round(xy[i, 1] * 100)), segyio.TraceField.TRACE_SAMPLE_COUNT: ns,
+                           segyio.TraceField.TRACE_SAMPLE_INTERVAL: 2000}
+            f.trace[i] = data[i]
+
+
 def main() -> None:
     out = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parents[1] / "sample-data")
     out.mkdir(parents=True, exist_ok=True)
@@ -508,6 +570,7 @@ def main() -> None:
     gravity(out, out / "synthetic_dem_utm23s.tif", g)
     resistivity(out, out / "synthetic_dem_utm23s.tif", g)
     radiometrics(out, g)
+    seismic(out, g)
     write_readme(out)
     print(f"Synthetic sample data written to {out}")
 
@@ -539,6 +602,9 @@ def write_readme(out: Path) -> None:
         "| synthetic_radiometrics_utm23s.csv | airborne gamma-ray survey, corrected concentrations K_PCT (%), EU_PPM, ETH_PPM; LINE, FID, X/Y "
         "(EPSG:31983). Unit values: Pmq 0.5 % / 0.8 / 4 ppm, Pms 2.4 / 2.3 / 12, Pmv 0.7 / 0.6 / 2.5, Ng 4.2 / 5.5 / 26; potassic alteration "
         "(+2 % K, +0.8 ppm eU) within 150 m of the NE fault; footprint averaging and counting-like noise |\n"
+        "| synthetic_seismic_line_utm23s.sgy | post-stack 2-D seismic line (SEG-Y rev 1, IEEE float, 2 ms, 1.5 s) along section A–A′: "
+        "convolutional model with a 30 Hz Ricker wavelet, five reflectors offset 60 ms across the NE fault, 1/t amplitude decay, noise and a 3 Hz swell; "
+        "CDP X/Y in cm with scalar -100 |\n"
         "| synthetic_gravity_model_truth.csv | the geological and regional gravity (mGal) used to build the survey, for validating reductions |\n\n"
         "License: CC0-1.0 (public domain dedication).\n"
     )
