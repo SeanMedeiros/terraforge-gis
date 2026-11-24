@@ -6,7 +6,7 @@ Legend:
 - 🟡 partial (limits noted).
 - ⬜ not started.
 
-Last update: 2026-11-24 (session 5: Phase 4, part 2: geological cross-sections).
+Last update: 2026-11-24 (session 6: Phase 5 — magnetics, first geophysical method).
 
 ## Phase 0–1 — Environment & architecture
 | Item | Status | Notes |
@@ -126,10 +126,28 @@ Last update: 2026-11-24 (session 5: Phase 4, part 2: geological cross-sections).
 | Multiple sections side by side, fence diagrams, section-to-3D | ⬜ | Phase 6 |
 | 3D drillhole visualisation | ⬜ | Phase 6 |
 
+## Phase 5 — Geophysics
+| Item | Status | Notes |
+|---|---|---|
+| Survey registration (method, channel, units, line/fiducial, status, survey info, field I/D with source) | ✅ | 422 for unknown fields, non-numeric channels, geographic CRS, unimplemented methods |
+| Line QC: dummies, range, 4th-difference spikes with single-spike signature, gaps, coordinates | ✅ | exactly the planted spikes/dummy/gap on 18 332 synthetic samples, no false positives |
+| Profile viewer (channel + 4th difference + flags) | ☑️ | E2E |
+| Gridding: Delaunay linear, Clough–Tocher cubic, blanking, QC-flag exclusion | ✅ | 99th-percentile error 0.28 % / 0.02 % of amplitude |
+| Upward / downward (stabilised) continuation | ✅ | vs analytic sphere: 0.07 % / 0.03 % |
+| Vertical (1–3) and horizontal derivatives, total horizontal gradient, analytic signal | ✅ | |
+| Reduction to the pole / equator, with optional known remanence; low-latitude warning and amplification report | ✅ | RTP 0.18 % |
+| Regional–residual (polynomial, upward continuation) | ✅ | |
+| Provenance: chain of operations, units and field carried by every grid | ✅ | |
+| Grid profiles above cross-sections | ✅ | |
+| Synthetic airborne survey + demo (QC, grid, RTP, section profile) | ✅ | |
+| Diurnal correction, tie-line levelling, IGRF computation, drape-to-level | ⬜ | |
+| Minimum-curvature / kriging gridding | ⬜ | |
+| Gravity (Bouguer/free-air), resistivity/IP (pyGIMLi/SimPEG), EM, radiometrics, seismic (SEG-Y) | ⬜ | **next**: gravity |
+
 ## Later phases
 | Phase | Status |
 |---|---|
-| 5 Geophysics (first validated workflow: magnetics) | ⬜ **next** |
+| 5 Geophysics — other methods | ⬜ **next** (gravity) |
 | 6 3D modelling (GemPy adapter) | ⬜ |
 | 7 Advanced processing, point clouds (PDAL) | ⬜ |
 | 8 Production readiness (auth, backups, packaging) | ⬜ |

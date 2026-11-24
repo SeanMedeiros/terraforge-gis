@@ -1,0 +1,154 @@
+# Magnetics: survey QC, gridding and potential-field operators
+
+Implementation:
+- `backend/terraforge/geophysics/survey.py` (QC, gridding);
+- `backend/terraforge/geophysics/potential_field.py` (operators and analytic references);
+- `backend/terraforge/processing/geophysics.py` (processing operations);
+- `backend/terraforge/services/geophysics.py` (survey registration, QC runs, profiles).
+
+Tests:
+- `tests/test_potential_field.py`;
+- `tests/test_geophysics_survey.py`;
+- `tests/test_geophysics_api.py`.
+
+Magnetics is the first, and so far only, implemented geophysical method. Gravity, resistivity/IP, EM, radiometrics
+and seismic appear in the menu as **disabled, planned** items.
+
+## Data model and status
+
+A survey is a **point layer** (stations or line samples) in a **projected CRS** (metres). It is registered with
+explicit metadata, stored in `datasets.metadata.geophysics`:
+
+- method;
+- measured channel, and whether it is a total field (TMI) or an anomaly;
+- units;
+- line field and fiducial/time field (along-line order);
+- platform, sensor height, line spacing and direction, instrument, acquisition date;
+- corrections already applied by the source (diurnal, levelling, IGRF removal);
+- the geomagnetic field direction (I, D, F) **with its source**.
+
+TerraForge **does not compute IGRF**. The field direction must be entered from an authoritative calculator for the
+survey date and location. Operators that need it (RTP, RTE) refuse to run without it.
+
+The dataset status (`raw | corrected | processed | interpreted`) is set at registration. Every grid produced is
+`processed` and records the chain of operations. Raw values are never modified: QC produces flags only.
+
+## Line QC
+
+Each line is processed in fiducial order.
+
+| Check | Rule |
+|---|---|
+| Missing | NaN or a declared dummy value (default −99999, −9999, ±1e30) |
+| Range | Outside [min, max]. For a total field, 20 000–70 000 nT is applied by default and reported |
+| Spike | Normalised fourth difference `d4 = (x[i−2] − 4x[i−1] + 6x[i] − 4x[i+1] + x[i+2]) / 16`, computed per continuous segment (never across gaps). A sample is a spike when its robust z-score `|d4 − median| / (1.4826·MAD) > k` (default 8), `|d4|` exceeds an optional absolute floor, **and** the five d4 values centred on it correlate (\|r\| ≥ 0.9) with the 1, −4, 6, −4, 1 signature of a single-sample spike |
+| Coordinates | Non-finite positions; exactly repeated positions |
+| Gaps | Along-line spacing > `gap_factor` × median spacing (default 3) |
+
+The fourth difference removes any cubic trend along the line, so geology varying over several samples is ignored. The
+signature test separates a one-sample glitch from a sharp but properly sampled anomaly.
+
+On the synthetic survey (18 332 samples, a 0.08 nT noise floor and a strong dyke anomaly), the QC flags **exactly**
+the three planted spikes, the dummy value and the 400 m gap, with no false positives. The API and E2E tests check
+this.
+
+The profile viewer shows the channel and its fourth difference along each line, with QC flags marked.
+
+## Gridding
+
+| Method | Description |
+|---|---|
+| `linear` | Piecewise-linear interpolation on the Delaunay triangulation (Qhull) |
+| `cubic` | Clough–Tocher C¹ piecewise cubic on the same triangulation |
+
+- Grid nodes are cell centres, aligned to multiples of the cell size.
+- Exactly repeated positions are averaged.
+- There is no extrapolation outside the convex hull.
+- An optional blanking distance sets NoData beyond a given distance from the nearest sample.
+- QC-flagged records are excluded by default. This requires a QC run, and the number excluded and the QC run id are
+  recorded.
+
+Validation: lines 50 m apart sampled every 10 m over an analytic sphere anomaly of 78 nT amplitude, gridded at
+25 m. The 99th percentile of the error is 0.28 % of the amplitude for `linear` and 0.02 % for `cubic`.
+
+Minimum-curvature and kriging gridding are **not implemented**.
+
+## Wavenumber-domain operators
+
+Conventions:
+- x = east, y = north, **z positive down** for derivatives; continuation heights positive up;
+- I positive below the horizontal; D clockwise from north;
+- the unit vector in (east, north, down) is (cos I sin D, cos I cos D, sin I).
+
+Grid preparation:
+1. Fill NaN cells with the nearest valid value. This is for the transform only; the cells are NaN again in the output.
+2. Remove a least-squares plane. For phase transformations (RTP/RTE) only the mean is removed.
+3. Pad by even reflection (default 25 % on each side, at least 16 cells), to an FFT-friendly size.
+4. Apply a cosine taper over the pad.
+
+| Operation | Filter | Output units |
+|---|---|---|
+| `potential.upward_continuation` | exp(−\|k\| h) | input |
+| `potential.downward_continuation` | exp(+\|k\| h) × cosine low-pass (1 → 0 between 1.5 λc and λc); the maximum gain is reported | input |
+| `potential.vertical_derivative` | \|k\|ⁿ, n = 1–3 | input/mⁿ |
+| `potential.horizontal_derivative` | i kx, i ky, or total horizontal gradient | input/m |
+| `magnetics.analytic_signal` | √(Tx² + Ty² + Tz²) | input/m |
+| `magnetics.reduction_to_pole` | Θ′f Θ′m / (Θf Θm), with Θ = n + i(l kx + m ky)/\|k\| (Blakely 1995, eq. 12.31); target (90°, 0°) | input |
+| `magnetics.reduction_to_equator` | same, target (0°, D) | input |
+| `potential.regional_residual` | polynomial surface (order 0–3) or upward-continued field; outputs the residual or the regional | input |
+
+A known remanent magnetisation direction can be given to RTP/RTE; the default is induced magnetisation.
+
+RTP reports its maximum filter amplitude. It warns when |I| < 20°, because the filter becomes unstable for wavenumbers
+perpendicular to the declination. No amplitude-corrected RTP is applied.
+
+### Validation against analytic fields
+
+The reference is a uniformly magnetised sphere, which outside the body is exactly a point dipole:
+B = μ₀/4π · (3(m·r̂)r̂ − m)/r³, ΔT = B·F̂. The sphere has a 300 m radius, k = 0.05, F = 23 000 nT and sits 600 m
+deep, with I = −35° and D = −22°. The grid is 256 × 256 at 50 m. Comparisons use the central half of the grid
+(normalised RMS error):
+
+| Operator | Reference | Error | Test tolerance |
+|---|---|---|---|
+| Upward continuation 200 m | analytic field at +200 m | 0.07 % | 1 % |
+| Downward continuation 200 m (λc = 200 m) | analytic field at 0 m from data at +200 m | 0.03 % (max gain 100×) | 3 % |
+| 1st vertical derivative | analytic central difference | 0.05 % | 2 % |
+| 2nd vertical derivative | analytic second difference | — | 5 % |
+| dT/dx, dT/dy | analytic central differences (north-positive despite south-going rows) | — | 2 % |
+| Analytic signal | from analytic derivatives | — | 2 % |
+| RTP (induced) | analytic field with I = 90° | 0.18 % | 2 % |
+| RTE | analytic field with I = 0°, same D | — | 2 % |
+| RTP with known remanence (20°/150°) | analytic vertical field | — | 2 % |
+
+Further checks:
+- RTP at I = 5° reports a filter amplitude above 100.
+- An exact plane T = 2E + 3N gives horizontal derivatives of exactly 2 and 3.
+- A NoData hole stays NoData.
+- A linear regional is preserved by upward continuation (< 0.5 nT).
+
+End to end through the API: analytic lines → cubic grid (≤ 1 % of the amplitude) → RTP (< 3 % RMS) and upward
+continuation (< 1 %) against analytic grids.
+
+## Limitations
+
+- The operators assume data on a **flat, horizontal observation surface**. Draped surveys, such as the synthetic one
+  at 100 m above a smoothed DEM, violate this slightly. Level-to-drape continuation is not implemented.
+- Edge effects remain within about one source depth of the data edges and of NoData holes. Padding and tapering
+  reduce them but do not remove them.
+- Diurnal correction, tie-line levelling, micro-levelling, lag/heading corrections and IGRF computation are not
+  implemented. State what the source already applied.
+- RTP assumes induced magnetisation unless a remanent direction is known. It is unstable at low magnetic latitudes.
+- Regional–residual separation is not unique.
+
+## References
+
+- Blakely, R.J. (1995). *Potential Theory in Gravity and Magnetic Applications*. Cambridge University Press, ch. 12.
+- Baranov, V. (1957). A new method for interpretation of aeromagnetic maps: pseudo-gravimetric anomalies.
+  *Geophysics* 22(2), 359–383.
+- Roest, W.R., Verhoef, J., Pilkington, M. (1992). Magnetic interpretation using the 3-D analytic signal.
+  *Geophysics* 57(1), 116–125.
+- MacLeod, I.N., Jones, K., Dai, T.F. (1993). 3-D analytic signal in the interpretation of total magnetic field data
+  at low magnetic latitudes. *Exploration Geophysics* 24, 679–688.
+- Reeves, C. (2005). *Aeromagnetic Surveys: Principles, Practice & Interpretation*. Geosoft.
+- Barber, C.B., Dobkin, D.P., Huhdanpaa, H. (1996). The Quickhull algorithm for convex hulls. *ACM TOMS* 22(4).

@@ -1,0 +1,303 @@
+import { Activity, Grid3x3, Loader2, Play, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { api } from '../api/client';
+import type { Dataset, GeoProfile, GeoSurveyMeta } from '../api/types';
+import { flattenLayers, useStore } from '../store/store';
+import { niceStep, ticks } from '../utils/sectionGeom';
+import { trackJob } from './ProcessingPanel';
+import { downloadSvg } from './StructuralPanel';
+import { Field, Modal, fmtNum } from './ui';
+
+const numericFields = (d: Dataset) => (d.metadata.fields ?? []).filter((f) => ['real', 'integer', 'float', 'int'].includes(f.type)).map((f) => f.name);
+const allFields = (d: Dataset) => (d.metadata.fields ?? []).map((f) => f.name);
+const pick = (names: string[], ...cands: RegExp[]) => names.find((n) => cands.some((c) => c.test(n))) ?? null;
+const metaOf = (d: Dataset | undefined) => (d?.metadata.geophysics as GeoSurveyMeta | undefined) ?? undefined;
+
+type RegForm = Omit<GeoSurveyMeta, 'qc' | 'registered_at'>;
+
+function initialForm(d: Dataset): RegForm {
+  const m = metaOf(d);
+  if (m) { const { qc: _q, registered_at: _r, ...rest } = m; return rest; }
+  const nums = numericFields(d);
+  const names = allFields(d);
+  return {
+    method: 'magnetics', channel: pick(nums, /^tmi$/i, /mag/i, /^t$/i, /nt$/i) ?? nums[0] ?? '', channel_kind: 'total_field', units: 'nT',
+    line_field: pick(names, /^line/i, /^ln$/i, /linha/i), order_field: pick(nums, /^fid/i, /fiducial/i, /^time/i, /^t_?s$/i),
+    data_status: 'raw', survey: { platform: 'unknown' }, field: null,
+  };
+}
+
+/* ------------------------------------------------------------------ registration */
+
+function RegisterForm({ ds, onDone }: { ds: Dataset; onDone: (d: Dataset) => void }) {
+  const st = useStore();
+  const [f, setF] = useState<RegForm>(() => initialForm(ds));
+  const [busy, setBusy] = useState(false);
+  const nums = numericFields(ds);
+  const names = allFields(ds);
+  const S = f.survey;
+  const fld = f.field;
+  const setS = (p: Partial<RegForm['survey']>) => setF({ ...f, survey: { ...S, ...p } });
+  const numOrNull = (v: string) => (v === '' ? null : Number(v));
+  const submit = async () => {
+    setBusy(true);
+    try {
+      const r = await api.registerSurvey(ds.id, f);
+      st.upsertDataset(r);
+      for (const w of r.warnings) st.toast('warning', w);
+      st.toast('success', `${ds.name} registered as a ${f.method} survey`);
+      onDone(r);
+    } catch (e) { st.toast('error', (e as Error).message); } finally { setBusy(false); }
+  };
+  return (
+    <div className="box" data-testid="geo-register">
+      <div className="row gap">
+        <Field label="Method">
+          <select value={f.method} onChange={() => undefined}>
+            <option value="magnetics">Magnetics</option>
+            <option disabled>Gravity — planned</option><option disabled>Resistivity / IP — planned</option>
+            <option disabled>Electromagnetics — planned</option><option disabled>Radiometrics — planned</option><option disabled>Seismic — planned</option>
+          </select>
+        </Field>
+        <Field label="Status of the values">
+          <select value={f.data_status} onChange={(e) => setF({ ...f, data_status: e.target.value as RegForm['data_status'] })} data-testid="geo-status">
+            <option value="raw">raw</option><option value="corrected">corrected (diurnal/levelling applied)</option><option value="processed">processed</option>
+          </select>
+        </Field>
+      </div>
+      <div className="row gap">
+        <Field label="Channel"><select value={f.channel} onChange={(e) => setF({ ...f, channel: e.target.value })} data-testid="geo-channel">{nums.map((n) => <option key={n}>{n}</option>)}</select></Field>
+        <Field label="Quantity"><select value={f.channel_kind} onChange={(e) => setF({ ...f, channel_kind: e.target.value as RegForm['channel_kind'] })}><option value="total_field">Total field (TMI)</option><option value="anomaly">Anomaly (IGRF removed)</option></select></Field>
+        <Field label="Units"><input value={f.units} onChange={(e) => setF({ ...f, units: e.target.value })} style={{ width: 60 }} /></Field>
+      </div>
+      <div className="row gap">
+        <Field label="Line field"><select value={f.line_field ?? ''} onChange={(e) => setF({ ...f, line_field: e.target.value || null })} data-testid="geo-line"><option value="">— single line —</option>{names.map((n) => <option key={n}>{n}</option>)}</select></Field>
+        <Field label="Order (fiducial/time)"><select value={f.order_field ?? ''} onChange={(e) => setF({ ...f, order_field: e.target.value || null })}><option value="">— storage order —</option>{nums.map((n) => <option key={n}>{n}</option>)}</select></Field>
+      </div>
+      <div className="row gap">
+        <Field label="Platform"><select value={S.platform} onChange={(e) => setS({ platform: e.target.value })}>{['unknown', 'ground', 'airborne', 'drone', 'marine'].map((p) => <option key={p}>{p}</option>)}</select></Field>
+        <Field label="Line spacing (m)"><input type="number" value={S.line_spacing_m ?? ''} onChange={(e) => setS({ line_spacing_m: numOrNull(e.target.value) })} data-testid="geo-spacing" /></Field>
+        <Field label="Sensor height (m)"><input type="number" value={S.sensor_height_m ?? ''} onChange={(e) => setS({ sensor_height_m: numOrNull(e.target.value) })} /></Field>
+      </div>
+      <div className="row gap">
+        <Field label="Instrument"><input value={S.instrument ?? ''} onChange={(e) => setS({ instrument: e.target.value || null })} /></Field>
+        <Field label="Acquisition date"><input value={S.acquisition_date ?? ''} onChange={(e) => setS({ acquisition_date: e.target.value || null })} placeholder="2026-08-14" /></Field>
+      </div>
+      <Field label="Corrections already applied by the source"><input value={S.processing_applied ?? ''} onChange={(e) => setS({ processing_applied: e.target.value || null })} placeholder="diurnal, tie-line levelling, IGRF-14 removed…" /></Field>
+      <label className="check small"><input type="checkbox" checked={!!fld} onChange={(e) => setF({ ...f, field: e.target.checked ? { inclination: 0, declination: 0, model: '' } : null })} data-testid="geo-has-field" /> Geomagnetic field direction known (needed for RTP/RTE)</label>
+      {fld && (
+        <div className="row gap">
+          <Field label="Inclination (°, + down)"><input type="number" value={fld.inclination} onChange={(e) => setF({ ...f, field: { ...fld, inclination: +e.target.value } })} data-testid="geo-inc" /></Field>
+          <Field label="Declination (°, east +)"><input type="number" value={fld.declination} onChange={(e) => setF({ ...f, field: { ...fld, declination: +e.target.value } })} data-testid="geo-dec" /></Field>
+          <Field label="F (nT)"><input type="number" value={fld.intensity_nt ?? ''} onChange={(e) => setF({ ...f, field: { ...fld, intensity_nt: numOrNull(e.target.value) } })} /></Field>
+          <Field label="Source / model"><input value={fld.model ?? ''} onChange={(e) => setF({ ...f, field: { ...fld, model: e.target.value } })} placeholder="IGRF-14, NOAA calculator" /></Field>
+        </div>
+      )}
+      <p className="small muted">TerraForge does not compute IGRF: enter the field direction for the survey date and location from an authoritative calculator.</p>
+      <button className="btn primary" onClick={submit} disabled={busy || !f.channel} data-testid="geo-register-btn">{busy ? <Loader2 size={14} className="spin" /> : null} Save survey metadata</button>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ panel */
+
+export function GeophysicsPanel() {
+  const st = useStore();
+  const points = Object.values(st.datasets).filter((d) => d.kind === 'vector' && (d.geometry_type ?? '').endsWith('Point') && !d.metadata.borehole_dataset);
+  const [sid, setSid] = useState<string | undefined>(() => (points.find((d) => metaOf(d)) ?? points[0])?.id);
+  const ds = points.find((d) => d.id === sid) ?? points[0];
+  const meta = metaOf(ds);
+  const [edit, setEdit] = useState(false);
+  const [qcp, setQcp] = useState({ spike_k: 8, spike_floor: 0, gap_factor: 3, vmin: '', vmax: '', dummies: '-99999, -9999, 1e30, -1e30' });
+  const [busy, setBusy] = useState(false);
+  const qc = meta?.qc;
+  const spacing = meta?.survey.line_spacing_m ?? null;
+  const [grid, setGrid] = useState<{ cell: number; method: 'cubic' | 'linear'; blank: string; exclude: boolean }>({ cell: spacing ? spacing / 4 : 25, method: 'cubic', blank: spacing ? String(spacing * 1.25) : '', exclude: true });
+  useEffect(() => { if (spacing) setGrid((g) => ({ ...g, cell: spacing / 4, blank: String(spacing * 1.25) })); }, [spacing, ds?.id]);
+
+  const runQc = async () => {
+    if (!ds) return;
+    setBusy(true);
+    try {
+      const body: Record<string, unknown> = { spike_k: qcp.spike_k, spike_floor: qcp.spike_floor, gap_factor: qcp.gap_factor,
+        dummies: qcp.dummies.split(/[,;\s]+/).filter(Boolean).map(Number).filter(Number.isFinite) };
+      if (qcp.vmin !== '') body.vmin = Number(qcp.vmin);
+      if (qcp.vmax !== '') body.vmax = Number(qcp.vmax);
+      const r = await api.runQc(ds.id, body);
+      st.upsertDataset(await api.getDataset(ds.id));
+      for (const n of r.notes) st.toast('info', n);
+      st.toast(r.counts.flagged ? 'warning' : 'success', `QC: ${r.counts.flagged} flagged record(s) of ${r.n_records}`);
+    } catch (e) { st.toast('error', (e as Error).message); } finally { setBusy(false); }
+  };
+  const selectFlagged = () => {
+    if (!ds || !qc) return;
+    const layer = flattenLayers(st.layers).find((l) => l.datasetId === ds.id);
+    if (!layer) { st.toast('info', 'Add the survey layer to the map to see the flagged records'); return; }
+    st.setSelection(qc.flagged_ids.length ? { layerId: layer.id, ids: qc.flagged_ids.slice(0, 5000) } : null);
+  };
+  const runGrid = async () => {
+    if (!ds || !st.project) return;
+    setBusy(true);
+    try {
+      const params: Record<string, unknown> = { cell_size: grid.cell, method: grid.method, exclude_flagged: grid.exclude };
+      if (grid.blank !== '') params.blank_distance = Number(grid.blank);
+      const v = await api.validateJob(st.project.id, 'geophysics.grid', { survey: ds.id }, params);
+      if (!v.valid) { st.toast('error', v.errors.join('; ')); return; }
+      for (const w of v.warnings) st.toast('warning', w);
+      const r = await api.submitJob(st.project.id, 'geophysics.grid', { survey: ds.id }, params);
+      trackJob(r.id);
+      st.toast('info', 'Gridding queued');
+    } catch (e) { st.toast('error', (e as Error).message); } finally { setBusy(false); }
+  };
+
+  return (
+    <div className="panel side-panel" data-testid="geo-panel">
+      <div className="panel-head"><span><Activity size={14} /> Geophysics — magnetics</span><button className="icon-btn" onClick={() => st.togglePanel('geophysics', false)}><X size={14} /></button></div>
+      <div className="panel-body">
+        {!points.length && <p className="muted small">Import survey points first (Layer ▸ Add data: CSV/XYZ with X, Y and channels).</p>}
+        {ds && (
+          <>
+            <Field label="Survey layer">
+              <select value={ds.id} onChange={(e) => { setSid(e.target.value); setEdit(false); }} data-testid="geo-dataset">
+                {points.map((d) => <option key={d.id} value={d.id}>{d.name}{metaOf(d) ? ' — survey' : ''}</option>)}
+              </select>
+            </Field>
+            {(!meta || edit) ? <RegisterForm key={ds.id} ds={ds} onDone={() => setEdit(false)} /> : (
+              <div className="box small" data-testid="geo-meta">
+                <div><strong>{meta.method}</strong> · {meta.channel} ({meta.units}, {meta.channel_kind === 'total_field' ? 'total field' : 'anomaly'}) · <span className="badge">{meta.data_status}</span></div>
+                <div className="muted">{meta.survey.platform}{meta.survey.line_spacing_m ? ` · lines ${meta.survey.line_spacing_m} m` : ''}{meta.survey.sensor_height_m != null ? ` · sensor ${meta.survey.sensor_height_m} m` : ''}{meta.survey.acquisition_date ? ` · ${meta.survey.acquisition_date}` : ''}</div>
+                <div className="muted">{meta.field ? `Field I ${meta.field.inclination}°, D ${meta.field.declination}°${meta.field.model ? ` (${meta.field.model})` : ''}` : 'Field direction not given (RTP/RTE will ask for it)'}</div>
+                {meta.field && Math.abs(meta.field.inclination) < 20 && <div className="warn-text">Low magnetic latitude: RTP is unstable.</div>}
+                <button className="btn small" onClick={() => setEdit(true)}>Edit metadata</button>
+              </div>
+            )}
+            {meta && !edit && (
+              <>
+                <h4>Quality control</h4>
+                <div className="row gap wrap">
+                  <Field label="Spike k (robust z)"><input type="number" value={qcp.spike_k} onChange={(e) => setQcp({ ...qcp, spike_k: +e.target.value })} style={{ width: 60 }} /></Field>
+                  <Field label="Spike floor"><input type="number" value={qcp.spike_floor} onChange={(e) => setQcp({ ...qcp, spike_floor: +e.target.value })} style={{ width: 60 }} /></Field>
+                  <Field label="Gap factor"><input type="number" value={qcp.gap_factor} onChange={(e) => setQcp({ ...qcp, gap_factor: +e.target.value })} style={{ width: 60 }} /></Field>
+                </div>
+                <div className="row gap wrap">
+                  <Field label="Min valid"><input type="number" value={qcp.vmin} placeholder={meta.channel_kind === 'total_field' ? '20000' : ''} onChange={(e) => setQcp({ ...qcp, vmin: e.target.value })} style={{ width: 80 }} /></Field>
+                  <Field label="Max valid"><input type="number" value={qcp.vmax} placeholder={meta.channel_kind === 'total_field' ? '70000' : ''} onChange={(e) => setQcp({ ...qcp, vmax: e.target.value })} style={{ width: 80 }} /></Field>
+                  <Field label="Dummy values"><input value={qcp.dummies} onChange={(e) => setQcp({ ...qcp, dummies: e.target.value })} /></Field>
+                </div>
+                <button className="btn" onClick={runQc} disabled={busy} data-testid="geo-run-qc"><Play size={13} /> Run QC</button>
+                {qc && (
+                  <div data-testid="geo-qc">
+                    <table className="kv small"><tbody>
+                      <tr><th>Records / lines</th><td>{qc.n_records} / {qc.n_lines}</td></tr>
+                      <tr><th>Missing / out of range</th><td>{qc.counts.missing} / {qc.counts.out_of_range}</td></tr>
+                      <tr><th>Spikes (4th difference)</th><td>{qc.counts.spikes}</td></tr>
+                      <tr><th>Gaps / bad coords / repeated</th><td>{qc.counts.gaps} / {qc.counts.bad_coordinates} / {qc.counts.repeated_positions}</td></tr>
+                      <tr><th>Flagged records</th><td><strong>{qc.counts.flagged}</strong> <button className="btn small" onClick={selectFlagged}>Select on map</button></td></tr>
+                    </tbody></table>
+                    <div className="small muted">QC run {qc.at.slice(0, 16).replace('T', ' ')} UTC · values are never modified; flags are used by gridding when requested.</div>
+                    <table className="grid small" data-testid="geo-lines"><thead><tr><th>Line</th><th>n</th><th>spacing</th><th>noise d4</th><th>issues</th></tr></thead>
+                      <tbody>{qc.lines.map((l) => (
+                        <tr key={l.line} style={{ cursor: 'pointer' }} onClick={() => st.openDialog('geo-profile', { datasetId: ds.id, line: l.line, lines: qc.lines.map((x) => x.line) })} data-testid={`geo-line-${l.line}`}>
+                          <td>{l.line}</td><td className="num">{l.n}</td><td className="num">{fmtNum(l.median_spacing_m, 1)}</td><td className="num">{fmtNum(l.noise_d4_mad, 3)}</td>
+                          <td>{l.spikes.length ? <span className="warn-text">{l.spikes.length} spike </span> : null}{l.gaps.length ? <span className="warn-text">{l.gaps.length} gap </span> : null}{l.n_missing ? <span className="err-text">{l.n_missing} missing</span> : null}</td>
+                        </tr>
+                      ))}</tbody></table>
+                  </div>
+                )}
+                <h4><Grid3x3 size={13} /> Gridding</h4>
+                <div className="row gap wrap">
+                  <Field label="Cell (m)"><input type="number" value={grid.cell} onChange={(e) => setGrid({ ...grid, cell: +e.target.value })} style={{ width: 70 }} data-testid="geo-cell" /></Field>
+                  <Field label="Method"><select value={grid.method} onChange={(e) => setGrid({ ...grid, method: e.target.value as 'cubic' | 'linear' })}><option value="cubic">Clough-Tocher cubic</option><option value="linear">Delaunay linear</option></select></Field>
+                  <Field label="Blank beyond (m)"><input type="number" value={grid.blank} onChange={(e) => setGrid({ ...grid, blank: e.target.value })} style={{ width: 70 }} /></Field>
+                </div>
+                <label className="check small"><input type="checkbox" checked={grid.exclude} onChange={(e) => setGrid({ ...grid, exclude: e.target.checked })} /> Exclude QC-flagged records</label>
+                <button className="btn primary" onClick={runGrid} disabled={busy} data-testid="geo-grid"><Grid3x3 size={13} /> Grid {meta.channel}</button>
+                <p className="small muted">Potential-field operators (upward/downward continuation, derivatives, analytic signal, RTP/RTE, regional–residual) are in <a href="#" onClick={(e) => { e.preventDefault(); st.togglePanel('processing', true); }}>Processing ▸ Geophysics</a>; the grid inherits the field direction and units.</p>
+              </>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ profile */
+
+export function ProfileViewer({ payload, onClose }: { payload: { datasetId: string; line: string; lines: string[] }; onClose: () => void }) {
+  const st = useStore();
+  const [line, setLine] = useState(payload.line);
+  const [p, setP] = useState<GeoProfile | null>(null);
+  const svgRef = useRef<SVGSVGElement>(null);
+  useEffect(() => { api.geoProfile(payload.datasetId, line).then(setP).catch((e) => st.toast('error', e.message)); }, [line]);
+  const W = 960;
+  const H1 = 260;
+  const H2 = 110;
+  const M = { l: 70, r: 20, t: 20, gap: 36, b: 40 };
+  const chart = useMemo(() => {
+    if (!p) return null;
+    const dd = p.distance.map((v) => v ?? NaN);
+    const vv = p.value.map((v) => v ?? NaN);
+    const d4 = p.fourth_difference.map((v) => v ?? NaN);
+    const fin = (a: number[]) => a.filter(Number.isFinite);
+    const dmax = Math.max(...fin(dd), 1);
+    const [vmin, vmax] = [Math.min(...fin(vv)), Math.max(...fin(vv))];
+    const pad = (vmax - vmin) * 0.05 || 1;
+    const d4a = Math.max(...fin(d4).map(Math.abs), 1e-6);
+    const X = (d: number) => M.l + (d / dmax) * (W - M.l - M.r);
+    const Y1 = (v: number) => M.t + (1 - (v - (vmin - pad)) / (vmax - vmin + 2 * pad)) * H1;
+    const y2top = M.t + H1 + M.gap;
+    const Y2 = (v: number) => y2top + (1 - (v + d4a) / (2 * d4a)) * H2;
+    const path = (Y: (v: number) => number, arr: number[]) => {
+      let s = '';
+      let pen = false;
+      arr.forEach((v, i) => {
+        if (!Number.isFinite(v) || !Number.isFinite(dd[i])) { pen = false; return; }
+        s += `${pen ? 'L' : 'M'}${X(dd[i]).toFixed(1)},${Y(v).toFixed(1)}`;
+        pen = true;
+      });
+      return s;
+    };
+    const flagged = new Set(p.flagged);
+    const spikes = new Set(p.spikes);
+    return { dd, vv, d4, dmax, vmin: vmin - pad, vmax: vmax + pad, d4a, X, Y1, Y2, y2top, path, flagged, spikes };
+  }, [p]);
+  const idx = payload.lines.indexOf(line);
+  return (
+    <Modal title={`Profile — line ${line}`} onClose={onClose} width={W + 40} testId="geo-profile">
+      <div className="row gap small">
+        <button className="btn small" disabled={idx <= 0} onClick={() => setLine(payload.lines[idx - 1])}>◀ Previous</button>
+        <button className="btn small" disabled={idx >= payload.lines.length - 1} onClick={() => setLine(payload.lines[idx + 1])} data-testid="geo-next-line">Next ▶</button>
+        <span className="muted">{p ? `${p.ids.length} samples · ${p.channel} (${p.units ?? ''}) · red = QC flag, ▲ = spike` : ''}</span>
+        <span className="sb-spacer" />
+        <button className="btn small" onClick={() => downloadSvg(svgRef.current, `profile_${line}.svg`)}>SVG</button>
+      </div>
+      {!chart || !p ? <Loader2 size={18} className="spin" /> : (
+        <svg ref={svgRef} viewBox={`0 0 ${W} ${M.t + H1 + M.gap + H2 + M.b}`} width="100%" style={{ background: '#fff' }} xmlns="http://www.w3.org/2000/svg" data-testid="geo-profile-svg">
+          {ticks(chart.vmin, chart.vmax, 5).map((v) => (
+            <g key={`v${v}`}><line x1={M.l} x2={W - M.r} y1={chart.Y1(v)} y2={chart.Y1(v)} stroke="#eee" /><text x={M.l - 6} y={chart.Y1(v) + 4} textAnchor="end" fontSize={11}>{fmtNum(v, 1)}</text></g>
+          ))}
+          {ticks(0, chart.dmax, 8).map((d) => (
+            <g key={`d${d}`}><line x1={chart.X(d)} x2={chart.X(d)} y1={M.t} y2={chart.y2top + H2} stroke="#f1f3f5" /><text x={chart.X(d)} y={chart.y2top + H2 + 16} textAnchor="middle" fontSize={11}>{fmtNum(d, 0)}</text></g>
+          ))}
+          <path d={chart.path(chart.Y1, chart.vv)} fill="none" stroke="#1c7ed6" strokeWidth={1.3} />
+          {p.ids.map((id, i) => chart.flagged.has(id) && Number.isFinite(chart.vv[i]) ? (
+            <g key={id}>
+              {chart.spikes.has(id) ? <path d={`M${chart.X(chart.dd[i])},${chart.Y1(chart.vv[i]) - 9}l-5,-8h10z`} fill="#e03131" /> : null}
+              <circle cx={chart.X(chart.dd[i])} cy={chart.Y1(chart.vv[i])} r={3.5} fill="none" stroke="#e03131" strokeWidth={1.5}><title>{`id ${id} at ${fmtNum(chart.dd[i], 1)} m: ${fmtNum(chart.vv[i], 3)}`}</title></circle>
+            </g>
+          ) : null)}
+          <rect x={M.l} y={M.t} width={W - M.l - M.r} height={H1} fill="none" stroke="#333" />
+          <text transform={`translate(16,${M.t + H1 / 2}) rotate(-90)`} textAnchor="middle" fontSize={11.5}>{`${p.channel} (${p.units ?? ''})`}</text>
+          <line x1={M.l} x2={W - M.r} y1={chart.Y2(0)} y2={chart.Y2(0)} stroke="#ccc" />
+          <path d={chart.path(chart.Y2, chart.d4)} fill="none" stroke="#495057" strokeWidth={1} />
+          <rect x={M.l} y={chart.y2top} width={W - M.l - M.r} height={H2} fill="none" stroke="#333" />
+          <text x={M.l - 6} y={chart.Y2(chart.d4a) + 4} textAnchor="end" fontSize={10}>{fmtNum(chart.d4a, 2)}</text>
+          <text x={M.l - 6} y={chart.Y2(-chart.d4a) + 4} textAnchor="end" fontSize={10}>{fmtNum(-chart.d4a, 2)}</text>
+          <text transform={`translate(16,${chart.y2top + H2 / 2}) rotate(-90)`} textAnchor="middle" fontSize={11}>4th difference</text>
+          <text x={(M.l + W - M.r) / 2} y={chart.y2top + H2 + 34} textAnchor="middle" fontSize={11.5}>{`Distance along line ${line} (m), ordered by fiducial · tick ${fmtNum(niceStep(chart.dmax, 8), 0)} m`}</text>
+        </svg>
+      )}
+    </Modal>
+  );
+}

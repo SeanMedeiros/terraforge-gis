@@ -85,6 +85,17 @@ export function MenuBar() {
       { label: 'Orientation converter…', action: () => st.openDialog('orientation'), testId: 'menu-orientation' },
       { label: 'Schema & QC of active layer…', disabled: act?.kind !== 'vector', reason: 'Select a vector layer', action: () => act && st.openDialog('layer-props', { layerId: act.id, tab: 'geology' }) },
     ],
+    Geophysics: [
+      { label: 'Import survey points (CSV/XYZ)…', action: () => st.openDialog('import'), testId: 'menu-geo-import' },
+      { label: 'Geophysics panel (survey metadata, QC, profiles, gridding)', action: () => st.togglePanel('geophysics', true), testId: 'menu-geo-panel' },
+      { label: 'Potential-field operators (processing toolbox)', action: () => st.togglePanel('processing', true) },
+      { sep: true, label: '' },
+      { label: 'Gravity', disabled: true, reason: 'Planned (Phase 5, next methods): not implemented yet' },
+      { label: 'Resistivity / IP', disabled: true, reason: 'Planned: not implemented yet' },
+      { label: 'Electromagnetics', disabled: true, reason: 'Planned: not implemented yet' },
+      { label: 'Radiometrics', disabled: true, reason: 'Planned: not implemented yet' },
+      { label: 'Seismic (SEG-Y)', disabled: true, reason: 'Planned: not implemented yet' },
+    ],
     Processing: [
       { label: 'Toolbox', action: () => st.togglePanel('processing', true) },
       { label: 'History & provenance', action: () => st.togglePanel('history', true) },

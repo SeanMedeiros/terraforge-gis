@@ -90,11 +90,29 @@ The live, complete OpenAPI documentation is served at **`/api/docs`** (Swagger U
 - `GET /api/datasets/{id}/boreholes/validation`
 - `GET /api/datasets/{id}/boreholes/export`: ZIP of canonical tables.
 
+## Geophysics
+- `GET /api/geophysics/methods`: implemented and planned methods.
+- `PUT /api/datasets/{id}/geophysics`: register a point layer as a survey.
+  - Body: `{method: "magnetics", channel, channel_kind: total_field|anomaly, units, line_field, order_field, data_status, survey{platform, instrument, acquisition_date, sensor_height_m, line_spacing_m, line_direction_deg, contractor, processing_applied, notes}, field{inclination, declination, intensity_nt, model, epoch}|null}`.
+  - Returns 422 for unknown fields, non-numeric channels, a geographic CRS, or methods not implemented.
+- `GET | DELETE /api/datasets/{id}/geophysics`
+- `POST /api/datasets/{id}/geophysics/qc`
+  - Body: `{dummies[], vmin, vmax, spike_k, spike_floor, gap_factor}`.
+  - Stores a summary with flagged ids in the dataset metadata and records a `geophysics.qc` provenance run.
+- `GET /api/datasets/{id}/geophysics/lines`: per-line statistics and issues.
+- `GET /api/datasets/{id}/geophysics/profile?line=`: ordered distance, values, fourth difference and flags.
+- Processing operations (`/api/projects/{id}/jobs`):
+  - `geophysics.grid`;
+  - `potential.upward_continuation`, `potential.downward_continuation`, `potential.vertical_derivative`, `potential.horizontal_derivative`, `potential.regional_residual`;
+  - `magnetics.analytic_signal`, `magnetics.reduction_to_pole`, `magnetics.reduction_to_equator`.
+
+  Output grids carry `metadata.geophysics` (quantity, units, field, chain of operations).
+
 ## Cross-sections
 - `GET /api/projects/{id}/sections`: list (with `line_wgs84`, `corridor_wgs84` for the map overlay).
 - `POST /api/projects/{id}/sections`
   - Body: `{name, crs (projected, metres), line [[x, y], ...], line_crs (default EPSG:4326, transformed), width (half-width, m), settings, display}`.
-  - `settings`: `{dem_id, layer_ids[], borehole_dataset_ids[], interval_table, interval_field, profile_step, azimuth_reference_default (true_north|grid_north|magnetic_north), use_declination_field}`.
+  - `settings`: `{dem_id, layer_ids[], borehole_dataset_ids[], profile_raster_ids[] (grids profiled above the section), interval_table, interval_field, profile_step, azimuth_reference_default (true_north|grid_north|magnetic_north), use_declination_field}`.
   - `display`: `{ve, z_min, z_max}`. VE is display only.
 - `GET | PATCH | DELETE /api/sections/{id}`
 - `GET /api/sections/{id}/data`: projected observations — topography, surface units, line crossings, structures (apparent dip/plunge), points, drillholes (trace with offsets, intervals) — plus `auto_z`, warnings, assumptions and provenance.

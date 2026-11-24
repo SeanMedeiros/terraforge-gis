@@ -3,7 +3,7 @@ import type {
   GeoSchema, QcReport, StereonetResult,
   CrsSearchItem, Dataset, FeaturePage, IdentifyResult, OperationDef, ProjectFull, ProjectStateDoc,
   ProjectSummary, Run, UploadResult, InspectItem,
-  SectionData, SectionDoc, SectionDisplay, SectionSettings, InterpFeature,
+  GeoProfile, GeoQC, GeoSurveyMeta, SectionData, SectionDoc, SectionDisplay, SectionSettings, InterpFeature,
 } from './types';
 
 export class ApiError extends Error {
@@ -133,5 +133,9 @@ export const api = {
   saveInterpretation: (id: string, base_version: number, features: InterpFeature[]) =>
     req<{ interpretation_version: number; warnings: string[]; n_features: number }>('PUT', `/api/sections/${id}/interpretation`, { base_version, features }),
   interpretationUrl: (id: string) => `/api/sections/${id}/interpretation.geojson`,
+  registerSurvey: (datasetId: string, body: Omit<GeoSurveyMeta, 'qc' | 'registered_at'>) => req<Dataset & { warnings: string[] }>('PUT', `/api/datasets/${datasetId}/geophysics`, body),
+  unregisterSurvey: (datasetId: string) => req<Dataset>('DELETE', `/api/datasets/${datasetId}/geophysics`),
+  runQc: (datasetId: string, body: Record<string, unknown>) => req<GeoQC>('POST', `/api/datasets/${datasetId}/geophysics/qc`, body),
+  geoProfile: (datasetId: string, line: string) => req<GeoProfile>('GET', `/api/datasets/${datasetId}/geophysics/profile${q({ line })}`),
   colormaps: () => req<{ name: string; colors: string[] }[]>('GET', '/api/tiles/colormaps'),
 };

@@ -571,3 +571,66 @@ def test_cross_section_workflow(page: Page):
     page.get_by_test_id("menu-drillholes").click()
     page.get_by_test_id("menu-sections").click()
     expect(page.get_by_test_id("sections-list")).to_contain_text("2 interp.")
+
+
+def test_magnetics_workflow(page: Page):
+    """Phase 5: register a magnetic survey, QC (planted spikes/dummy/gap), profile, grid, RTP through the toolbox."""
+    import httpx
+
+    name = f"E2E magnetics {int(time.time())}"
+    c = httpx.Client(base_url=URL, timeout=120)
+    pid = c.post("/api/projects", json={"name": name, "crs": "EPSG:31983"}).raise_for_status().json()["id"]
+    f = SAMPLES / "synthetic_mag_survey_utm23s.csv"
+    u = c.post("/api/uploads", files=[("files", (f.name, f.read_bytes()))]).raise_for_status().json()
+    c.post(f"/api/projects/{pid}/datasets/import", params={"upload_id": u["upload_id"]},
+           json={"path": u["items"][0]["path"], "x_field": "X", "y_field": "Y", "assign_crs": "EPSG:31983", "name": "Aeromag (synthetic)"}).raise_for_status()
+
+    page.goto(URL)
+    page.locator(".project-open", has_text=name).click()
+    expect(page.get_by_test_id("project-title")).to_contain_text(name)
+    page.get_by_test_id("menu-geophysics").click()
+    # planned methods are visible but disabled, never presented as working
+    expect(page.locator("button.menu-item:disabled", has_text="Gravity").first).to_be_visible()
+    page.get_by_test_id("menu-geo-panel").click()
+    reg = page.get_by_test_id("geo-register")
+    expect(page.get_by_test_id("geo-channel")).to_have_value("TMI")
+    expect(page.get_by_test_id("geo-line")).to_have_value("LINE")
+    page.get_by_test_id("geo-status").select_option("corrected")
+    page.get_by_test_id("geo-spacing").fill("200")
+    page.get_by_test_id("geo-has-field").check()
+    page.get_by_test_id("geo-inc").fill("-36.5")
+    page.get_by_test_id("geo-dec").fill("-22")
+    reg.get_by_test_id("geo-register-btn").click()
+    expect(page.get_by_test_id("geo-meta")).to_contain_text("I -36.5°")
+
+    page.get_by_test_id("geo-run-qc").click()
+    qc = page.get_by_test_id("geo-qc")
+    expect(qc).to_contain_text("18332 / 37", timeout=30000)
+    expect(qc).to_contain_text("Flagged records4")
+    expect(page.get_by_test_id("geo-line-1050")).to_contain_text("1 spike")
+    expect(page.get_by_test_id("geo-line-1190")).to_contain_text("1 gap")
+    page.get_by_test_id("geo-line-1050").click()
+    prof = page.get_by_test_id("geo-profile-svg")
+    expect(prof).to_be_visible()
+    assert prof.locator("path[fill='#e03131']").count() == 1  # the planted spike, marked
+    shot(page, "g1_profile")
+    page.keyboard.press("Escape")
+
+    expect(page.get_by_test_id("geo-cell")).to_have_value("50")
+    page.get_by_test_id("geo-grid").click()
+    expect(page.get_by_test_id("layer-tree")).to_contain_text("TMI grid 50 m", timeout=60000)
+
+    page.get_by_test_id("tb-processing").click()
+    page.get_by_test_id("op-magnetics.reduction_to_pole").click()
+    sel = page.get_by_test_id("input-grid")
+    sel.select_option(label=sel.locator("option", has_text="TMI grid").first.inner_text())
+    expect(page.get_by_test_id("run-op")).to_be_enabled(timeout=10000)  # I/D inherited from the survey: valid without parameters
+    page.get_by_test_id("run-op").click()
+    expect(page.get_by_test_id("layer-tree")).to_contain_text("RTP", timeout=60000)
+    ds = c.get(f"/api/projects/{pid}/datasets").json()
+    rtp = next(d for d in ds if d["name"].endswith("RTP"))
+    g = rtp["metadata"]["geophysics"]
+    assert g["quantity"].startswith("RTP (I -36.5") and g["units"] == "nT" and [x["operation"] for x in g["chain"]] == ["magnetics.reduction_to_pole"]
+    lin = c.get(f"/api/datasets/{rtp['id']}/lineage").json()
+    assert {"geophysics.grid", "magnetics.reduction_to_pole"} <= {r["operation"] for r in lin["runs"]}
+    shot(page, "g2_rtp_map")

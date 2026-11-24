@@ -99,6 +99,36 @@ def main() -> None:
         sys.exit(f"hillshade failed: {j.get('error')}")
     hs_id = j["output_dataset_ids"][0]
 
+    # Magnetics (SYNTHETIC airborne survey): register, QC, grid (QC flags excluded), RTP
+    mag = imp(upload(SAMPLES / "synthetic_mag_survey_utm23s.csv"), name="Aeromagnetic survey (synthetic)",
+              x_field="X", y_field="Y", assign_crs="EPSG:31983")
+    c.put(f"/api/datasets/{mag['id']}/geophysics", json={
+        "method": "magnetics", "channel": "TMI", "channel_kind": "total_field", "units": "nT", "line_field": "LINE", "order_field": "FID",
+        "data_status": "corrected",
+        "survey": {"name": "Synthetic aeromagnetic survey", "platform": "airborne", "sensor_height_m": 100, "line_spacing_m": 200,
+                   "line_direction_deg": 90, "processing_applied": "SYNTHETIC: computed from dipole sources; no diurnal or levelling needed"},
+        "field": {"inclination": -36.5, "declination": -22.0, "intensity_nt": 23500, "model": "nominal values for the synthetic block (not IGRF)"},
+    }).raise_for_status()
+    qc = c.post(f"/api/datasets/{mag['id']}/geophysics/qc", json={}).raise_for_status().json()
+    print(f"Magnetics QC: {qc['counts']}")
+
+    def job(op, inputs, params):
+        r = c.post(f"/api/projects/{pid}/jobs", json={"operation": op, "inputs": inputs, "parameters": params}).raise_for_status().json()
+        for _ in range(240):
+            jj = c.get(f"/api/jobs/{r['id']}").json()
+            if jj["status"] in ("succeeded", "failed"):
+                break
+            time.sleep(0.5)
+        if jj["status"] != "succeeded":
+            sys.exit(f"{op} failed: {jj.get('error')}")
+        return jj["output_dataset_ids"][0]
+
+    tmi_id = job("geophysics.grid", {"survey": mag["id"]}, {"cell_size": 50, "method": "cubic", "blank_distance": 250,
+                                                             "exclude_flagged": True, "output_name": "TMI grid 50 m (synthetic)"})
+    rtp_id = job("magnetics.reduction_to_pole", {"grid": tmi_id}, {"output_name": "TMI RTP (synthetic)"})
+    rtp = c.get(f"/api/datasets/{rtp_id}").json()
+    rs = rtp["metadata"]["stats"][0]
+
     uniq = c.get(f"/api/datasets/{units['id']}/unique-values", params={"field": "unit_code"}).json()
     feats = c.get(f"/api/datasets/{units['id']}/features", params={"limit": 100}).json()["features"]
     color = {f["properties"]["unit_code"]: f["properties"]["color"] for f in feats}
@@ -143,11 +173,20 @@ def main() -> None:
                 patternField="pattern", patternColor="#4a4a4a",
                 categories=[{"value": u["value"], "color": color.get(u["value"], "#cccccc"), "label": u["value"]} for u in uniq]),
         ]},
+        {"id": uid(), "type": "group", "name": "Geophysics", "visible": True, "expanded": True, "children": [
+            vec(mag, "Aeromag samples (TMI)", pointRadius=1.5, fill="#495057", stroke="#495057", strokeWidth=0, visible_=False),
+            {"id": uid(), "type": "layer", "kind": "raster", "datasetId": rtp_id, "name": "TMI reduced to pole", "visible": False, "opacity": 0.85,
+             "rasterStyle": {"mode": "pseudocolor", "bands": [1], "cmap": "turbo", "vmin": [rs["p2"]], "vmax": [rs["p98"]], "resampling": "bilinear"}},
+        ]},
         {"id": uid(), "type": "layer", "kind": "raster", "datasetId": hs_id, "name": "Hillshade", "visible": True, "opacity": 0.55,
          "rasterStyle": {"mode": "pseudocolor", "bands": [1], "cmap": "gray", "vmin": [1], "vmax": [255], "resampling": "bilinear"}},
         {"id": uid(), "type": "layer", "kind": "raster", "datasetId": dem["id"], "name": "Elevation", "visible": True, "opacity": 1,
          "rasterStyle": {"mode": "pseudocolor", "bands": [1], "cmap": "terrain", "vmin": [dem_stats["p2"]], "vmax": [dem_stats["p98"]], "resampling": "bilinear"}},
     ]
+    for grp in layers:
+        for ch in grp.get("children", []):
+            if ch.get("vectorStyle") and ch["vectorStyle"].pop("visible_", True) is False:
+                ch["visible"] = False
     b = dem["bounds_wgs84"]
     state = {"layers": layers, "view": {"center": [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2], "zoom": 12.6, "bearing": 0, "pitch": 0},
              "bookmarks": [{"id": uid(), "name": "Granite intrusion (synthetic)", "view": {"center": [-43.9585, -19.9468], "zoom": 14, "bearing": 0, "pitch": 0}}],
@@ -161,7 +200,8 @@ def main() -> None:
     sec = c.post(f"/api/projects/{pid}/sections", json={
         "name": "A–A′", "crs": "EPSG:31983", "line_crs": "EPSG:31983", "line": line, "width": 600,
         "settings": {"dem_id": dem["id"], "layer_ids": [units["id"], faults["id"], struct["id"]], "borehole_dataset_ids": [bh["id"]],
-                     "interval_table": "lithology", "interval_field": "LITH", "azimuth_reference_default": "true_north"},
+                     "interval_table": "lithology", "interval_field": "LITH", "azimuth_reference_default": "true_north",
+                     "profile_raster_ids": [rtp_id]},
         "display": {"ve": 2}}).raise_for_status().json()
     data = c.get(f"/api/sections/{sec['id']}/data").raise_for_status().json()
     print(f"Section {sec['name']}: {data['length']:.0f} m, {len(data['boreholes'])} holes, {len(data['structures'])} measurements, "

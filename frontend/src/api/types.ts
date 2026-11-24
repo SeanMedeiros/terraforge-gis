@@ -311,6 +311,7 @@ export interface SectionSettings {
   dem_id: string | null; layer_ids: string[]; borehole_dataset_ids: string[];
   interval_table: string | null; interval_field: string | null; profile_step: number | null;
   azimuth_reference_default: 'true_north' | 'grid_north' | 'magnetic_north'; use_declination_field: boolean;
+  profile_raster_ids?: string[];
 }
 
 export interface SectionDisplay { ve: number; z_min: number | null; z_max: number | null; [k: string]: unknown }
@@ -349,6 +350,36 @@ export interface SectionData {
     min_abs_offset: number; max_abs_offset: number; fraction_in_corridor: number;
     intervals: { from: number; to: number; value: unknown; path: [number, number][]; offset_mean: number; properties: Record<string, unknown> }[];
   }[];
+  profiles?: { dataset_id: string; name: string; quantity: string | null; units: string | null; data_status: string; d: number[]; v: (number | null)[] }[];
   auto_z: [number, number]; interval_tables: string[]; warnings: string[]; assumptions: string[];
   provenance: { software: string; computed_at: string; operation: string; operation_version: string; inputs: string[]; parameters: Record<string, unknown> };
+}
+
+/* ---------- geophysics ---------- */
+
+export interface GeoSurveyMeta {
+  method: 'magnetics'; channel: string; channel_kind: 'total_field' | 'anomaly'; units: string;
+  line_field: string | null; order_field: string | null; data_status: 'raw' | 'corrected' | 'processed';
+  survey: { name?: string | null; platform: string; instrument?: string | null; acquisition_date?: string | null; sensor_height_m?: number | null;
+    line_spacing_m?: number | null; line_direction_deg?: number | null; contractor?: string | null; processing_applied?: string | null; notes?: string | null };
+  field: { inclination: number; declination: number; intensity_nt?: number | null; model?: string | null; epoch?: string | null } | null;
+  registered_at?: string;
+  qc?: GeoQC;
+}
+
+export interface GeoQCLine {
+  line: string; n: number; length_m: number; median_spacing_m: number | null; heading_deg: number | null;
+  stats: { min: number | null; max: number | null; mean: number | null; std: number | null };
+  spikes: number[]; gaps: { after: number; before: number; length_m: number }[]; noise_d4_mad: number | null; n_missing: number; n_out_of_range: number;
+}
+
+export interface GeoQC {
+  run_id: string; at: string; parameters: Record<string, unknown>; n_records: number; n_lines: number;
+  counts: { missing: number; out_of_range: number; spikes: number; bad_coordinates: number; repeated_positions: number; gaps: number; flagged: number };
+  flagged_ids: number[]; lines: GeoQCLine[]; notes: string[];
+}
+
+export interface GeoProfile {
+  line: string; channel: string; units: string | null; ids: number[]; distance: (number | null)[]; value: (number | null)[];
+  fourth_difference: (number | null)[]; x: (number | null)[]; y: (number | null)[]; flagged: number[]; spikes: number[]; qc_run: string | null;
 }

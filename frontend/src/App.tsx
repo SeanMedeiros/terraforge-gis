@@ -9,6 +9,7 @@ import { NewGeoLayerDialog, OrientationConverter } from './components/GeologyDia
 import { StructuralPanel } from './components/StructuralPanel';
 import { LayoutComposer } from './components/LayoutComposer';
 import { BoreholeImportWizard, BoreholesPanel, LogViewer } from './components/Boreholes';
+import { GeophysicsPanel, ProfileViewer } from './components/Geophysics';
 import { NewSectionDialog, SectionsPanel, SectionViewer, loadSections } from './components/Sections';
 import { LayerPanel } from './components/LayerPanel';
 import { LayerProperties } from './components/LayerProperties';
@@ -54,6 +55,7 @@ function DialogHost() {
     case 'layout': return <LayoutComposer payload={p} onClose={close} />;
     case 'bh-import': return <BoreholeImportWizard onClose={close} />;
     case 'bh-log': return <LogViewer payload={p} onClose={close} />;
+    case 'geo-profile': return <ProfileViewer payload={p} onClose={close} />;
     case 'section-new': return <NewSectionDialog payload={p} onClose={close} />;
     case 'section-view': return <SectionViewer payload={p} onClose={close} />;
     default: return null;
@@ -93,8 +95,9 @@ function Workspace() {
           </div>
           {panels.attributes && <AttributeTable layerId={panels.attributes} />}
         </div>
-        {(panels.processing || panels.history || panels.bookmarks || panels.structural || panels.boreholes || panels.sections) && (
+        {(panels.processing || panels.history || panels.bookmarks || panels.structural || panels.boreholes || panels.sections || panels.geophysics) && (
           <div className="right-dock">
+            {panels.geophysics && <GeophysicsPanel />}
             {panels.sections && <SectionsPanel />}
             {panels.boreholes && <BoreholesPanel />}
             {panels.structural && <StructuralPanel />}

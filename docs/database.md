@@ -70,6 +70,17 @@ The borehole dataset's `metadata` holds:
 - `validation` (issues and counts);
 - `derived` (ids of the collar, trace and interval layer datasets).
 
+## Geophysical surveys (no migration)
+
+A survey is a point dataset. Its registration is stored in `datasets.metadata.geophysics`:
+- method, channel, `channel_kind`, units;
+- line and order fields;
+- survey information;
+- field direction (I, D, F and its source);
+- last QC summary: parameters, counts, flagged ids, per-line statistics, run id.
+
+Grids derived from it carry `metadata.geophysics` with `quantity`, `units`, `field` and `chain` (operations applied).
+
 ## sections (migration 0005)
 
 | Column | Notes |

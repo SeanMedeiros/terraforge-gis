@@ -184,3 +184,26 @@ See [scientific/drillholes.md](scientific/drillholes.md).
 9. The section line is drawn on the map with its corridor and A/A′ labels.
 
 See [scientific/cross-sections.md](scientific/cross-sections.md).
+
+10. *Section & data ▸ Grids to profile* draws grid profiles (for example the RTP of the magnetics) above the section, at the same horizontal scale.
+
+## 15. Magnetics
+
+1. Import the survey points: *Layer ▸ Add data*, a CSV/XYZ file with X/Y columns and the CRS declared.
+2. *Geophysics ▸ Geophysics panel*: choose the point layer and **register** it:
+   - channel (e.g. TMI) and whether it is a total field or an anomaly;
+   - units;
+   - line field and fiducial field;
+   - status (raw / corrected / processed);
+   - platform, line spacing, sensor height, date, instrument, and the corrections already applied;
+   - the **geomagnetic field direction** (I, D) and where it came from. TerraForge does not compute IGRF.
+3. **Run QC**. The checks are missing/dummy values, range, spikes (fourth difference with the single-spike signature), gaps, bad and repeated coordinates. Values are never changed.
+   - Click a line to see its **profile** with the fourth difference and the flags.
+   - *Select on map* selects the flagged records.
+4. **Grid** the channel: cell size (default ¼ of the line spacing), Clough–Tocher cubic or Delaunay linear, blanking distance. QC-flagged records are excluded by default.
+5. *Processing ▸ Toolbox ▸ Geophysics*: upward/downward continuation, vertical and horizontal derivatives, analytic signal, reduction to the pole or equator, regional–residual.
+   - Each grid inherits the units and field direction and records the chain of operations.
+   - RTP warns at low latitudes and reports its maximum amplification; downward continuation reports its gain.
+6. Show grid profiles in a cross-section (see §14).
+
+See [scientific/magnetics.md](scientific/magnetics.md).

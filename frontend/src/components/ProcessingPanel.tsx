@@ -10,6 +10,8 @@ import { Field } from './ui';
 
 /** Runs submitted from this browser session: their outputs are added to the map when they finish. */
 const mine = new Set<string>();
+/** Follow a job submitted outside the toolbox: its outputs are added to the map when it succeeds. */
+export const trackJob = (id: string) => { mine.add(id); };
 
 function propType(p: JsonSchemaProp): { type: string; nullable: boolean; enumv?: string[] } {
   if (p.anyOf) {
@@ -100,6 +102,9 @@ export function ProcessingPanel() {
               if (k === 'target_crs') return <Field key={k} label={label}><CrsPicker value={(params[k] as string) ?? null} onChange={(c) => setParams({ ...params, [k]: c })} /></Field>;
               if (t.enumv) return (
                 <Field key={k} label={label}><select value={String(params[k] ?? '')} onChange={(e) => setParams({ ...params, [k]: e.target.value })}>{t.enumv.map((v) => <option key={v}>{v}</option>)}</select></Field>
+              );
+              if (t.type === 'boolean') return (
+                <label key={k} className="check small"><input type="checkbox" checked={Boolean(params[k] ?? (s as { default?: boolean }).default)} onChange={(e) => setParams({ ...params, [k]: e.target.checked })} data-testid={`param-${k}`} /> {label}</label>
               );
               if (t.type === 'number' || t.type === 'integer') return (
                 <Field key={k} label={label}><input type="number" step={t.type === 'integer' ? 1 : 'any'} value={params[k] === null || params[k] === undefined ? '' : String(params[k])}

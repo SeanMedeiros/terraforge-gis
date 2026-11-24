@@ -100,6 +100,17 @@ function DataSelection({ value, onChange }: { value: SectionSettings; onChange: 
           {rasters.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
         </select>
       </Field>
+      <div className="field"><span className="field-label">Grids to profile above the section (e.g. magnetics)</span>
+        <div className="check-list">
+          {rasters.filter((d) => d.id !== value.dem_id).map((d) => {
+            const ids = value.profile_raster_ids ?? [];
+            return (
+              <label key={d.id} className="check"><input type="checkbox" checked={ids.includes(d.id)} onChange={() => onChange({ ...value, profile_raster_ids: toggle(ids, d.id) })} />
+                {d.name}{d.metadata.geophysics ? <span className="muted"> (geophysics)</span> : null}</label>
+            );
+          })}
+        </div>
+      </div>
       <div className="field"><span className="field-label">Map layers to intersect / project</span>
         <div className="check-list">
           {vectors.map((d) => (
@@ -159,7 +170,7 @@ function defaultSettings(): SectionSettings {
     borehole_dataset_ids: bhs.map((d) => d.id),
     interval_table: t,
     interval_field: t ? firstTables[t].fields.find((f) => f.type === 'string')?.name ?? null : null,
-    profile_step: null, azimuth_reference_default: 'true_north', use_declination_field: true,
+    profile_step: null, azimuth_reference_default: 'true_north', use_declination_field: true, profile_raster_ids: [],
   };
 }
 
@@ -226,6 +237,7 @@ const MR = 78;
 const MT = 92;
 const MB = 58;
 const INTERP = '#7048e8';
+const PROF_H = 96;
 const ROLE_STYLE: Record<InterpRole, { stroke: string; width: number; dash?: string }> = {
   contact: { stroke: '#212529', width: 1.6 }, fault: { stroke: '#c92a2a', width: 2.4 }, horizon: { stroke: '#1971c2', width: 1.6, dash: '8 4' },
   unit: { stroke: '#343a40', width: 0.8 }, other: { stroke: INTERP, width: 1.4, dash: '3 3' },
@@ -302,7 +314,8 @@ export function SectionViewer({ payload, onClose }: { payload: { id: string }; o
     const auto = disp.z_min === null || disp.z_max === null || !(Number(disp.z_max) > Number(disp.z_min));
     let [z0, z1] = auto ? data.auto_z : [Number(disp.z_min), Number(disp.z_max)];
     if (auto) [z0, z1] = padZ(z0, z1, L, ve, VW - ML - MR, 220);
-    try { return fitFrame(L, z0, z1, ve, VW - ML - MR, 640, ML, MT); } catch { return null; }
+    const profH = (data.profiles?.length ?? 0) * PROF_H;
+    try { return fitFrame(L, z0, z1, ve, VW - ML - MR, 640, ML, MT + profH); } catch { return null; }
   }, [data, disp, ve]);
 
   const colors = useIntervalColors(data, settings ?? undefined);
@@ -662,6 +675,27 @@ function SectionSvg(p: SvgProps) {
         <g key={`v${i}`}><line x1={xOf(v.d)} x2={xOf(v.d)} y1={f.y0 - 6} y2={f.y0 + f.h} stroke="#868e96" strokeDasharray="4 3" strokeWidth={0.8} />
           <text x={xOf(v.d) + 3} y={f.y0 + f.h - 4} fontSize={10} fontFamily={FONT} fill="#666">bend {fmtNum(data.segments[i].azimuth_grid, 0)}°→{fmtNum(data.segments[i + 1].azimuth_grid, 0)}°</text></g>
       ))}
+      {/* grid profiles (sampled along the line, same horizontal scale) */}
+      {(data.profiles ?? []).map((pr, k) => {
+        const top = MT - 14 + k * PROF_H;
+        const h = PROF_H - 30;
+        const vals = pr.v.filter((v): v is number => v !== null);
+        if (!vals.length) return <text key={pr.dataset_id} x={f.x0} y={top + 20} fontSize={11} fontFamily={FONT} fill="#c92a2a">{`${pr.name}: no values along the line`}</text>;
+        const lo = Math.min(...vals);
+        const hi = Math.max(...vals);
+        const span = hi - lo || 1;
+        const Y = (v: number) => top + h - ((v - lo) / span) * h;
+        const segs = runs(pr.d, pr.v).map((r) => r.map(([d, v], i) => `${i ? 'L' : 'M'}${xOf(d).toFixed(1)},${Y(v).toFixed(1)}`).join(''));
+        return (
+          <g key={pr.dataset_id} data-testid={`sec-profile-${k}`}>
+            <rect x={f.x0} y={top} width={f.w} height={h} fill="#fbfbfd" stroke="#adb5bd" strokeWidth={0.6} />
+            {segs.map((d, i) => <path key={i} d={d} fill="none" stroke="#1c7ed6" strokeWidth={1.4} />)}
+            <text x={f.x0 - 6} y={top + 9} textAnchor="end" fontSize={10} fontFamily={FONT} fill="#333">{fmtNum(hi, 1)}</text>
+            <text x={f.x0 - 6} y={top + h} textAnchor="end" fontSize={10} fontFamily={FONT} fill="#333">{fmtNum(lo, 1)}</text>
+            <text x={f.x0} y={top - 3} fontSize={10.5} fontFamily={FONT} fill="#1c7ed6">{`${pr.name}${pr.units ? ` (${pr.units})` : ''} — ${pr.data_status}`}</text>
+          </g>
+        );
+      })}
       {/* surface geology strip */}
       {data.surface_units.map((u, i) => {
         const key = String(u.unit ?? u.label ?? u.layer);
