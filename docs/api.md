@@ -74,3 +74,9 @@ The live, complete OpenAPI documentation is served at **`/api/docs`** (Swagger U
 - `POST /api/datasets/{id}/structural/stereonet`:
   - Body: `{convention, azimuth_field, inclination_field, type_field?, types?, ids?, projection, great_circles, declination, rose_bin}`.
   - Returns: projected items, Fisher and eigen statistics, the α95 cone, the girdle, rose counts, and skipped records with reasons.
+
+## Cartography
+- `POST /api/cartography/grid`:
+  - Body: `{crs, bounds_wgs84: [w, s, e, n], interval?, samples?}`.
+  - Returns grid lines (densified lon/lat polylines with their values), the interval, CRS info, and the convergence and scale factor at the centre.
+- `POST /api/cartography/projection-properties`: `{crs, lon, lat}` → meridian convergence, point scale factor, areal scale.

@@ -284,3 +284,72 @@ def test_geology_workflow(page: Page):
     page.keyboard.press("Escape")
     page.get_by_test_id("tb-save").click()
     expect(page.get_by_test_id("toast-success").last).to_contain_text("saved")
+
+
+def test_layout_composer_exports(page: Page):
+    """Phase 3: map layout with legend, scale bar, north arrow and PROJ grid; PDF, SVG and PNG exports."""
+    import re
+
+    name = f"E2E layout {int(time.time())}"
+    page.goto(URL)
+    page.get_by_test_id("new-project-name").fill(name)
+    pick_crs(page, ".start .crs-picker", "EPSG:31983")
+    page.get_by_test_id("create-project").click()
+
+    def gpkg_cfg():
+        page.get_by_test_id("layer-check-structural_measurements").check()
+        page.get_by_test_id("layer-check-faults").check()
+
+    import_files(page, [SAMPLES / "synthetic_geology_utm23s.gpkg"], gpkg_cfg)
+    page.get_by_test_id("tb-full-extent").click()
+    page.wait_for_timeout(1500)
+
+    page.get_by_test_id("tb-layout").click()
+    expect(page.get_by_test_id("layout-preview")).to_be_visible(timeout=60000)
+    page.get_by_test_id("layout-title").fill("Synthetic geological map — E2E")
+    page.get_by_test_id("layout-author").fill("TerraForge test suite")
+    page.get_by_test_id("layout-scale").fill("25000")
+    page.get_by_test_id("layout-refresh").click()
+    page.wait_for_timeout(500)
+    expect(page.get_by_test_id("layout-refresh")).to_be_enabled(timeout=60000)
+    shot(page, "l1_layout_composer")
+
+    with page.expect_download(timeout=120000) as d:
+        page.get_by_test_id("export-svg").click()
+    svg = Path(d.value.path()).read_text()
+    assert "Synthetic geological map — E2E" in svg and "Scale 1:25 000 at the map centre" in svg
+    assert "Legend" in svg and "geological_units" in svg and "SYNTHETIC" in svg
+    assert "Meridian convergence" in svg and re.search(r"7 \d{3} 000", svg), "UTM northing grid labels expected"
+    assert svg.count("<polyline") >= 4  # grid lines
+    # Print scale check: adjacent 1000 m easting lines must be 1000 / 25000 m = 40 mm apart on paper
+    xs = []
+    for pts in re.findall(r'<polyline[^>]*points="([^"]+)"', svg):
+        coords = [tuple(map(float, p.split(","))) for p in pts.split()]
+        if abs(coords[0][0] - coords[-1][0]) < 2 and abs(coords[0][1] - coords[-1][1]) > 20:  # near-vertical line
+            xs.append(sum(c[0] for c in coords) / len(coords))
+    xs.sort()
+    gaps = [b - a for a, b in zip(xs, xs[1:])]
+    assert gaps and all(abs(g - 40.0) < 0.15 for g in gaps), gaps
+    (OUT / "layout.svg").write_text(svg)
+
+    with page.expect_download(timeout=180000) as d:
+        page.get_by_test_id("export-pdf").click()
+    pdf = Path(d.value.path()).read_bytes()
+    assert pdf[:5] == b"%PDF-" and len(pdf) > 50_000
+    (OUT / "layout.pdf").write_bytes(pdf)
+
+    with page.expect_download(timeout=180000) as d:
+        page.get_by_test_id("export-png").click()
+    png = Path(d.value.path()).read_bytes()
+    assert png[:8] == b"\x89PNG\r\n\x1a\n"
+    (OUT / "layout.png").write_bytes(png)
+
+    page.get_by_test_id("layout-save").click()
+    page.get_by_test_id("layout-composer").locator("button[title=Close]").click()
+    page.get_by_test_id("tb-save").click()
+    expect(page.get_by_test_id("toast-success").last).to_contain_text("saved")
+    # Layout persists with the project
+    page.reload()
+    page.locator(".project-open", has_text=name).click()
+    page.get_by_test_id("menu-layout").click()
+    expect(page.locator(".menu-item", has_text="Layout 1")).to_be_visible()

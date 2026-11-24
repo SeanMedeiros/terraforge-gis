@@ -68,6 +68,10 @@ export function MenuBar() {
       { label: 'Coordinate transformation…', action: () => st.openDialog('transform') },
       { label: 'Coordinate display settings…', action: () => st.openDialog('coord-settings') },
     ],
+    Layout: [
+      { label: 'New map layout…', action: () => st.openDialog('layout'), testId: 'menu-new-layout' },
+      ...st.layouts.map((l) => ({ label: `Open “${l.name}”`, action: () => st.openDialog('layout', { layoutId: l.id }) })),
+    ],
     Geology: [
       { label: 'New geological layer…', action: () => st.openDialog('new-geo-layer'), testId: 'menu-new-geo-layer' },
       { label: 'Structural analysis (stereonet, rose)', action: () => st.togglePanel('structural', true), testId: 'menu-structural' },

@@ -6,7 +6,7 @@ Legend:
 - 🟡 partial (limits noted).
 - ⬜ not started.
 
-Last update: 2026-11-24 (session 2: Phase 3, part 1).
+Last update: 2026-11-24 (session 3: Phase 3, part 2: map layouts).
 
 ## Phase 0–1 — Environment & architecture
 | Item | Status | Notes |
@@ -85,7 +85,14 @@ Last update: 2026-11-24 (session 2: Phase 3, part 1).
 | Lithological pattern fills (10 patterns) | ☑️ | |
 | Scale-dependent visibility | ☑️ | |
 | Density contouring (Kamb), Bingham statistics | ⬜ | |
-| Map layout composer (title, legend, scale bar, north arrow, grid, PDF/SVG/PNG) | ⬜ | **next** |
+| Map layout composer: page sizes, templates, print scale, title/texts | ✅ | E2E |
+| Coordinate grid in any CRS computed with PROJ, labels on all sides | ✅ | grid lines verified to 1 mm; 40.0 mm spacing at 1:25 000 checked in exported SVG |
+| Automatic legend (geological symbols, patterns, line classes, ramps, filters) | ☑️ | verified visually in SVG/PDF |
+| Scale bar, north arrow, scale/CRS block with convergence and scale factor | ✅ | PROJ factors tested |
+| Synthetic-data notice, data sources, software/date footer | ✅ | |
+| Export SVG / PDF / PNG | ✅ | E2E downloads checked (%PDF, PNG signature) |
+| Layouts saved in the project | ✅ | E2E: reopened after reload |
+| Free element positioning, inset maps, atlas | ⬜ | |
 | Stratigraphic colour tables, overturned-bedding symbol | ⬜ | |
 
 ## Later phases

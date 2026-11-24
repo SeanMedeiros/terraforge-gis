@@ -124,3 +124,15 @@ The equal-area or equal-angle stereonet shows:
 - a rose diagram.
 
 Click points to select the features on the map, and export the plots as SVG and the statistics as JSON. The **orientation converter** (*Geology ▸ Orientation converter*) translates between dip direction/dip, RHR strike/dip and quadrant notation. It also computes poles, lines from rake, and the intersection of two planes.
+
+## 12. Map layouts
+
+*Layout ▸ New map layout* (printer icon) opens the composer:
+
+1. Choose the page and the print scale. *Use map centre* centres the frame on the current view.
+2. Fill in the title, author, sources and notes.
+3. Choose the grid CRS and interval.
+4. *Refresh preview*, then export to **PDF**, **SVG** or **PNG**.
+5. *Store in project* keeps the layout; save the project to persist it.
+
+The legend follows the visible layers and their current styles. See [map-layouts.md](map-layouts.md) for the accuracy notes and limitations.

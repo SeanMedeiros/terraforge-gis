@@ -89,6 +89,5 @@ Clicking a point selects the feature on the map, and you can restrict the plot t
 
 ## Not yet implemented (planned)
 
-- Map layout composer with legend generation and PDF/SVG export.
 - Stratigraphic colour tables.
 - Overturned-bedding symbol; strike-slip arrows; symbol-size scaling with map scale.

@@ -35,7 +35,7 @@ let lastAutosaved = '';
 export function startAutosave() {
   return useStore.subscribe((s, prev) => {
     if (!s.project || !s.dirty) return;
-    if (s.layers === prev.layers && s.view === prev.view && s.bookmarks === prev.bookmarks && s.displayCrs === prev.displayCrs && s.dirty === prev.dirty) return;
+    if (s.layers === prev.layers && s.view === prev.view && s.bookmarks === prev.bookmarks && s.layouts === prev.layouts && s.displayCrs === prev.displayCrs && s.dirty === prev.dirty) return;
     if (autosaveTimer) clearTimeout(autosaveTimer);
     autosaveTimer = setTimeout(async () => {
       const st = useStore.getState();

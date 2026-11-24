@@ -10,6 +10,8 @@ TerraForge GIS uses the following major open-source components. The complete, ve
 | proj4js | MIT | Andreas Hocevar and proj4js contributors |
 | geographiclib-geodesic | MIT | Charles Karney |
 | lucide-react | ISC | Lucide contributors |
+| jsPDF | MIT | James Hall, yWorks GmbH and contributors |
+| svg2pdf.js | MIT | yWorks GmbH and contributors |
 | FastAPI | MIT | Sebastián Ramírez |
 | Starlette, Uvicorn | BSD-3-Clause | Encode OSS Ltd. |
 | Pydantic | MIT | Pydantic Services Inc. and contributors |

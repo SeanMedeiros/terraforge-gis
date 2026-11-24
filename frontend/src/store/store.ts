@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import type {
-  Bookmark, Dataset, GroupNode, LayerItem, LayerNode, ProjectFull, ProjectStateDoc, RasterStyle, VectorStyle, ViewState,
+  LayoutDoc, Bookmark, Dataset, GroupNode, LayerItem, LayerNode, ProjectFull, ProjectStateDoc, RasterStyle, VectorStyle, ViewState,
 } from '../api/types';
 
 export type Tool = 'pan' | 'identify' | 'measure-line' | 'measure-area' | 'select' | 'edit';
@@ -76,6 +76,7 @@ interface State {
   layers: LayerNode[];
   view: ViewState;
   bookmarks: Bookmark[];
+  layouts: LayoutDoc[];
   displayCrs: string;
   coordFormat: 'dd' | 'dms' | 'crs';
   dirty: boolean;
@@ -115,6 +116,8 @@ interface State {
   requestJump: (j: { bounds?: [number, number, number, number]; view?: Partial<ViewState> }) => void;
   addBookmark: (name: string) => void;
   removeBookmark: (id: string) => void;
+  saveLayout: (l: LayoutDoc) => void;
+  removeLayout: (id: string) => void;
 
   setTool: (t: Tool) => void;
   setSelection: (s: { layerId: string; ids: number[] } | null) => void;
@@ -170,6 +173,7 @@ export const useStore = create<State>((set, get) => ({
   layers: [],
   view: DEFAULT_VIEW,
   bookmarks: [],
+  layouts: [],
   displayCrs: 'EPSG:4326',
   coordFormat: 'dd',
   dirty: false,
@@ -196,6 +200,7 @@ export const useStore = create<State>((set, get) => ({
       layers: st.layers ?? [],
       view: st.view ?? DEFAULT_VIEW,
       bookmarks: st.bookmarks ?? [],
+      layouts: st.layouts ?? [],
       displayCrs: st.displayCrs ?? p.crs,
       coordFormat: st.coordFormat ?? (p.crs === 'EPSG:4326' ? 'dd' : 'crs'),
       dirty: !!override,
@@ -211,7 +216,7 @@ export const useStore = create<State>((set, get) => ({
   closeProject: () => set({ project: null, datasets: {}, layers: [], selection: null, edit: null, dirty: false, dialog: null }),
   serialize: () => {
     const s = get();
-    return { layers: s.layers, view: s.view, bookmarks: s.bookmarks, displayCrs: s.displayCrs, coordFormat: s.coordFormat };
+    return { layers: s.layers, view: s.view, bookmarks: s.bookmarks, layouts: s.layouts, displayCrs: s.displayCrs, coordFormat: s.coordFormat };
   },
   markSaved: (at) => set({ dirty: false, lastSavedAt: at }),
   setProjectMeta: (m) => set((s) => ({ project: s.project ? { ...s.project, ...m } : null })),
@@ -303,6 +308,8 @@ export const useStore = create<State>((set, get) => ({
   requestJump: (j) => set({ jumpRequest: { ...j, n: jumpSeq++ } }),
   addBookmark: (name) => set((s) => ({ bookmarks: [...s.bookmarks, { id: uid(), name, view: s.view }], dirty: true })),
   removeBookmark: (id) => set((s) => ({ bookmarks: s.bookmarks.filter((b) => b.id !== id), dirty: true })),
+  saveLayout: (l) => set((s) => ({ layouts: s.layouts.some((x) => x.id === l.id) ? s.layouts.map((x) => (x.id === l.id ? l : x)) : [...s.layouts, l], dirty: true })),
+  removeLayout: (id) => set((s) => ({ layouts: s.layouts.filter((x) => x.id !== id), dirty: true })),
 
   setTool: (t) => set({ tool: t }),
   setSelection: (sel) => set({ selection: sel }),

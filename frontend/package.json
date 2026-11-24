@@ -13,11 +13,13 @@
   },
   "dependencies": {
     "geographiclib-geodesic": "^2.2.0",
+    "jspdf": "^4.2.1",
     "lucide-react": "^1.79.0",
     "maplibre-gl": "^6.19.0",
     "proj4": "^2.23.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "svg2pdf.js": "^2.9.0",
     "zustand": "^5.1.0"
   },
   "devDependencies": {

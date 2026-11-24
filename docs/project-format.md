@@ -27,6 +27,11 @@ A JSON document. It holds **references** to datasets, never the data itself.
     ],
     "view": { "center": [lon, lat], "zoom": 12.5, "bearing": 0, "pitch": 0 },
     "bookmarks": [{ "id": "b1", "name": "...", "view": { /* as above */ } }],
+    "layouts": [{ "id": "l1", "name": "Layout 1", "page": { "size": "A3", "orientation": "landscape" },
+                  "center": [lon, lat], "scale": 25000, "title": "...", "subtitle": "", "author": "", "organization": "",
+                  "date": "2026-11-24", "notes": "", "sources": "...",
+                  "grid": { "show": true, "crs": "EPSG:31983", "interval": null },
+                  "show": { "legend": true, "northArrow": true, "scaleBar": true, "crsInfo": true }, "exportDpi": 300 }],
     "displayCrs": "EPSG:31983",
     "coordFormat": "dd|dms|crs"
   },

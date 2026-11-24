@@ -231,7 +231,26 @@ export interface ViewState { center: [number, number]; zoom: number; bearing: nu
 
 export interface Bookmark { id: string; name: string; view: ViewState }
 
+export interface LayoutDoc {
+  id: string;
+  name: string;
+  page: { size: 'A4' | 'A3' | 'A2' | 'A1' | 'Letter'; orientation: 'landscape' | 'portrait' };
+  center: [number, number];
+  scale: number;
+  title: string;
+  subtitle: string;
+  author: string;
+  organization: string;
+  date: string;
+  notes: string;
+  sources: string;
+  grid: { show: boolean; crs: string; interval: number | null };
+  show: { legend: boolean; northArrow: boolean; scaleBar: boolean; crsInfo: boolean };
+  exportDpi: number;
+}
+
 export interface ProjectStateDoc {
+  layouts?: LayoutDoc[];
   layers?: LayerNode[];
   view?: ViewState;
   bookmarks?: Bookmark[];

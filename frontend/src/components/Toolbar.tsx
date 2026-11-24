@@ -1,6 +1,6 @@
 import {
   ArrowLeft, ArrowRight, Bookmark, Cpu, Crosshair, FilePlus2, Hand, History, Info, Magnet, Maximize, MousePointer2, Pencil,
-  PencilOff, Redo2, Compass, Mountain, Ruler, Save, Spline, SquareDashed, Table, Trash2, Undo2, Check,
+  PencilOff, Redo2, Compass, Mountain, Printer, Ruler, Save, Spline, SquareDashed, Table, Trash2, Undo2, Check,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { editorHolder, useEditUi } from '../map/editor';
@@ -44,6 +44,7 @@ export function Toolbar() {
       <span className="tb-sep" />
       <TB icon={<Table size={17} />} label="Attribute table of active layer" disabled={act?.kind !== 'vector'} onClick={() => act && st.togglePanel('attributes', st.panels.attributes === act.id ? null : act.id)} testId="tb-attributes" />
       <TB icon={<Cpu size={17} />} label="Processing toolbox" active={st.panels.processing} onClick={() => st.togglePanel('processing')} testId="tb-processing" />
+      <TB icon={<Printer size={17} />} label="Map layout composer (PDF / SVG / PNG)" onClick={() => st.openDialog('layout')} testId="tb-layout" />
       <TB icon={<Mountain size={17} />} label="New geological layer" onClick={() => st.openDialog('new-geo-layer')} testId="tb-new-geo" />
       <TB icon={<Compass size={17} />} label="Structural analysis (stereonet, rose diagram)" active={st.panels.structural} onClick={() => st.togglePanel('structural')} testId="tb-structural" />
       <TB icon={<History size={17} />} label="Processing history & provenance" active={st.panels.history} onClick={() => st.togglePanel('history')} testId="tb-history" />

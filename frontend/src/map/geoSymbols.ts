@@ -197,3 +197,17 @@ export function symbolDataUrl(id: string): string | null {
 }
 
 export const hexNoHash = (c: string) => c.replace('#', '').toLowerCase();
+
+/** Swatch image (w x h CSS px) filled with a repeated pattern tile, for legends. */
+export function patternSwatchDataUrl(id: string, w: number, h: number): string | null {
+  const img = buildImage(id);
+  if (!img) return null;
+  const [tile, tctx] = canvas(img.data.width, img.data.height);
+  tctx.putImageData(img.data, 0, 0);
+  const [c, ctx] = canvas(Math.round(w * RATIO), Math.round(h * RATIO));
+  const pat = ctx.createPattern(tile, 'repeat');
+  if (!pat) return null;
+  ctx.fillStyle = pat;
+  ctx.fillRect(0, 0, c.width, c.height);
+  return c.toDataURL('image/png');
+}

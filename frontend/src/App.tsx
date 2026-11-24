@@ -7,6 +7,7 @@ import {
 import { ImportWizard } from './components/ImportWizard';
 import { NewGeoLayerDialog, OrientationConverter } from './components/GeologyDialogs';
 import { StructuralPanel } from './components/StructuralPanel';
+import { LayoutComposer } from './components/LayoutComposer';
 import { LayerPanel } from './components/LayerPanel';
 import { LayerProperties } from './components/LayerProperties';
 import { MenuBar } from './components/MenuBar';
@@ -48,6 +49,7 @@ function DialogHost() {
     case 'about': return <AboutDialog onClose={close} />;
     case 'new-geo-layer': return <NewGeoLayerDialog onClose={close} />;
     case 'orientation': return <OrientationConverter onClose={close} />;
+    case 'layout': return <LayoutComposer payload={p} onClose={close} />;
     default: return null;
   }
 }

@@ -60,10 +60,11 @@ Project license: **AGPL-3.0-or-later** (see `docs/licensing.md` for the rational
 | typing_extensions | 4.16.0 | PSF-2.0 | yes |
 | uvicorn | 0.54.0 | BSD-3-Clause | yes |
 
-## Frontend (JavaScript, production dependencies) — 33 packages
+## Frontend (JavaScript, production dependencies) — 45 packages
 
 | Package | Version | License | AGPL-compatible |
 |---|---|---|---|
+| @babel/runtime | 7.29.15 | MIT | yes |
 | @mapbox/jsonlint-lines-primitives | 2.0.3 | MIT | yes |
 | @mapbox/point-geometry | 1.1.0 | ISC | yes |
 | @mapbox/tiny-sdf | 2.3.0 | BSD-2-Clause | yes |
@@ -74,17 +75,25 @@ Project license: **AGPL-3.0-or-later** (see `docs/licensing.md` for the rational
 | @maplibre/mlt | 1.3.0 | (MIT OR Apache-2.0) | yes |
 | @maplibre/vt-pbf | 4.3.3 | MIT | yes |
 | @types/geojson | 7946.0.16 | MIT | yes |
+| @types/pako | 2.0.4 | MIT | yes |
 | bidi-js | 1.1.0 | MIT | yes |
+| cssesc | 3.0.0 | MIT | yes |
 | earcut | 3.2.4 | ISC | yes |
+| fast-png | 6.4.0 | MIT | yes |
+| fflate | 0.8.3 | MIT | yes |
+| font-family-papandreou | 0.2.0-patch2 | MIT | yes |
 | geographiclib-geodesic | 2.2.0 | MIT | yes |
 | gl-matrix | 3.4.4 | MIT | yes |
+| iobuffer | 5.4.0 | MIT | yes |
 | json-stringify-pretty-compact | 4.0.0 | MIT | yes |
+| jspdf | 4.2.1 | MIT | yes |
 | kdbush | 4.1.0 | ISC | yes |
 | lucide-react | 1.79.0 | ISC | yes |
 | maplibre-gl | 6.19.0 | BSD-3-Clause | yes |
 | mgrs | 1.0.0 | MIT | yes |
 | minimist | 1.2.8 | MIT | yes |
 | murmurhash-js | 1.0.0 | MIT | yes |
+| pako | 2.2.0 | (MIT AND Zlib) | yes |
 | pbf | 5.2.0 | BSD-3-Clause | yes |
 | potpack | 2.1.0 | ISC | yes |
 | proj4 | 2.23.0 | MIT | yes |
@@ -94,6 +103,9 @@ Project license: **AGPL-3.0-or-later** (see `docs/licensing.md` for the rational
 | react-dom | 19.3.1 | MIT | yes |
 | require-from-string | 2.0.2 | MIT | yes |
 | scheduler | 0.28.0 | MIT | yes |
+| specificity | 0.4.1 | MIT | yes |
+| svg2pdf.js | 2.9.0 | MIT | yes |
+| svgpath | 2.6.0 | MIT | yes |
 | tinyqueue | 3.0.0 | ISC | yes |
 | wkt-parser | 1.9.0 | MIT | yes |
 | zustand | 5.1.0 | MIT | yes |
