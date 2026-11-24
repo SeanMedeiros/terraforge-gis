@@ -15,8 +15,8 @@ from ..geophysics import survey as sv
 from ..models import Dataset, utcnow
 from .provenance import record_completed_run
 
-IMPLEMENTED_METHODS = ("magnetics", "gravity")
-PLANNED_METHODS = ("resistivity_ip", "electromagnetics", "seismic", "radiometrics")
+IMPLEMENTED_METHODS = ("magnetics", "gravity", "radiometrics")
+PLANNED_METHODS = ( "electromagnetics", "seismic", "radiometrics")
 
 
 class SurveyInfo(BaseModel):
@@ -52,15 +52,29 @@ class GravityInfo(BaseModel):
     datum: str | None = Field(None, max_length=128, description="Gravity datum / base tie, e.g. 'IGSN71 via base X'")
 
 
+class RadiometricsInfo(BaseModel):
+    k_field: str = Field(..., description="Potassium concentration field")
+    u_field: str = Field(..., description="Equivalent uranium field")
+    th_field: str = Field(..., description="Equivalent thorium field")
+    tc_field: str | None = Field(None, description="Total count / dose rate field (optional)")
+    k_units: Literal["%", "cps"] = "%"
+    u_units: Literal["ppm", "cps"] = "ppm"
+    th_units: Literal["ppm", "cps"] = "ppm"
+    tc_units: str | None = Field(None, max_length=16)
+    corrections_applied: str | None = Field(None, max_length=2000, description="e.g. 'IAEA-TECDOC-1363 full processing by contractor'")
+
+
 MAG_KINDS = ("total_field", "anomaly")
+RAD_KINDS = ("concentration", "count_rate", "dose_rate")
 GRAV_KINDS = ("observed_gravity", "relative_reading", "free_air_anomaly", "bouguer_anomaly")
 
 
 class GeophysicsIn(BaseModel):
     method: str = Field(..., description="Geophysical method: 'magnetics' or 'gravity'")
     channel: str = Field(..., description="Field holding the measured values")
-    channel_kind: Literal["total_field", "anomaly", "observed_gravity", "relative_reading", "free_air_anomaly", "bouguer_anomaly"] = Field(
-        ..., description="Magnetics: total field / anomaly. Gravity: observed (absolute) gravity, relative meter reading, or an anomaly")
+    channel_kind: Literal["total_field", "anomaly", "observed_gravity", "relative_reading", "free_air_anomaly", "bouguer_anomaly",
+                          "concentration", "count_rate", "dose_rate"] = Field(
+        ..., description="Magnetics: total field / anomaly. Gravity: observed gravity, relative reading or an anomaly. Radiometrics: concentration, count rate or dose rate")
     units: str = Field("nT", max_length=32)
     line_field: str | None = Field(None, description="Field with the line number (None: one line)")
     order_field: str | None = Field(None, description="Fiducial/time field for along-line order (None: storage order)")
@@ -68,6 +82,7 @@ class GeophysicsIn(BaseModel):
     survey: SurveyInfo = Field(default_factory=SurveyInfo)
     field: FieldInfo | None = None
     gravity: GravityInfo | None = None
+    radiometrics: RadiometricsInfo | None = None
     reduction: dict | None = Field(None, description="Set by TerraForge on reduced gravity layers (read-only provenance)")
 
 
@@ -78,6 +93,7 @@ class QCIn(BaseModel):
     spike_k: float = Field(8.0, gt=1, le=100, description="Robust z-score threshold on the 4th difference")
     spike_floor: float = Field(0.0, ge=0, description="Minimum |4th difference| (data units) to flag a spike")
     gap_factor: float = Field(3.0, gt=1, le=100)
+    channel: str | None = Field(None, description="Channel to check (default: the registered channel)")
 
 
 class GeophysicsError(ValueError):
@@ -104,7 +120,18 @@ def register(db: Session, ds: Dataset, body: GeophysicsIn) -> dict:
         if body.channel_kind not in MAG_KINDS:
             raise GeophysicsError(f"Channel kind '{body.channel_kind}' is not a magnetic quantity")
         body.gravity = None
+        body.radiometrics = None
+    elif body.method == "radiometrics":
+        if body.channel_kind not in RAD_KINDS:
+            raise GeophysicsError(f"Channel kind '{body.channel_kind}' is not a radiometric quantity")
+        ri = body.radiometrics
+        if ri is None:
+            raise GeophysicsError("Radiometric surveys need the K, eU and eTh fields")
+        body.field = None
+        body.gravity = None
+        checks += [(ri.k_field, True), (ri.u_field, True), (ri.th_field, True), (ri.tc_field, True)]
     else:
+        body.radiometrics = None
         if body.channel_kind not in GRAV_KINDS:
             raise GeophysicsError(f"Channel kind '{body.channel_kind}' is not a gravity quantity")
         gi = body.gravity
@@ -137,6 +164,12 @@ def register(db: Session, ds: Dataset, body: GeophysicsIn) -> dict:
             warnings.append("Orthometric heights without geoid undulation: the free-air anomaly will be the classical (geoidal) one; the indirect effect is not applied.")
         if body.channel_kind == "relative_reading":
             warnings.append("Earth tides are not modelled: readings are assumed tide-corrected by the meter (or the tide is absorbed by the linear drift).")
+    elif body.method == "radiometrics":
+        ri = body.radiometrics
+        if body.data_status == "raw":
+            warnings.append("Raw radiometric data: TerraForge does not apply spectral corrections (background, stripping, height attenuation); derived products assume corrected concentrations.")
+        if "cps" in (ri.k_units, ri.u_units, ri.th_units):
+            warnings.append("Channels in cps: dose rate and ratios of concentrations are not available until converted to %/ppm.")
     elif body.field is None:
         warnings.append("No geomagnetic field direction given: reduction to the pole/equator will require it as a parameter.")
     elif abs(body.field.inclination) < 20:
@@ -176,7 +209,7 @@ def survey_arrays(db: Session, ds: Dataset, channel: str | None = None) -> dict:
 
 
 def run_qc(db: Session, ds: Dataset, body: QCIn) -> dict:
-    a = survey_arrays(db, ds)
+    a = survey_arrays(db, ds, body.channel)
     g = a["meta"]
     vmin, vmax = body.vmin, body.vmax
     defaults = []
@@ -194,7 +227,9 @@ def run_qc(db: Session, ds: Dataset, body: QCIn) -> dict:
                "lines": [{k: v for k, v in lq.items() if k not in ("missing", "out_of_range")} | {"n_missing": len(lq["missing"]), "n_out_of_range": len(lq["out_of_range"])}
                          for lq in res["lines"]], "notes": defaults}
     meta = dict(ds.metadata_ or {})
-    meta["geophysics"] = {**meta["geophysics"], "qc": summary}
+    by_ch = dict(meta["geophysics"].get("qc_by_channel") or {})
+    by_ch[a["channel"]] = {"run_id": summary["run_id"], "flagged_ids": summary["flagged_ids"], "counts": summary["counts"]}
+    meta["geophysics"] = {**meta["geophysics"], "qc": summary, "qc_by_channel": by_ch}
     ds.metadata_ = meta
     db.commit()
     return summary | {"bad_coordinate_ids": res["bad_coordinate_ids"], "repeated_position_ids": res["repeated_position_ids"]}

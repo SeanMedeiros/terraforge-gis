@@ -448,6 +448,51 @@ def resistivity(out: Path, dem_path: Path, geology_path: Path) -> None:
         "note": "SYNTHETIC; forward-modelled with SimPEG Simulation2DNodal on a 1.25 m mesh"}, indent=1))
 
 
+RADIO_UNITS = {  # K %, eU ppm, eTh ppm — typical values for the lithologies (SYNTHETIC)
+    "Pmq": (0.5, 0.8, 4.0), "Pms": (2.4, 2.3, 12.0), "Pmv": (0.7, 0.6, 2.5), "Ng": (4.2, 5.5, 26.0),
+}
+RADIO_ALTERATION = {"half_width_m": 150.0, "dK": 2.0, "dU": 0.8, "dTh": 0.0}
+
+
+def radiometrics(out: Path, geology_path: Path) -> None:
+    """SYNTHETIC airborne gamma-ray survey (corrected concentrations).
+
+    Unit concentrations from RADIO_UNITS; potassic alteration along the NE fault (+2 % K, +0.8 ppm eU, Th
+    unchanged, within 150 m). Each sample averages 7 points (centre + 6 at 100 m) to mimic the detector
+    footprint. Noise ~ counting statistics: K 0.08 % + 3 %, eU 0.5 ppm + 10 %, eTh 0.8 ppm + 5 %.
+    E-W lines every 200 m, samples every 50 m.
+    """
+    rng = np.random.default_rng(SEED + 17)
+    units = gpd.read_file(geology_path, layer="geological_units")
+    faults = gpd.read_file(geology_path, layer="faults")
+    fault = max(faults.geometry, key=lambda g: g.length)
+    from shapely import STRtree
+
+    tree = STRtree(list(units.geometry))
+    codes = list(units.unit_code)
+
+    def conc(x, y):
+        hit = tree.query(Point(x, y), predicate="intersects")
+        if not len(hit):
+            return (2.0, 2.0, 10.0)
+        k, u, th = RADIO_UNITS[codes[int(hit[0])]]
+        if fault.distance(Point(x, y)) < RADIO_ALTERATION["half_width_m"]:
+            k, u, th = k + RADIO_ALTERATION["dK"], u + RADIO_ALTERATION["dU"], th + RADIO_ALTERATION["dTh"]
+        return (k, u, th)
+
+    ring = [(0.0, 0.0)] + [(100 * math.cos(a), 100 * math.sin(a)) for a in np.linspace(0, 2 * math.pi, 7)[:-1]]
+    rows = []
+    for li, y in enumerate(np.arange(Y0 - H * RES + 100.0, Y0 - 50.0, 200.0)):
+        for k_, x in enumerate(np.arange(X0 + 50.0, X0 + W * RES - 49.0, 50.0)):
+            c = np.mean([conc(x + dx, y + dy) for dx, dy in ring], axis=0)
+            K = c[0] + rng.normal(0, 0.08 + 0.03 * c[0])
+            U = c[1] + rng.normal(0, 0.5 + 0.10 * c[1])
+            TH = c[2] + rng.normal(0, 0.8 + 0.05 * c[2])
+            rows.append({"LINE": 2000 + 10 * li, "FID": k_, "X": round(x, 2), "Y": round(y, 2), "K_PCT": round(K, 3), "EU_PPM": round(U, 3),
+                         "ETH_PPM": round(TH, 3), "data_origin": "SYNTHETIC"})
+    pd.DataFrame(rows).to_csv(out / "synthetic_radiometrics_utm23s.csv", index=False)
+
+
 def main() -> None:
     out = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parents[1] / "sample-data")
     out.mkdir(parents=True, exist_ok=True)
@@ -462,6 +507,7 @@ def main() -> None:
     magnetics(out, out / "synthetic_dem_utm23s.tif", g)
     gravity(out, out / "synthetic_dem_utm23s.tif", g)
     resistivity(out, out / "synthetic_dem_utm23s.tif", g)
+    radiometrics(out, g)
     write_readme(out)
     print(f"Synthetic sample data written to {out}")
 
@@ -490,6 +536,9 @@ def write_readme(out: Path) -> None:
         "| synthetic_ert_line.ohm / .json | 2-D resistivity/IP line (unified data format: electrodes x/z, quadripoles a b m n, R in ohm, IP in mV/V) "
         "across the NE fault, forward-modelled with SimPEG from the model in the .json (which also gives the line start and azimuth). "
         "Deliberate QC issues: 3 negative R, one reciprocal pair 20 % apart |\n"
+        "| synthetic_radiometrics_utm23s.csv | airborne gamma-ray survey, corrected concentrations K_PCT (%), EU_PPM, ETH_PPM; LINE, FID, X/Y "
+        "(EPSG:31983). Unit values: Pmq 0.5 % / 0.8 / 4 ppm, Pms 2.4 / 2.3 / 12, Pmv 0.7 / 0.6 / 2.5, Ng 4.2 / 5.5 / 26; potassic alteration "
+        "(+2 % K, +0.8 ppm eU) within 150 m of the NE fault; footprint averaging and counting-like noise |\n"
         "| synthetic_gravity_model_truth.csv | the geological and regional gravity (mGal) used to build the survey, for validating reductions |\n\n"
         "License: CC0-1.0 (public domain dedication).\n"
     )

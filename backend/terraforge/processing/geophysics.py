@@ -103,7 +103,8 @@ class GridOp(Operation):
         g = a["meta"]
         n_flag = 0
         if params.exclude_flagged:
-            flagged = np.isin(a["ids"], np.array((g.get("qc") or {}).get("flagged_ids", []), dtype=np.int64))
+            qrec = (g.get("qc_by_channel") or {}).get(a["channel"]) or (g.get("qc") or {})
+            flagged = np.isin(a["ids"], np.array(qrec.get("flagged_ids", []), dtype=np.int64))
             n_flag = int((keep & flagged).sum())
             keep &= ~flagged
         ctx.progress(0.1, f"Gridding {int(keep.sum())} samples")
@@ -115,11 +116,16 @@ class GridOp(Operation):
         if n_flag:
             ctx.warnings.append(f"{n_flag} QC-flagged sample(s) excluded (QC run {(g.get('qc') or {}).get('run_id')}).")
         ctx.progress(0.8, "Writing grid")
-        meta = {k: g.get(k) for k in ("method", "channel_kind", "units", "field", "survey")} | {
+        units = g.get("units")
+        ri = g.get("radiometrics") or {}
+        if ri:
+            units = {ri.get("k_field"): ri.get("k_units"), ri.get("u_field"): ri.get("u_units"), ri.get("th_field"): ri.get("th_units"),
+                     ri.get("tc_field"): ri.get("tc_units")}.get(a["channel"], units)
+        meta = {k: g.get(k) for k in ("method", "channel_kind", "field", "survey", "radiometrics")} | {"units": units,
             "channel": a["channel"], "quantity": a["channel"], "gridding": params.model_dump() | {"n_samples": int(keep.sum())}}
         out = _write_grid(ctx, z, from_origin(spec.x0, spec.y1, spec.dx, spec.dx), ds.crs_wkt,
                           params.output_name or f"{ds.name} — {a['channel']} grid {params.cell_size:g} m",
-                          f"{a['channel']} ({g.get('units')})", self.id, params.model_dump(), [str(ds.id)], meta)
+                          f"{a['channel']} ({units})", self.id, params.model_dump(), [str(ds.id)], meta)
         return [out]
 
 
@@ -697,3 +703,165 @@ class ERTInvertOp(Operation):
 
 
 GEOPHYSICS_OPS = GEOPHYSICS_OPS + (ERTInvertOp,)
+
+
+# ------------------------------------------------------------------ radiometrics
+
+
+REF_IAEA = "IAEA (2003). Guidelines for radioelement mapping using gamma ray spectrometry data. IAEA-TECDOC-1363, Vienna."
+
+
+class RadDerivedParams(BaseModel):
+    min_k: float = Field(0.25, ge=0, description="Ratios with K in the denominator are blank below this K (%)")
+    min_th: float = Field(2.0, ge=0, description="Ratios with eTh in the denominator are blank below this eTh (ppm)")
+    output_name: str | None = None
+
+
+class RadDerivedOp(Operation):
+    id = "radiometrics.derived"
+    title = "Radiometric dose rate and ratios"
+    category = "Geophysics / Radiometrics"
+    description = "Air absorbed dose rate (IAEA 2003) and eU/eTh, eU/K, eTh/K ratios with low-denominator masking, as a new survey layer."
+    inputs = [InputSpec("survey", "vector", "Registered radiometric survey (K %, eU ppm, eTh ppm)", ["Point"])]
+    Params = RadDerivedParams
+    output_kind = "vector"
+    references = [REF_IAEA, "Grasty, R.L. et al. (1984). Natural background radiation in Canada. GSC Bulletin 360."]
+    limitations = ["Requires corrected ground concentrations; no spectral processing is performed.",
+                   "Ratios are blank where the denominator is below the stated threshold."]
+
+    def validate(self, inputs, params) -> list[str]:
+        g = (inputs["survey"].metadata_ or {}).get("geophysics") or {}
+        if g.get("method") != "radiometrics":
+            raise OperationValidationError("Input must be registered as a radiometric survey")
+        ri = g.get("radiometrics") or {}
+        if (ri.get("k_units"), ri.get("u_units"), ri.get("th_units")) != ("%", "ppm", "ppm"):
+            raise OperationValidationError("Dose rate and ratios need K in % and eU/eTh in ppm (not cps)")
+        return [] if g.get("data_status") != "raw" else ["Data registered as raw: concentrations are assumed corrected anyway."]
+
+    def execute(self, ctx: ExecContext, params) -> list[Dataset]:
+        import pandas as pd
+
+        from ..geophysics import radiometrics as rad
+        from ..services.export import dataset_gdf
+        from ..services.importers import _finish_vector_derived
+
+        ds = ctx.inputs["survey"]
+        g = ds.metadata_["geophysics"]
+        ri = g["radiometrics"]
+        gdf = dataset_gdf(ctx.db, ds)
+        num = lambda c: pd.to_numeric(gdf[c], errors="coerce").to_numpy(float)  # noqa: E731
+        k, u, th = num(ri["k_field"]), num(ri["u_field"]), num(ri["th_field"])
+        out = gdf.drop(columns=["tf_fid"]).copy()
+        out["dose_ngy_h"] = np.round(rad.dose_rate(k, u, th), 4)
+        out["u_th"] = np.round(rad.ratio(u, th, params.min_th), 5)
+        out["u_k"] = np.round(rad.ratio(u, k, params.min_k), 5)
+        out["th_k"] = np.round(rad.ratio(th, k, params.min_k), 5)
+        nneg = {c: int(np.sum(v < 0)) for c, v in (("K", k), ("eU", u), ("eTh", th))}
+        if any(nneg.values()):
+            ctx.warnings.append("Negative concentrations (counting statistics after corrections): " + ", ".join(f"{c} {n}" for c, n in nneg.items() if n)
+                                + "; kept as measured.")
+        blank = {c: int(np.isnan(out[c]).sum()) for c in ("u_th", "u_k", "th_k")}
+        ctx.warnings.append(f"Ratios left blank (low denominator): {blank}.")
+        nd = Dataset(id=uuid.uuid4(), project_id=ctx.project.id, kind="vector", data_status="processed",
+                     name=params.output_name or f"{ds.name} — dose rate and ratios", source_format="derived")
+        meta = {"derived_from": str(ds.id), "geophysics": {**{k_: g.get(k_) for k_ in ("method", "line_field", "order_field", "survey", "radiometrics")},
+                                                           "channel": "dose_ngy_h", "channel_kind": "dose_rate", "units": "nGy/h", "data_status": "processed",
+                                                           "field": None, "derived": {"dose": "13.078 K + 5.675 eU + 2.494 eTh (IAEA 2003)",
+                                                                                      "min_k": params.min_k, "min_th": params.min_th, "negative_counts": nneg}}}
+        return [_finish_vector_derived(ctx.db, ctx.project, nd, out, CRS.from_wkt(ds.crs_wkt), "inherited", ctx.run_id, meta)]
+
+
+class TernaryParams(BaseModel):
+    p_low: float = Field(2.0, ge=0, lt=50, description="Lower percentile of each channel stretch")
+    p_high: float = Field(98.0, gt=50, le=100, description="Upper percentile of each channel stretch")
+    output_name: str | None = None
+
+
+def _read_grid(ds: Dataset):
+    with rasterio.open(abs_from_data(ds.storage_path)) as src:
+        return src.read(1, masked=True).astype("float64").filled(np.nan), src.transform, src.crs.to_wkt(), (src.width, src.height)
+
+
+class TernaryOp(Operation):
+    id = "radiometrics.ternary"
+    title = "Ternary K–eTh–eU image"
+    category = "Geophysics / Radiometrics"
+    description = "RGB composite (red = K, green = eTh, blue = eU) with a per-channel percentile stretch; NoData transparent."
+    inputs = [InputSpec("k", "raster", "K grid (%)"), InputSpec("th", "raster", "eTh grid (ppm)"), InputSpec("u", "raster", "eU grid (ppm)")]
+    Params = TernaryParams
+    output_kind = "raster"
+    references = [REF_IAEA, "Wilford, J.R., Bierwirth, P.N., Craig, M.A. (1997). AGSO Journal of Australian Geology & Geophysics 17(2), 201-216."]
+    limitations = ["Colours depend on the stretch: compare images only with the same percentiles; the stretch limits are recorded."]
+
+    def validate(self, inputs, params) -> list[str]:
+        shapes = set()
+        for n in ("k", "th", "u"):
+            m = inputs[n].metadata_ or {}
+            shapes.add((m.get("width"), m.get("height"), tuple(np.round(m.get("transform") or [], 6))))
+        if len(shapes) != 1:
+            raise OperationValidationError("The three grids must share size and georeferencing (grid them with the same cell size)")
+        return []
+
+    def execute(self, ctx: ExecContext, params) -> list[Dataset]:
+        from ..geophysics import radiometrics as rad
+
+        k, tr, crs_wkt, _ = _read_grid(ctx.inputs["k"])
+        th, *_ = _read_grid(ctx.inputs["th"])
+        u, *_ = _read_grid(ctx.inputs["u"])
+        rgba, limits = rad.ternary(k, th, u, params.p_low, params.p_high)
+        out_id = uuid.uuid4()
+        d = _dataset_dir(out_id)
+        tmp = d / "work.tif"
+        with rasterio.open(tmp, "w", driver="GTiff", width=rgba.shape[2], height=rgba.shape[1], count=4, dtype="uint8", crs=crs_wkt,
+                           transform=tr, photometric="RGB", compress="DEFLATE", tiled=True, blockxsize=256, blockysize=256) as dst:
+            dst.write(rgba)
+            dst.colorinterp = [rasterio.enums.ColorInterp.red, rasterio.enums.ColorInterp.green, rasterio.enums.ColorInterp.blue, rasterio.enums.ColorInterp.alpha]
+            for i, n in enumerate(("K (red)", "eTh (green)", "eU (blue)", "alpha"), 1):
+                dst.set_band_description(i, n)
+        cog = d / "data.tif"
+        write_cog(tmp, cog)
+        tmp.unlink()
+        nd = Dataset(id=out_id, project_id=ctx.project.id, kind="raster", data_status="processed", name=params.output_name or "Ternary K–eTh–eU",
+                     source_format="derived", crs_origin="inherited")
+        ins = [str(ctx.inputs[n].id) for n in ("k", "th", "u")]
+        return [register_raster(ctx.db, ctx.project, nd, cog, operation=self.id, params=params.model_dump(), inputs=ins, run_id=ctx.run_id,
+                                extra_meta={"derived_from": ins[0], "operation": self.id, "ternary": limits | {"inputs": ins}})]
+
+
+class GridRatioParams(BaseModel):
+    min_denominator: float = Field(..., ge=0, description="Blank where the denominator grid is below this value")
+    output_name: str | None = None
+
+
+class GridRatioOp(Operation):
+    id = "radiometrics.grid_ratio"
+    title = "Ratio of two grids (masked)"
+    category = "Geophysics / Radiometrics"
+    description = "numerator / denominator on aligned grids, blank where the denominator is below a threshold (e.g. eU/eTh)."
+    inputs = [InputSpec("numerator", "raster", "Numerator grid"), InputSpec("denominator", "raster", "Denominator grid")]
+    Params = GridRatioParams
+    output_kind = "raster"
+    references = [REF_IAEA]
+    limitations = ["Ratios of gridded data smooth the statistics; thresholds avoid ratios of near-zero counts."]
+
+    def validate(self, inputs, params) -> list[str]:
+        a, b = (inputs[n].metadata_ or {} for n in ("numerator", "denominator"))
+        if (a.get("width"), a.get("height"), a.get("transform")) != (b.get("width"), b.get("height"), b.get("transform")):
+            raise OperationValidationError("Both grids must share size and georeferencing")
+        return []
+
+    def execute(self, ctx: ExecContext, params) -> list[Dataset]:
+        from ..geophysics import radiometrics as rad
+
+        n, tr, crs_wkt, _ = _read_grid(ctx.inputs["numerator"])
+        dd, *_ = _read_grid(ctx.inputs["denominator"])
+        r = rad.ratio(n, dd, params.min_denominator)
+        names = [ctx.inputs["numerator"].name, ctx.inputs["denominator"].name]
+        gm = ((ctx.inputs["numerator"].metadata_ or {}).get("geophysics") or {})
+        q = f"{(gm.get('channel') or names[0])} / {(((ctx.inputs['denominator'].metadata_ or {}).get('geophysics') or {}).get('channel') or names[1])}"
+        return [_write_grid(ctx, r, tr, crs_wkt, params.output_name or f"Ratio {q}", q, self.id, params.model_dump(),
+                            [str(ctx.inputs["numerator"].id), str(ctx.inputs["denominator"].id)],
+                            {"method": gm.get("method"), "quantity": q, "units": "ratio", "min_denominator": params.min_denominator})]
+
+
+GEOPHYSICS_OPS = GEOPHYSICS_OPS + (RadDerivedOp, TernaryOp, GridRatioOp)
