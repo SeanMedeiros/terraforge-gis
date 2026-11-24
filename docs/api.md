@@ -92,7 +92,8 @@ The live, complete OpenAPI documentation is served at **`/api/docs`** (Swagger U
 
 ## Geophysics
 - `GET /api/geophysics/methods`: implemented and planned methods.
-- `PUT /api/datasets/{id}/geophysics`: register a point layer as a survey.
+- `PUT /api/datasets/{id}/geophysics`: register a point layer as a survey (magnetics or gravity).
+  - Gravity adds `gravity{elevation_field, height_type: ellipsoidal|orthometric, geoid_field, station_field, time_field, base_field, base_gravity_mgal, calibration_factor, datum}` and channel kinds `relative_reading|observed_gravity|free_air_anomaly|bouguer_anomaly`.
   - Body: `{method: "magnetics", channel, channel_kind: total_field|anomaly, units, line_field, order_field, data_status, survey{platform, instrument, acquisition_date, sensor_height_m, line_spacing_m, line_direction_deg, contractor, processing_applied, notes}, field{inclination, declination, intensity_nt, model, epoch}|null}`.
   - Returns 422 for unknown fields, non-numeric channels, a geographic CRS, or methods not implemented.
 - `GET | DELETE /api/datasets/{id}/geophysics`
@@ -103,6 +104,7 @@ The live, complete OpenAPI documentation is served at **`/api/docs`** (Swagger U
 - `GET /api/datasets/{id}/geophysics/profile?line=`: ordered distance, values, fourth difference and flags.
 - Processing operations (`/api/projects/{id}/jobs`):
   - `geophysics.grid`;
+  - `gravity.reduce` (drift, normal gravity, free-air, atmospheric, Bouguer, terrain): outputs a station layer with every term, registered as a Bouguer-anomaly survey;
   - `potential.upward_continuation`, `potential.downward_continuation`, `potential.vertical_derivative`, `potential.horizontal_derivative`, `potential.regional_residual`;
   - `magnetics.analytic_signal`, `magnetics.reduction_to_pole`, `magnetics.reduction_to_equator`.
 

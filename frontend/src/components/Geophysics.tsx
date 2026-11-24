@@ -15,15 +15,41 @@ const metaOf = (d: Dataset | undefined) => (d?.metadata.geophysics as GeoSurveyM
 
 type RegForm = Omit<GeoSurveyMeta, 'qc' | 'registered_at'>;
 
-function initialForm(d: Dataset): RegForm {
-  const m = metaOf(d);
-  if (m) { const { qc: _q, registered_at: _r, ...rest } = m; return rest; }
+function initialFormMag(d: Dataset): RegForm {
   const nums = numericFields(d);
   const names = allFields(d);
   return {
     method: 'magnetics', channel: pick(nums, /^tmi$/i, /mag/i, /^t$/i, /nt$/i) ?? nums[0] ?? '', channel_kind: 'total_field', units: 'nT',
     line_field: pick(names, /^line/i, /^ln$/i, /linha/i), order_field: pick(nums, /^fid/i, /fiducial/i, /^time/i, /^t_?s$/i),
     data_status: 'raw', survey: { platform: 'unknown' }, field: null,
+  };
+}
+
+function initialForm(d: Dataset): RegForm {
+  const m = metaOf(d);
+  if (m) { const { qc: _q, registered_at: _r, ...rest } = m; return rest; }
+  const isGrav = numericFields(d).some((n) => /^(reading|grav|g_?obs|dial)/i.test(n));
+  if (isGrav) return gravityDefaults(d);
+  const nums = numericFields(d);
+  const names = allFields(d);
+  return {
+    method: 'magnetics', channel: pick(nums, /^tmi$/i, /mag/i, /^t$/i, /nt$/i) ?? nums[0] ?? '', channel_kind: 'total_field', units: 'nT',
+    line_field: pick(names, /^line/i, /^ln$/i, /linha/i), order_field: pick(nums, /^fid/i, /fiducial/i, /^time/i, /^t_?s$/i),
+    data_status: 'raw', survey: { platform: 'unknown' }, field: null,
+  };
+}
+
+function gravityDefaults(d: Dataset): RegForm {
+  const nums = numericFields(d);
+  const names = allFields(d);
+  const reading = pick(nums, /^reading/i, /^dial/i);
+  const gobs = pick(nums, /^g_?obs/i, /^grav/i);
+  return {
+    method: 'gravity', channel: reading ?? gobs ?? nums[0] ?? '', channel_kind: reading ? 'relative_reading' : 'observed_gravity',
+    units: reading ? 'meter units' : 'mGal', line_field: null, order_field: null, data_status: 'raw', survey: { platform: 'ground' }, field: null,
+    gravity: { elevation_field: pick(nums, /^elev/i, /^alt/i, /^h$/i, /^z$/i, /height/i) ?? '', height_type: 'orthometric', geoid_field: pick(nums, /geoid/i, /^n$/i, /undul/i),
+      station_field: pick(names, /^station/i, /^stn/i, /^est/i), time_field: pick(names, /^time/i, /date/i, /hora/i), base_field: pick(names, /^base/i),
+      base_gravity_mgal: null, calibration_factor: 1, datum: null },
   };
 }
 
@@ -53,9 +79,9 @@ function RegisterForm({ ds, onDone }: { ds: Dataset; onDone: (d: Dataset) => voi
     <div className="box" data-testid="geo-register">
       <div className="row gap">
         <Field label="Method">
-          <select value={f.method} onChange={() => undefined}>
+          <select value={f.method} onChange={(e) => setF(e.target.value === 'gravity' ? gravityDefaults(ds) : { ...initialFormMag(ds) })} data-testid="geo-method">
             <option value="magnetics">Magnetics</option>
-            <option disabled>Gravity — planned</option><option disabled>Resistivity / IP — planned</option>
+            <option value="gravity">Gravity</option><option disabled>Resistivity / IP — planned</option>
             <option disabled>Electromagnetics — planned</option><option disabled>Radiometrics — planned</option><option disabled>Seismic — planned</option>
           </select>
         </Field>
@@ -67,13 +93,18 @@ function RegisterForm({ ds, onDone }: { ds: Dataset; onDone: (d: Dataset) => voi
       </div>
       <div className="row gap">
         <Field label="Channel"><select value={f.channel} onChange={(e) => setF({ ...f, channel: e.target.value })} data-testid="geo-channel">{nums.map((n) => <option key={n}>{n}</option>)}</select></Field>
-        <Field label="Quantity"><select value={f.channel_kind} onChange={(e) => setF({ ...f, channel_kind: e.target.value as RegForm['channel_kind'] })}><option value="total_field">Total field (TMI)</option><option value="anomaly">Anomaly (IGRF removed)</option></select></Field>
+        <Field label="Quantity"><select value={f.channel_kind} onChange={(e) => setF({ ...f, channel_kind: e.target.value as RegForm['channel_kind'] })} data-testid="geo-kind">
+          {f.method === 'magnetics'
+            ? <><option value="total_field">Total field (TMI)</option><option value="anomaly">Anomaly (IGRF removed)</option></>
+            : <><option value="relative_reading">Relative meter reading (drift + base tie)</option><option value="observed_gravity">Observed (absolute) gravity, mGal</option></>}
+        </select></Field>
         <Field label="Units"><input value={f.units} onChange={(e) => setF({ ...f, units: e.target.value })} style={{ width: 60 }} /></Field>
       </div>
-      <div className="row gap">
+      {f.method === 'gravity' && f.gravity && <GravityFields f={f} setF={setF} ds={ds} />}
+      {f.method === 'magnetics' && <div className="row gap">
         <Field label="Line field"><select value={f.line_field ?? ''} onChange={(e) => setF({ ...f, line_field: e.target.value || null })} data-testid="geo-line"><option value="">— single line —</option>{names.map((n) => <option key={n}>{n}</option>)}</select></Field>
         <Field label="Order (fiducial/time)"><select value={f.order_field ?? ''} onChange={(e) => setF({ ...f, order_field: e.target.value || null })}><option value="">— storage order —</option>{nums.map((n) => <option key={n}>{n}</option>)}</select></Field>
-      </div>
+      </div>}
       <div className="row gap">
         <Field label="Platform"><select value={S.platform} onChange={(e) => setS({ platform: e.target.value })}>{['unknown', 'ground', 'airborne', 'drone', 'marine'].map((p) => <option key={p}>{p}</option>)}</select></Field>
         <Field label="Line spacing (m)"><input type="number" value={S.line_spacing_m ?? ''} onChange={(e) => setS({ line_spacing_m: numOrNull(e.target.value) })} data-testid="geo-spacing" /></Field>
@@ -84,7 +115,7 @@ function RegisterForm({ ds, onDone }: { ds: Dataset; onDone: (d: Dataset) => voi
         <Field label="Acquisition date"><input value={S.acquisition_date ?? ''} onChange={(e) => setS({ acquisition_date: e.target.value || null })} placeholder="2026-08-14" /></Field>
       </div>
       <Field label="Corrections already applied by the source"><input value={S.processing_applied ?? ''} onChange={(e) => setS({ processing_applied: e.target.value || null })} placeholder="diurnal, tie-line levelling, IGRF-14 removed…" /></Field>
-      <label className="check small"><input type="checkbox" checked={!!fld} onChange={(e) => setF({ ...f, field: e.target.checked ? { inclination: 0, declination: 0, model: '' } : null })} data-testid="geo-has-field" /> Geomagnetic field direction known (needed for RTP/RTE)</label>
+      {f.method === 'magnetics' && <><label className="check small"><input type="checkbox" checked={!!fld} onChange={(e) => setF({ ...f, field: e.target.checked ? { inclination: 0, declination: 0, model: '' } : null })} data-testid="geo-has-field" /> Geomagnetic field direction known (needed for RTP/RTE)</label>
       {fld && (
         <div className="row gap">
           <Field label="Inclination (°, + down)"><input type="number" value={fld.inclination} onChange={(e) => setF({ ...f, field: { ...fld, inclination: +e.target.value } })} data-testid="geo-inc" /></Field>
@@ -93,8 +124,91 @@ function RegisterForm({ ds, onDone }: { ds: Dataset; onDone: (d: Dataset) => voi
           <Field label="Source / model"><input value={fld.model ?? ''} onChange={(e) => setF({ ...f, field: { ...fld, model: e.target.value } })} placeholder="IGRF-14, NOAA calculator" /></Field>
         </div>
       )}
-      <p className="small muted">TerraForge does not compute IGRF: enter the field direction for the survey date and location from an authoritative calculator.</p>
+      <p className="small muted">TerraForge does not compute IGRF: enter the field direction for the survey date and location from an authoritative calculator.</p></>}
       <button className="btn primary" onClick={submit} disabled={busy || !f.channel} data-testid="geo-register-btn">{busy ? <Loader2 size={14} className="spin" /> : null} Save survey metadata</button>
+    </div>
+  );
+}
+
+function GravityFields({ f, setF, ds }: { f: RegForm; setF: (f: RegForm) => void; ds: Dataset }) {
+  const g = f.gravity!;
+  const nums = numericFields(ds);
+  const names = allFields(ds);
+  const set = (p: Partial<typeof g>) => setF({ ...f, gravity: { ...g, ...p } });
+  const opt = (arr: string[], none: string) => <><option value="">{none}</option>{arr.map((n) => <option key={n}>{n}</option>)}</>;
+  const rel = f.channel_kind === 'relative_reading';
+  return (
+    <div className="box" data-testid="geo-gravity">
+      <div className="row gap">
+        <Field label="Elevation field (m)"><select value={g.elevation_field} onChange={(e) => set({ elevation_field: e.target.value })} data-testid="grav-elev">{opt(nums, '—')}</select></Field>
+        <Field label="Height type" hint="Ellipsoidal heights give the 'gravity disturbance' style anomaly (Hinze et al. 2005)"><select value={g.height_type} onChange={(e) => set({ height_type: e.target.value as typeof g.height_type })} data-testid="grav-htype"><option value="orthometric">Orthometric (above geoid / sea level)</option><option value="ellipsoidal">Ellipsoidal (GNSS)</option></select></Field>
+      </div>
+      <div className="row gap">
+        {g.height_type === 'orthometric' && <Field label="Geoid undulation N (optional)"><select value={g.geoid_field ?? ''} onChange={(e) => set({ geoid_field: e.target.value || null })}>{opt(nums, '— none —')}</select></Field>}
+        <Field label="Station id"><select value={g.station_field ?? ''} onChange={(e) => set({ station_field: e.target.value || null })}>{opt(names, '— none —')}</select></Field>
+      </div>
+      {rel && (
+        <>
+          <div className="row gap">
+            <Field label="Time field"><select value={g.time_field ?? ''} onChange={(e) => set({ time_field: e.target.value || null })} data-testid="grav-time">{opt(names, '—')}</select></Field>
+            <Field label="Base-reading flag"><select value={g.base_field ?? ''} onChange={(e) => set({ base_field: e.target.value || null })} data-testid="grav-base">{opt(names, '—')}</select></Field>
+          </div>
+          <div className="row gap">
+            <Field label="Base-station gravity (mGal)"><input type="number" value={g.base_gravity_mgal ?? ''} onChange={(e) => set({ base_gravity_mgal: e.target.value === '' ? null : +e.target.value })} data-testid="grav-base-g" /></Field>
+            <Field label="Calibration factor"><input type="number" step="0.00001" value={g.calibration_factor} onChange={(e) => set({ calibration_factor: +e.target.value })} data-testid="grav-cf" /></Field>
+          </div>
+        </>
+      )}
+      <Field label="Gravity datum / base tie"><input value={g.datum ?? ''} onChange={(e) => set({ datum: e.target.value || null })} placeholder="IGSN71 via national base …" /></Field>
+    </div>
+  );
+}
+
+function GravityReduce({ ds }: { ds: Dataset }) {
+  const st = useStore();
+  const rasters = Object.values(st.datasets).filter((d) => d.kind === 'raster' && !d.metadata.geophysics && !/hillshade|slope|aspect/i.test(d.name));
+  const [p, setP] = useState({ density: 2.67, atmospheric: true, dem: rasters.find((d) => /dem|elev|srtm|topo/i.test(d.name))?.id ?? '', r1: 1000, r2: 5000 });
+  const [busy, setBusy] = useState(false);
+  const run = async () => {
+    if (!st.project) return;
+    setBusy(true);
+    try {
+      const params: Record<string, unknown> = { density: p.density, atmospheric: p.atmospheric, tc_inner_radius: p.r1, tc_outer_radius: p.r2, terrain_dem_id: p.dem || null };
+      const v = await api.validateJob(st.project.id, 'gravity.reduce', { survey: ds.id }, params);
+      if (!v.valid) { st.toast('error', v.errors.join('; ')); return; }
+      for (const w of v.warnings) st.toast('warning', w);
+      const r = await api.submitJob(st.project.id, 'gravity.reduce', { survey: ds.id }, params);
+      trackJob(r.id);
+      st.toast('info', 'Gravity reduction queued');
+    } catch (e) { st.toast('error', (e as Error).message); } finally { setBusy(false); }
+  };
+  return (
+    <>
+      <h4>Gravity reduction</h4>
+      <p className="small muted">WGS 84 normal gravity, second-order free-air, atmospheric, Bouguer slab and prism terrain correction (Hinze et al. 2005). Every term is written to a new station layer.</p>
+      <div className="row gap wrap">
+        <Field label="Density (g/cm³)"><input type="number" step="0.01" value={p.density} onChange={(e) => setP({ ...p, density: +e.target.value })} style={{ width: 70 }} data-testid="grav-density" /></Field>
+        <Field label="Terrain DEM"><select value={p.dem} onChange={(e) => setP({ ...p, dem: e.target.value })} data-testid="grav-dem"><option value="">— none (simple Bouguer) —</option>{rasters.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></Field>
+      </div>
+      {p.dem && <div className="row gap"><Field label="Inner zone (m)"><input type="number" value={p.r1} onChange={(e) => setP({ ...p, r1: +e.target.value })} style={{ width: 80 }} /></Field>
+        <Field label="Outer radius (m)"><input type="number" value={p.r2} onChange={(e) => setP({ ...p, r2: +e.target.value })} style={{ width: 80 }} /></Field></div>}
+      <label className="check small"><input type="checkbox" checked={p.atmospheric} onChange={(e) => setP({ ...p, atmospheric: e.target.checked })} /> Atmospheric correction</label>
+      <button className="btn primary" onClick={run} disabled={busy} data-testid="grav-reduce"><Play size={13} /> Reduce</button>
+    </>
+  );
+}
+
+function ReductionSummary({ m }: { m: GeoSurveyMeta }) {
+  const r = m.reduction ?? {};
+  const t = r.terrain as Record<string, any> | undefined;
+  return (
+    <div className="box small" data-testid="grav-summary">
+      <div><strong>{m.quantity ?? m.channel}</strong> ({m.units}) — channel <code>{m.channel}</code></div>
+      <div className="muted">ρ = {r.density_g_cm3} g/cm³ · {r.normal_gravity} · {r.free_air} · {r.bouguer} · atmospheric {r.atmospheric ? 'applied' : 'not applied'} · heights {r.height_type}</div>
+      {r.drift_rates_per_time_unit && <div>Drift rates between base readings: {(r.drift_rates_per_time_unit as number[]).map((v) => fmtNum(v, 4)).join(', ')} (mGal per time unit); calibration {r.calibration_factor}</div>}
+      {r.repeats && <div data-testid="grav-repeats">Repeated stations: {r.repeats.n_stations}, max range {fmtNum(r.repeats.max_range_mgal, 3)} mGal</div>}
+      {t && <div>Terrain: {t.dem_name}, zones {t.inner_radius_m} m / {t.outer_radius_m} m ({t.inner_cell_m} / {t.outer_cell_m} m cells); station–DEM misfit median {fmtNum(t.station_dem_misfit_m?.median, 2)} m, max {fmtNum(t.station_dem_misfit_m?.max, 2)} m</div>}
+      {(r.notes as string[] | undefined)?.map((n, i) => <div key={i} className="muted">{n}</div>)}
     </div>
   );
 }
@@ -113,7 +227,10 @@ export function GeophysicsPanel() {
   const qc = meta?.qc;
   const spacing = meta?.survey.line_spacing_m ?? null;
   const [grid, setGrid] = useState<{ cell: number; method: 'cubic' | 'linear'; blank: string; exclude: boolean }>({ cell: spacing ? spacing / 4 : 25, method: 'cubic', blank: spacing ? String(spacing * 1.25) : '', exclude: true });
-  useEffect(() => { if (spacing) setGrid((g) => ({ ...g, cell: spacing / 4, blank: String(spacing * 1.25) })); }, [spacing, ds?.id]);
+  useEffect(() => {
+    if (spacing) setGrid((g) => ({ ...g, cell: spacing / 4, blank: String(spacing * 1.25), exclude: !!qc }));
+    else if (meta?.method === 'gravity') setGrid((g) => ({ ...g, cell: 100, blank: '', method: 'linear', exclude: false }));
+  }, [spacing, ds?.id, meta?.method]);
 
   const runQc = async () => {
     if (!ds) return;
@@ -152,7 +269,7 @@ export function GeophysicsPanel() {
 
   return (
     <div className="panel side-panel" data-testid="geo-panel">
-      <div className="panel-head"><span><Activity size={14} /> Geophysics — magnetics</span><button className="icon-btn" onClick={() => st.togglePanel('geophysics', false)}><X size={14} /></button></div>
+      <div className="panel-head"><span><Activity size={14} /> Geophysics</span><button className="icon-btn" onClick={() => st.togglePanel('geophysics', false)}><X size={14} /></button></div>
       <div className="panel-body">
         {!points.length && <p className="muted small">Import survey points first (Layer ▸ Add data: CSV/XYZ with X, Y and channels).</p>}
         {ds && (
@@ -166,13 +283,17 @@ export function GeophysicsPanel() {
               <div className="box small" data-testid="geo-meta">
                 <div><strong>{meta.method}</strong> · {meta.channel} ({meta.units}, {meta.channel_kind === 'total_field' ? 'total field' : 'anomaly'}) · <span className="badge">{meta.data_status}</span></div>
                 <div className="muted">{meta.survey.platform}{meta.survey.line_spacing_m ? ` · lines ${meta.survey.line_spacing_m} m` : ''}{meta.survey.sensor_height_m != null ? ` · sensor ${meta.survey.sensor_height_m} m` : ''}{meta.survey.acquisition_date ? ` · ${meta.survey.acquisition_date}` : ''}</div>
-                <div className="muted">{meta.field ? `Field I ${meta.field.inclination}°, D ${meta.field.declination}°${meta.field.model ? ` (${meta.field.model})` : ''}` : 'Field direction not given (RTP/RTE will ask for it)'}</div>
+                {meta.method === 'magnetics' && <div className="muted">{meta.field ? `Field I ${meta.field.inclination}°, D ${meta.field.declination}°${meta.field.model ? ` (${meta.field.model})` : ''}` : 'Field direction not given (RTP/RTE will ask for it)'}</div>}
+                {meta.method === 'gravity' && meta.gravity && <div className="muted">elevation {meta.gravity.elevation_field} ({meta.gravity.height_type}){meta.gravity.base_gravity_mgal ? ` · base ${meta.gravity.base_gravity_mgal} mGal` : ''}{meta.gravity.datum ? ` · ${meta.gravity.datum}` : ''}</div>}
                 {meta.field && Math.abs(meta.field.inclination) < 20 && <div className="warn-text">Low magnetic latitude: RTP is unstable.</div>}
                 <button className="btn small" onClick={() => setEdit(true)}>Edit metadata</button>
               </div>
             )}
+            {meta && !edit && meta.method === 'gravity' && (meta.channel_kind === 'relative_reading' || meta.channel_kind === 'observed_gravity') && <GravityReduce ds={ds} />}
+            {meta && !edit && meta.reduction && <ReductionSummary m={meta} />}
             {meta && !edit && (
               <>
+                {meta.method === 'magnetics' && <>
                 <h4>Quality control</h4>
                 <div className="row gap wrap">
                   <Field label="Spike k (robust z)"><input type="number" value={qcp.spike_k} onChange={(e) => setQcp({ ...qcp, spike_k: +e.target.value })} style={{ width: 60 }} /></Field>
@@ -204,6 +325,8 @@ export function GeophysicsPanel() {
                       ))}</tbody></table>
                   </div>
                 )}
+                </>}
+                {(meta.method === 'magnetics' || meta.channel_kind === 'bouguer_anomaly' || meta.channel_kind === 'free_air_anomaly') && <>
                 <h4><Grid3x3 size={13} /> Gridding</h4>
                 <div className="row gap wrap">
                   <Field label="Cell (m)"><input type="number" value={grid.cell} onChange={(e) => setGrid({ ...grid, cell: +e.target.value })} style={{ width: 70 }} data-testid="geo-cell" /></Field>
@@ -212,6 +335,7 @@ export function GeophysicsPanel() {
                 </div>
                 <label className="check small"><input type="checkbox" checked={grid.exclude} onChange={(e) => setGrid({ ...grid, exclude: e.target.checked })} /> Exclude QC-flagged records</label>
                 <button className="btn primary" onClick={runGrid} disabled={busy} data-testid="geo-grid"><Grid3x3 size={13} /> Grid {meta.channel}</button>
+                </>}
                 <p className="small muted">Potential-field operators (upward/downward continuation, derivatives, analytic signal, RTP/RTE, regional–residual) are in <a href="#" onClick={(e) => { e.preventDefault(); st.togglePanel('processing', true); }}>Processing ▸ Geophysics</a>; the grid inherits the field direction and units.</p>
               </>
             )}

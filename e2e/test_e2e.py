@@ -590,7 +590,7 @@ def test_magnetics_workflow(page: Page):
     expect(page.get_by_test_id("project-title")).to_contain_text(name)
     page.get_by_test_id("menu-geophysics").click()
     # planned methods are visible but disabled, never presented as working
-    expect(page.locator("button.menu-item:disabled", has_text="Gravity").first).to_be_visible()
+    expect(page.locator("button.menu-item:disabled", has_text="Resistivity").first).to_be_visible()
     page.get_by_test_id("menu-geo-panel").click()
     reg = page.get_by_test_id("geo-register")
     expect(page.get_by_test_id("geo-channel")).to_have_value("TMI")
@@ -634,3 +634,58 @@ def test_magnetics_workflow(page: Page):
     lin = c.get(f"/api/datasets/{rtp['id']}/lineage").json()
     assert {"geophysics.grid", "magnetics.reduction_to_pole"} <= {r["operation"] for r in lin["runs"]}
     shot(page, "g2_rtp_map")
+    page.get_by_test_id("tb-save").click()
+    expect(page.get_by_test_id("toast-success").last).to_contain_text("saved")
+
+
+def test_gravity_workflow(page: Page):
+    """Phase 5b: register relative gravity readings, drift + full reduction with terrain correction, grid the anomaly."""
+    import json as _json
+
+    import httpx
+
+    name = f"E2E gravity {int(time.time())}"
+    base = _json.loads((SAMPLES / "synthetic_gravity_base.json").read_text())
+    c = httpx.Client(base_url=URL, timeout=120)
+    pid = c.post("/api/projects", json={"name": name, "crs": "EPSG:31983"}).raise_for_status().json()["id"]
+    for f, body in ((SAMPLES / "synthetic_gravity_stations_utm23s.csv", {"x_field": "X", "y_field": "Y", "assign_crs": "EPSG:31983", "name": "Gravity stations (synthetic)"}),
+                    (SAMPLES / "synthetic_dem_utm23s.tif", {"name": "DEM 25 m (synthetic)"})):
+        u = c.post("/api/uploads", files=[("files", (f.name, f.read_bytes()))]).raise_for_status().json()
+        c.post(f"/api/projects/{pid}/datasets/import", params={"upload_id": u["upload_id"]}, json={"path": u["items"][0]["path"], **body}).raise_for_status()
+
+    page.goto(URL)
+    page.locator(".project-open", has_text=name).click()
+    page.get_by_test_id("menu-geophysics").click()
+    page.get_by_test_id("menu-geo-panel").click()
+    expect(page.get_by_test_id("geo-method")).to_have_value("gravity")  # READING column recognised; shown, not silently applied
+    expect(page.get_by_test_id("geo-kind")).to_have_value("relative_reading")
+    expect(page.get_by_test_id("grav-elev")).to_have_value("ELEV")
+    expect(page.get_by_test_id("grav-time")).to_have_value("TIME_H")
+    expect(page.get_by_test_id("grav-base")).to_have_value("BASE")
+    page.get_by_test_id("grav-htype").select_option("ellipsoidal")
+    page.get_by_test_id("grav-base-g").fill(str(base["gravity_mgal"]))
+    page.get_by_test_id("grav-cf").fill(str(base["calibration_factor"]))
+    page.get_by_test_id("geo-register-btn").click()
+    expect(page.get_by_test_id("geo-meta")).to_contain_text("ellipsoidal")
+    expect(page.get_by_test_id("grav-dem")).to_contain_text("DEM 25 m")
+    page.get_by_test_id("grav-dem").select_option(label="DEM 25 m (synthetic)")
+    page.get_by_test_id("grav-reduce").click()
+    expect(page.get_by_test_id("layer-tree")).to_contain_text("reduced", timeout=120000)
+    ds = c.get(f"/api/projects/{pid}/datasets").json()
+    red = next(d for d in ds if "reduced" in d["name"])
+    page.get_by_test_id("geo-dataset").select_option(red["id"])
+    expect(page.get_by_test_id("grav-summary")).to_contain_text("complete Bouguer anomaly")
+    expect(page.get_by_test_id("grav-repeats")).to_contain_text("Repeated stations")
+    page.get_by_test_id("geo-grid").click()
+    expect(page.get_by_test_id("layer-tree")).to_contain_text("cba_mgal grid", timeout=60000)
+    shot(page, "g3_gravity")
+    # numerical check of the reduced layer against the synthetic model truth
+    import pandas as pd
+
+    feats = c.get(f"/api/datasets/{red['id']}/features", params={"limit": 1000}).json()["features"]
+    df = pd.DataFrame([f["properties"] for f in feats])
+    truth = pd.read_csv(SAMPLES / "synthetic_gravity_model_truth.csv")
+    m = df[df.BASE == 0].merge(truth, on="STATION")
+    assert (m.cba_mgal - m.geological_mgal - m.regional_mgal).abs().max() < 0.05
+    page.get_by_test_id("tb-save").click()
+    expect(page.get_by_test_id("toast-success").last).to_contain_text("saved")

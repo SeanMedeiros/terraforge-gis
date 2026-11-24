@@ -357,8 +357,15 @@ export interface SectionData {
 
 /* ---------- geophysics ---------- */
 
+export interface GravityInfo {
+  elevation_field: string; height_type: 'ellipsoidal' | 'orthometric'; geoid_field: string | null; station_field: string | null;
+  time_field: string | null; base_field: string | null; base_gravity_mgal: number | null; calibration_factor: number; datum: string | null;
+}
+
 export interface GeoSurveyMeta {
-  method: 'magnetics'; channel: string; channel_kind: 'total_field' | 'anomaly'; units: string;
+  method: 'magnetics' | 'gravity'; channel: string;
+  channel_kind: 'total_field' | 'anomaly' | 'observed_gravity' | 'relative_reading' | 'free_air_anomaly' | 'bouguer_anomaly'; units: string;
+  gravity?: GravityInfo | null; reduction?: Record<string, any> | null; quantity?: string;
   line_field: string | null; order_field: string | null; data_status: 'raw' | 'corrected' | 'processed';
   survey: { name?: string | null; platform: string; instrument?: string | null; acquisition_date?: string | null; sensor_height_m?: number | null;
     line_spacing_m?: number | null; line_direction_deg?: number | null; contractor?: string | null; processing_applied?: string | null; notes?: string | null };

@@ -129,6 +129,25 @@ def main() -> None:
     rtp = c.get(f"/api/datasets/{rtp_id}").json()
     rs = rtp["metadata"]["stats"][0]
 
+    # Gravity (SYNTHETIC ground survey, relative readings): register, drift + full reduction with terrain correction, grid
+    import json as _json
+
+    gbase = _json.loads((SAMPLES / "synthetic_gravity_base.json").read_text())
+    grav = imp(upload(SAMPLES / "synthetic_gravity_stations_utm23s.csv"), name="Gravity stations (synthetic)",
+               x_field="X", y_field="Y", assign_crs="EPSG:31983")
+    c.put(f"/api/datasets/{grav['id']}/geophysics", json={
+        "method": "gravity", "channel": "READING", "channel_kind": "relative_reading", "units": "meter units", "data_status": "raw",
+        "survey": {"name": "Synthetic ground gravity survey", "platform": "ground", "instrument": "relative meter (synthetic)"},
+        "gravity": {"elevation_field": "ELEV", "height_type": "ellipsoidal", "station_field": "STATION", "time_field": "TIME_H", "base_field": "BASE",
+                    "base_gravity_mgal": gbase["gravity_mgal"], "calibration_factor": gbase["calibration_factor"], "datum": "synthetic base BASE-1"},
+    }).raise_for_status()
+    red_id = job("gravity.reduce", {"survey": grav["id"]}, {"density": 2.67, "terrain_dem_id": dem["id"],
+                                                          "output_name": "Gravity stations — reduced (synthetic)"})
+    cba_id = job("geophysics.grid", {"survey": red_id}, {"cell_size": 100, "method": "cubic", "blank_distance": 600, "exclude_flagged": False,
+                                                        "output_name": "Complete Bouguer anomaly 100 m (synthetic)"})
+    cs = c.get(f"/api/datasets/{cba_id}").json()["metadata"]["stats"][0]
+    print("Gravity: reduced and gridded (complete Bouguer anomaly)")
+
     uniq = c.get(f"/api/datasets/{units['id']}/unique-values", params={"field": "unit_code"}).json()
     feats = c.get(f"/api/datasets/{units['id']}/features", params={"limit": 100}).json()["features"]
     color = {f["properties"]["unit_code"]: f["properties"]["color"] for f in feats}
@@ -177,6 +196,11 @@ def main() -> None:
             vec(mag, "Aeromag samples (TMI)", pointRadius=1.5, fill="#495057", stroke="#495057", strokeWidth=0, visible_=False),
             {"id": uid(), "type": "layer", "kind": "raster", "datasetId": rtp_id, "name": "TMI reduced to pole", "visible": False, "opacity": 0.85,
              "rasterStyle": {"mode": "pseudocolor", "bands": [1], "cmap": "turbo", "vmin": [rs["p2"]], "vmax": [rs["p98"]], "resampling": "bilinear"}},
+            vec({"id": red_id}, "Gravity stations (CBA)", mode="graduated", field="cba_mgal", pointRadius=4, visible_=False,
+                classes=[{"min": -10, "max": 2, "color": "#2b83ba"}, {"min": 2, "max": 5, "color": "#abdda4"},
+                         {"min": 5, "max": 8, "color": "#fdae61"}, {"min": 8, "max": 30, "color": "#d7191c"}]),
+            {"id": uid(), "type": "layer", "kind": "raster", "datasetId": cba_id, "name": "Complete Bouguer anomaly", "visible": False, "opacity": 0.85,
+             "rasterStyle": {"mode": "pseudocolor", "bands": [1], "cmap": "RdBu_r", "vmin": [cs["p2"]], "vmax": [cs["p98"]], "resampling": "bilinear"}},
         ]},
         {"id": uid(), "type": "layer", "kind": "raster", "datasetId": hs_id, "name": "Hillshade", "visible": True, "opacity": 0.55,
          "rasterStyle": {"mode": "pseudocolor", "bands": [1], "cmap": "gray", "vmin": [1], "vmax": [255], "resampling": "bilinear"}},
@@ -201,7 +225,7 @@ def main() -> None:
         "name": "A–A′", "crs": "EPSG:31983", "line_crs": "EPSG:31983", "line": line, "width": 600,
         "settings": {"dem_id": dem["id"], "layer_ids": [units["id"], faults["id"], struct["id"]], "borehole_dataset_ids": [bh["id"]],
                      "interval_table": "lithology", "interval_field": "LITH", "azimuth_reference_default": "true_north",
-                     "profile_raster_ids": [rtp_id]},
+                     "profile_raster_ids": [rtp_id, cba_id]},
         "display": {"ve": 2}}).raise_for_status().json()
     data = c.get(f"/api/sections/{sec['id']}/data").raise_for_status().json()
     print(f"Section {sec['name']}: {data['length']:.0f} m, {len(data['boreholes'])} holes, {len(data['structures'])} measurements, "

@@ -6,7 +6,7 @@ Legend:
 - 🟡 partial (limits noted).
 - ⬜ not started.
 
-Last update: 2026-11-24 (session 6: Phase 5 — magnetics, first geophysical method).
+Last update: 2026-11-24 (session 7: Phase 5 — gravity).
 
 ## Phase 0–1 — Environment & architecture
 | Item | Status | Notes |
@@ -142,12 +142,19 @@ Last update: 2026-11-24 (session 6: Phase 5 — magnetics, first geophysical met
 | Synthetic airborne survey + demo (QC, grid, RTP, section profile) | ✅ | |
 | Diurnal correction, tie-line levelling, IGRF computation, drape-to-level | ⬜ | |
 | Minimum-curvature / kriging gridding | ⬜ | |
-| Gravity (Bouguer/free-air), resistivity/IP (pyGIMLi/SimPEG), EM, radiometrics, seismic (SEG-Y) | ⬜ | **next**: gravity |
+| Gravity survey registration (relative/absolute, height type, geoid N, base tie, calibration) | ✅ | refusals for incomplete drift information |
+| Drift correction (linear between base occupations, no extrapolation), repeat-station statistics | ✅ | exact recovery in tests |
+| WGS 84 normal gravity, 2nd-order free-air, atmospheric, Bouguer slab | ✅ | TR8350.2 constants, Somigliana original form |
+| Prism terrain correction from a DEM (inner/outer zones), station–DEM misfit check | ✅ | slab limit, point mass, symmetric cases |
+| `gravity.reduce` → station layer with every term, registered for gridding | ✅ | synthetic model recovered to 0.026 mGal |
+| Gravity UI (registration, reduction, summary), demo (CBA grid + section profile) | ☑️ | E2E |
+| Bullard B curvature, Earth tides (Longman), indirect effect | ⬜ | |
+| Resistivity/IP (pyGIMLi/SimPEG), EM, radiometrics, seismic (SEG-Y) | ⬜ | **next**: resistivity/IP |
 
 ## Later phases
 | Phase | Status |
 |---|---|
-| 5 Geophysics — other methods | ⬜ **next** (gravity) |
+| 5 Geophysics — other methods | ⬜ **next** (resistivity/IP with pyGIMLi or SimPEG) |
 | 6 3D modelling (GemPy adapter) | ⬜ |
 | 7 Advanced processing, point clouds (PDAL) | ⬜ |
 | 8 Production readiness (auth, backups, packaging) | ⬜ |

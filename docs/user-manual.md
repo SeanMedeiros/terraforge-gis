@@ -207,3 +207,21 @@ See [scientific/cross-sections.md](scientific/cross-sections.md).
 6. Show grid profiles in a cross-section (see §14).
 
 See [scientific/magnetics.md](scientific/magnetics.md).
+
+## 16. Gravity
+
+1. Import the stations (CSV with X/Y; declare the CRS).
+2. In the *Geophysics panel*, choose the layer and the method **Gravity**. Columns are suggested and always shown.
+   - Choose relative meter readings or observed absolute gravity.
+   - Set the elevation field and **height type**: ellipsoidal (GNSS) or orthometric, with an optional geoid undulation field.
+   - Set the station id.
+   - For relative readings, also set the time field, the base-reading flag, the **base-station gravity** and the calibration factor.
+3. **Reduce**:
+   - set the density (default 2.67 g/cm³) and the atmospheric correction;
+   - optionally choose a DEM for the **terrain correction**, with the inner and outer zone radii.
+
+   The result is a new station layer with g_obs, γ, the free-air and atmospheric terms, FAA, the Bouguer correction, SBA, TC and CBA. The summary shows the drift rates, repeated stations and the station–DEM misfit.
+4. Select the reduced layer and **grid** the anomaly. Then use upward continuation, derivatives and regional–residual from the toolbox. RTP/RTE are refused for gravity.
+5. Add the anomaly grid to a cross-section as a profile.
+
+See [scientific/gravity.md](scientific/gravity.md).
