@@ -6,7 +6,7 @@ Legend:
 - 🟡 partial (limits noted).
 - ⬜ not started.
 
-Last update: 2026-11-24 (session 7: Phase 5 — gravity).
+Last update: 2026-11-24 (session 8: Phase 5 — resistivity / IP).
 
 ## Phase 0–1 — Environment & architecture
 | Item | Status | Notes |
@@ -149,12 +149,21 @@ Last update: 2026-11-24 (session 7: Phase 5 — gravity).
 | `gravity.reduce` → station layer with every term, registered for gridding | ✅ | synthetic model recovered to 0.026 mGal |
 | Gravity UI (registration, reduction, summary), demo (CBA grid + section profile) | ☑️ | E2E |
 | Bullard B curvature, Earth tides (Longman), indirect effect | ⬜ | |
-| Resistivity/IP (pyGIMLi/SimPEG), EM, radiometrics, seismic (SEG-Y) | ⬜ | **next**: resistivity/IP |
+| Engine selection and licence audit (SimPEG 0.26 MIT + discretize/pymatsolver/geoana MIT, libdlf BSD-3) | ✅ | pyGIMLi (Apache-2.0) evaluated, not used |
+| ERT import (unified format, A/B/M/N position tables), explicit georeferencing, elevations from file/DEM/flat, electrode map layer | ✅ | |
+| Geometric factor (Wenner, dipole–dipole, Schlumberger, pole arrays), Edwards median depth | ✅ | closed forms; Edwards table 0.519 / 0.416 / 0.867 |
+| QC: negative/out-of-range ρa, large k, reciprocal errors, repeats | ✅ | planted problems exactly |
+| Pseudosection viewer with QC flags | ☑️ | E2E |
+| 2.5-D DC inversion (SimPEG), topography, χ² target, coverage, mesh modelling-error check | ✅ | synthetic fault zone recovered |
+| Linear IP inversion (η ≥ 0) | ✅ | fault-zone η 0.094 vs 0.08 |
+| Model viewer (ρ with coverage fading, η, misfit, convergence), SVG and model CSV export | ☑️ | E2E |
+| L1/blocky regularisation, DOI by two reference models, 3-D / time-lapse inversion | ⬜ | |
+| EM, radiometrics, seismic (SEG-Y) | ⬜ | **next**: radiometrics + SEG-Y seismic display |
 
 ## Later phases
 | Phase | Status |
 |---|---|
-| 5 Geophysics — other methods | ⬜ **next** (resistivity/IP with pyGIMLi or SimPEG) |
+| 5 Geophysics — other methods | ⬜ **next** (radiometrics, SEG-Y seismic, EM) |
 | 6 3D modelling (GemPy adapter) | ⬜ |
 | 7 Advanced processing, point clouds (PDAL) | ⬜ |
 | 8 Production readiness (auth, backups, packaging) | ⬜ |

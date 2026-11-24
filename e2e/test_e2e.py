@@ -590,7 +590,7 @@ def test_magnetics_workflow(page: Page):
     expect(page.get_by_test_id("project-title")).to_contain_text(name)
     page.get_by_test_id("menu-geophysics").click()
     # planned methods are visible but disabled, never presented as working
-    expect(page.locator("button.menu-item:disabled", has_text="Resistivity").first).to_be_visible()
+    expect(page.locator("button.menu-item:disabled", has_text="Electromagnetics").first).to_be_visible()
     page.get_by_test_id("menu-geo-panel").click()
     reg = page.get_by_test_id("geo-register")
     expect(page.get_by_test_id("geo-channel")).to_have_value("TMI")
@@ -687,5 +687,63 @@ def test_gravity_workflow(page: Page):
     truth = pd.read_csv(SAMPLES / "synthetic_gravity_model_truth.csv")
     m = df[df.BASE == 0].merge(truth, on="STATION")
     assert (m.cba_mgal - m.geological_mgal - m.regional_mgal).abs().max() < 0.05
+    page.get_by_test_id("tb-save").click()
+    expect(page.get_by_test_id("toast-success").last).to_contain_text("saved")
+
+
+def test_resistivity_ip_workflow(page: Page):
+    """Phase 5c: import a resistivity/IP line (unified format), georeference it, QC, pseudosection, SimPEG inversion, model views and CSV."""
+    import json as _json
+
+    import httpx
+
+    info = _json.loads((SAMPLES / "synthetic_ert_line.json").read_text())
+    name = f"E2E ERT {int(time.time())}"
+    c = httpx.Client(base_url=URL, timeout=120)
+    pid = c.post("/api/projects", json={"name": name, "crs": "EPSG:31983"}).raise_for_status().json()["id"]
+    page.goto(URL)
+    page.locator(".project-open", has_text=name).click()
+    expect(page.get_by_test_id("project-title")).to_contain_text(name)
+    page.get_by_test_id("menu-geophysics").click()
+    page.get_by_test_id("menu-ert-import").click()
+    page.get_by_test_id("ert-file").set_input_files(str(SAMPLES / "synthetic_ert_line.ohm"))
+    dlg = page.get_by_test_id("ert-import")
+    expect(dlg).to_contain_text("48 electrodes")
+    expect(page.get_by_test_id("ert-elev")).to_have_value("file")  # elevations present in the file
+    page.get_by_test_id("ert-name").fill("ERT line (synthetic)")
+    page.get_by_test_id("ert-crs").fill(info["crs"])
+    page.get_by_test_id("ert-e0").fill(str(info["line_start"][0]))
+    page.get_by_test_id("ert-n0").fill(str(info["line_start"][1]))
+    page.get_by_test_id("ert-az").fill(str(info["azimuth_grid_deg"]))
+    page.get_by_test_id("ert-import-btn").click()
+    expect(page.get_by_test_id("ert-meta")).to_contain_text("48 electrodes", timeout=30000)
+    expect(page.get_by_test_id("layer-tree")).to_contain_text("electrodes")
+    page.get_by_test_id("ert-run-qc").click()
+    expect(page.get_by_test_id("ert-qc")).to_contain_text("Flagged5")
+    page.get_by_test_id("ert-pseudo-btn").click()
+    svg = page.get_by_test_id("ert-svg-pseudo")
+    expect(svg).to_be_visible()
+    assert svg.locator("rect[stroke='#e03131']").count() == 5  # QC-flagged data outlined
+    page.locator("[data-testid=ert-viewer] button[aria-label=Close]").click()
+    page.get_by_test_id("ert-invert").click()
+    expect(page.get_by_test_id("ert-models")).to_contain_text("inverted model", timeout=300000)
+    page.locator("[data-testid^=ert-open-model-]").first.click()
+    expect(page.get_by_test_id("ert-svg-model")).to_be_visible(timeout=30000)
+    expect(page.get_by_test_id("ert-viewer")).to_contain_text("χ² by iteration")
+    shot(page, "e1_ert_model")
+    page.get_by_test_id("ert-tab-ip").click()
+    expect(page.get_by_test_id("ert-svg-ip")).to_contain_text("chargeability")
+    page.get_by_test_id("ert-tab-misfit").click()
+    expect(page.get_by_test_id("ert-svg-misfit")).to_contain_text("χ²")
+    with page.expect_download() as dl:
+        page.get_by_test_id("ert-export-csv").click()
+    txt = Path(dl.value.path()).read_text()
+    assert "resistivity_ohm_m" in txt and "chargeability_mV_V" in txt and "easting" in txt
+    page.locator("[data-testid=ert-viewer] button[aria-label=Close]").click()
+    ds = c.get(f"/api/projects/{pid}/datasets").json()
+    model = next(d for d in ds if d["kind"] == "ert_model")
+    assert model["metadata"]["ert_model"]["settings"]["final_chi2"] < 2
+    lin = c.get(f"/api/datasets/{model['id']}/lineage").json()
+    assert {"import.ert", "ert.qc", "resistivity.invert"} & {r["operation"] for r in lin["runs"]} >= {"resistivity.invert"}
     page.get_by_test_id("tb-save").click()
     expect(page.get_by_test_id("toast-success").last).to_contain_text("saved")

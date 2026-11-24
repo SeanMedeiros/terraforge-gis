@@ -225,3 +225,28 @@ See [scientific/magnetics.md](scientific/magnetics.md).
 5. Add the anomaly grid to a cross-section as a profile.
 
 See [scientific/gravity.md](scientific/gravity.md).
+
+## 17. Resistivity and IP
+
+1. *Geophysics ▸ Import resistivity / IP line* and choose a unified-format file (`.ohm`/`.dat`, as written by pyGIMLi/BERT and many converters). Dropping it into *Add data* also leads here.
+2. **Georeference** the line:
+   - CRS;
+   - easting/northing of x = 0;
+   - grid azimuth, or a second point on the line.
+
+   Choose where the electrode elevations come from (file, DEM or flat) and the IP units. An electrode layer is added to the map.
+3. In the *Resistivity / IP panel*, **Run QC**: negative or out-of-range ρa, large geometric factors, reciprocal errors, repeats. Open the **pseudosection**; flagged data are outlined in red.
+4. **Invert**:
+   - data error (default 3 %), iterations, optional cell size and depth;
+   - flagged data excluded;
+   - optionally IP.
+
+   The inversion runs in the background (SimPEG, 2.5-D).
+5. Open the model. The tabs show:
+   - resistivity, with low-coverage cells faded;
+   - chargeability;
+   - the misfit pseudosection;
+   - convergence and settings.
+6. Export SVG and the model as CSV (with easting/northing).
+
+See [scientific/resistivity-ip.md](scientific/resistivity-ip.md).

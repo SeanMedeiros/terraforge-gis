@@ -18,7 +18,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 BACKEND_ROOTS = [
     "fastapi", "uvicorn", "pydantic", "sqlalchemy", "psycopg", "geoalchemy2", "alembic", "numpy", "pandas",
-    "shapely", "pyproj", "pyogrio", "geopandas", "rasterio", "matplotlib", "pillow", "python-multipart",
+    "shapely", "pyproj", "pyogrio", "geopandas", "rasterio", "matplotlib", "pillow", "python-multipart", "scipy", "simpeg",
 ]
 # Licences compatible with distribution under AGPL-3.0-or-later (permissive, or (A/L)GPL-3-compatible)
 COMPATIBLE = re.compile(r"(MIT|BSD|Apache|ISC|PSF|Python|HPND|MPL-2\.0|LGPL|Zlib|0BSD|Unlicense|CC0|BlueOak|PostgreSQL|AGPL|GPL-3|GPLv3|X11)", re.I)

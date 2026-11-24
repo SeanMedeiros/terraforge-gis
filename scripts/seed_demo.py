@@ -114,7 +114,7 @@ def main() -> None:
 
     def job(op, inputs, params):
         r = c.post(f"/api/projects/{pid}/jobs", json={"operation": op, "inputs": inputs, "parameters": params}).raise_for_status().json()
-        for _ in range(240):
+        for _ in range(1200):
             jj = c.get(f"/api/jobs/{r['id']}").json()
             if jj["status"] in ("succeeded", "failed"):
                 break
@@ -147,6 +147,16 @@ def main() -> None:
                                                         "output_name": "Complete Bouguer anomaly 100 m (synthetic)"})
     cs = c.get(f"/api/datasets/{cba_id}").json()["metadata"]["stats"][0]
     print("Gravity: reduced and gridded (complete Bouguer anomaly)")
+
+    # Resistivity / IP (SYNTHETIC line across the NE fault): import, QC, SimPEG inversion
+    einfo = _json.loads((SAMPLES / "synthetic_ert_line.json").read_text())
+    up_e = upload(SAMPLES / "synthetic_ert_line.ohm")
+    ert_ds = c.post(f"/api/projects/{pid}/ert/import", params={"upload_id": up_e["upload_id"]}, json={
+        "name": "ERT/IP line across the fault (synthetic)", "path": up_e["items"][0]["path"], "format": "unified", "crs": einfo["crs"],
+        "line_start": einfo["line_start"], "azimuth": einfo["azimuth_grid_deg"], "elevation": "file"}).raise_for_status().json()
+    eqc = c.post(f"/api/datasets/{ert_ds['id']}/ert/qc", json={}).raise_for_status().json()
+    ert_model_id = job("resistivity.invert", {"survey": ert_ds["id"]}, {"max_iter": 12, "output_name": "ERT/IP line — inverted model (synthetic)"})
+    print(f"ERT: QC flagged {eqc['n_flagged']}, inverted model {ert_model_id}")
 
     uniq = c.get(f"/api/datasets/{units['id']}/unique-values", params={"field": "unit_code"}).json()
     feats = c.get(f"/api/datasets/{units['id']}/features", params={"limit": 100}).json()["features"]
@@ -193,6 +203,7 @@ def main() -> None:
                 categories=[{"value": u["value"], "color": color.get(u["value"], "#cccccc"), "label": u["value"]} for u in uniq]),
         ]},
         {"id": uid(), "type": "group", "name": "Geophysics", "visible": True, "expanded": True, "children": [
+            vec({"id": ert_ds["metadata"]["ert"]["electrodes_layer"]}, "ERT electrodes", pointRadius=3, fill="#7048e8", stroke="#ffffff", strokeWidth=1),
             vec(mag, "Aeromag samples (TMI)", pointRadius=1.5, fill="#495057", stroke="#495057", strokeWidth=0, visible_=False),
             {"id": uid(), "type": "layer", "kind": "raster", "datasetId": rtp_id, "name": "TMI reduced to pole", "visible": False, "opacity": 0.85,
              "rasterStyle": {"mode": "pseudocolor", "bands": [1], "cmap": "turbo", "vmin": [rs["p2"]], "vmax": [rs["p98"]], "resampling": "bilinear"}},

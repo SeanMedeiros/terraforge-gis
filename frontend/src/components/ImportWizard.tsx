@@ -79,7 +79,7 @@ export function ImportWizard({ onClose }: { onClose: () => void }) {
       footer={step === 'configure' ? (
         <>
           <button className="btn" onClick={() => { setStep('files'); setUp(null); }}>Back</button>
-          <button className="btn primary" disabled={busy} onClick={runImport} data-testid="do-import">{busy ? <Loader2 className="spin" size={14} /> : null} Import</button>
+          <button className="btn primary" disabled={busy || it?.kind === 'ert'} onClick={runImport} data-testid="do-import">{busy ? <Loader2 className="spin" size={14} /> : null} Import</button>
         </>
       ) : step === 'done' ? <button className="btn primary" onClick={onClose} data-testid="import-close">Close</button> : undefined}>
       {step === 'files' && (
@@ -105,6 +105,13 @@ export function ImportWizard({ onClose }: { onClose: () => void }) {
             {up.errors.map((e) => <div key={e.file} className="err-text small">{e.file}: {e.error}</div>)}
           </div>
           <div className="import-config">
+            {it.kind === 'ert' && (
+              <div className="box" data-testid="import-ert-note">
+                <p><strong>Resistivity / IP data</strong> (unified data format): {it.n_electrodes} electrodes, {it.n_data} quadripoles{it.has_topography ? ', with topography' : ''}.</p>
+                <p className="small muted">These are not map features: the line must be georeferenced (start point and azimuth) and the conventions stated.</p>
+                <button className="btn primary" onClick={() => { st.openDialog('ert-import', { uploadId: up.upload_id, item: it }); }} data-testid="import-open-ert">Continue in the resistivity/IP import…</button>
+              </div>
+            )}
             {it.kind === 'vector' && it.layers && it.layers.length > 1 && (
               <Field label="Layers to import">
                 <div className="checks">

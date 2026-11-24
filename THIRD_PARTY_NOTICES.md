@@ -26,6 +26,10 @@ TerraForge GIS uses the following major open-source components. The complete, ve
 | Rasterio | BSD-3-Clause | Mapbox and rasterio contributors (bundles GDAL, MIT) |
 | GeoPandas | BSD-3-Clause | GeoPandas developers |
 | Matplotlib (colour maps) | Matplotlib License (PSF-based) | Matplotlib Development Team |
+| SciPy | BSD-3-Clause | SciPy developers |
+| SimPEG | MIT | SimPEG developers (Cockett et al., 2015) |
+| discretize, pymatsolver, geoana | MIT | SimPEG developers |
+| libdlf | BSD-3-Clause | Dieter Werthmüller and contributors |
 | Pillow | MIT-CMU | Jeffrey A. Clark and contributors |
 | PostgreSQL | PostgreSQL License | PostgreSQL Global Development Group |
 | PostGIS (separate service) | GPL-2.0-or-later | PostGIS PSC and contributors |

@@ -17,7 +17,7 @@ export interface Dataset {
   id: string;
   project_id: string;
   name: string;
-  kind: 'vector' | 'raster' | 'boreholes';
+  kind: 'vector' | 'raster' | 'boreholes' | 'ert' | 'ert_model';
   data_status: 'raw' | 'corrected' | 'processed' | 'interpreted';
   source_filename: string | null;
   source_format: string | null;
@@ -111,7 +111,8 @@ export interface JsonSchemaProp {
 }
 
 export interface InspectItem {
-  kind: 'vector' | 'raster' | 'table';
+  kind: 'vector' | 'raster' | 'table' | 'ert';
+  n_electrodes?: number; n_data?: number; x_range?: [number, number]; has_topography?: boolean;
   file: string;
   path: string;
   driver?: string;
@@ -389,4 +390,17 @@ export interface GeoQC {
 export interface GeoProfile {
   line: string; channel: string; units: string | null; ids: number[]; distance: (number | null)[]; value: (number | null)[];
   fourth_difference: (number | null)[]; x: (number | null)[]; y: (number | null)[]; flagged: number[]; spikes: number[]; qc_run: string | null;
+}
+
+/* ---------- resistivity / IP ---------- */
+
+export interface ErtPseudo {
+  x: (number | null)[]; depth: (number | null)[]; rhoa: (number | null)[]; ip: (number | null)[]; r: (number | null)[];
+  type: string[]; flags: string[]; reciprocal_error_pct: (number | null)[]; electrodes: { x: number[]; z: number[] }; has_ip: boolean;
+}
+
+export interface ErtModel {
+  x_nodes: number[]; z_nodes: number[]; rho: (number | null)[][]; coverage: (number | null)[][]; eta: (number | null)[][] | null;
+  electrodes: { x: number[]; z: number[] }; observed_rhoa: number[]; predicted_rhoa: number[]; pseudo_x: number[]; median_depth: number[];
+  meta: { settings: Record<string, any>; chi2_history: number[]; ip: Record<string, any> | null; warnings: string[]; n_data_used: number; line: Record<string, any>; crs_name: string };
 }

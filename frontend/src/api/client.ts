@@ -3,7 +3,7 @@ import type {
   GeoSchema, QcReport, StereonetResult,
   CrsSearchItem, Dataset, FeaturePage, IdentifyResult, OperationDef, ProjectFull, ProjectStateDoc,
   ProjectSummary, Run, UploadResult, InspectItem,
-  GeoProfile, GeoQC, GeoSurveyMeta, SectionData, SectionDoc, SectionDisplay, SectionSettings, InterpFeature,
+  ErtModel, ErtPseudo, GeoProfile, GeoQC, GeoSurveyMeta, SectionData, SectionDoc, SectionDisplay, SectionSettings, InterpFeature,
 } from './types';
 
 export class ApiError extends Error {
@@ -137,5 +137,10 @@ export const api = {
   unregisterSurvey: (datasetId: string) => req<Dataset>('DELETE', `/api/datasets/${datasetId}/geophysics`),
   runQc: (datasetId: string, body: Record<string, unknown>) => req<GeoQC>('POST', `/api/datasets/${datasetId}/geophysics/qc`, body),
   geoProfile: (datasetId: string, line: string) => req<GeoProfile>('GET', `/api/datasets/${datasetId}/geophysics/profile${q({ line })}`),
+  importErt: (projectId: string, uploadId: string, body: Record<string, unknown>) => req<Dataset>('POST', `/api/projects/${projectId}/ert/import?upload_id=${uploadId}`, body),
+  ertQc: (datasetId: string, body: Record<string, unknown>) => req<Record<string, any>>('POST', `/api/datasets/${datasetId}/ert/qc`, body),
+  ertPseudo: (datasetId: string) => req<ErtPseudo>('GET', `/api/datasets/${datasetId}/ert/pseudosection`),
+  ertModel: (datasetId: string) => req<ErtModel>('GET', `/api/datasets/${datasetId}/ert/model`),
+  ertModelCsvUrl: (datasetId: string) => `/api/datasets/${datasetId}/ert/model.csv`,
   colormaps: () => req<{ name: string; colors: string[] }[]>('GET', '/api/tiles/colormaps'),
 };

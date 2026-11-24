@@ -14,7 +14,7 @@ Project license: **AGPL-3.0-or-later** (see `docs/licensing.md` for the rational
 | PROJ (bundled in pyproj wheel) | MIT | |
 | GEOS (bundled in shapely wheel) | LGPL-2.1 | dynamically linked inside the wheel |
 
-## Backend (Python) — 41 packages
+## Backend (Python) — 47 packages
 
 | Package | Version | License | AGPL-compatible |
 |---|---|---|---|
@@ -28,13 +28,16 @@ Project license: **AGPL-3.0-or-later** (see `docs/licensing.md` for the rational
 | click | 8.5.0 | BSD-3-Clause | yes |
 | contourpy | 1.4.0 | BSD-3-Clause | yes |
 | cycler | 0.12.1 | BSD License | yes |
+| discretize | 0.13.0 | MIT License | yes |
 | fastapi | 0.165.0 | MIT | yes |
 | fonttools | 4.67.0 | MIT | yes |
 | GeoAlchemy2 | 0.21.0 | MIT | yes |
+| geoana | 0.9.0 | MIT License | yes |
 | geopandas | 1.2.0 | BSD-3-Clause | yes |
 | h11 | 0.16.0 | MIT (MIT License) | yes |
 | idna | 3.20 | BSD-3-Clause | yes |
 | kiwisolver | 1.5.1 | BSD License | yes |
+| libdlf | 0.3.0 | BSD-3-Clause | yes |
 | Mako | 1.4.3 | MIT | yes |
 | MarkupSafe | 3.0.3 | BSD-3-Clause | yes |
 | matplotlib | 3.11.2 | Python Software Foundation License | yes |
@@ -46,13 +49,16 @@ Project license: **AGPL-3.0-or-later** (see `docs/licensing.md` for the rational
 | psycopg | 3.3.9 | LGPL-3.0-only | yes |
 | pydantic | 2.13.5 | MIT | yes |
 | pydantic_core | 2.46.5 | MIT | yes |
+| pymatsolver | 0.5.1 | MIT License | yes |
 | pyogrio | 0.13.0 | MIT License | yes |
 | pyparsing | 3.3.3 | MIT | yes |
 | pyproj | 3.8.0 | MIT | yes |
 | python-dateutil | 2.9.0.post0 | Dual License (BSD License; Apache Software License) | yes |
 | python-multipart | 0.0.32 | Apache-2.0 | yes |
 | rasterio | 1.5.2 | BSD-3-Clause | yes |
+| scipy | 1.18.1 | BSD License | yes |
 | shapely | 2.2.0 | BSD-3-Clause | yes |
+| simpeg | 0.26.0 | MIT License | yes |
 | six | 1.17.0 | MIT (MIT License) | yes |
 | SQLAlchemy | 2.1.9 | MIT | yes |
 | starlette | 1.7.0 | BSD-3-Clause | yes |

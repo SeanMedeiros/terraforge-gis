@@ -77,8 +77,10 @@ export async function refreshDatasets() {
 
 export function addDatasetsAsLayers(ds: Dataset[], zoom = true) {
   const st = useStore.getState();
-  for (const d of ds) st.addDatasetLayer(d);
-  if (zoom && ds[0]) zoomToDataset(ds[0]);
+  const mapable = ds.filter((d) => d.kind === 'raster' || d.kind === 'vector');
+  for (const d of ds) st.upsertDataset(d);
+  for (const d of mapable) st.addDatasetLayer(d);
+  if (zoom && mapable[0]) zoomToDataset(mapable[0]);
 }
 
 export function activeLayer(): LayerItem | undefined {

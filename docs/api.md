@@ -110,6 +110,20 @@ The live, complete OpenAPI documentation is served at **`/api/docs`** (Swagger U
 
   Output grids carry `metadata.geophysics` (quantity, units, field, chain of operations).
 
+## Resistivity / IP
+- `POST /api/projects/{id}/ert/import?upload_id=`
+  - Body: `{name, path, format: unified|csv_positions, columns?, crs, line_start [E, N], azimuth | line_end, elevation: file|dem|flat, dem_id?, ip_units}`.
+  - Creates an `ert` dataset (canonical CSV tables, original preserved) and a georeferenced electrode point layer.
+- `POST /api/datasets/{id}/ert/qc`
+  - Body: `{max_recip_pct, max_k, rhoa_min, rhoa_max}`.
+  - Writes flags (values untouched) and records an `ert.qc` run.
+- `GET /api/datasets/{id}/ert/pseudosection`: plotting positions (mean x, Edwards median depth), ρa, IP, flags, reciprocal errors.
+- Processing `resistivity.invert` (SimPEG):
+  - Parameters `{rel_error, floor, max_iter, cell_size, depth, exclude_flagged, invert_ip, ip_rel_error, ip_floor_mv_v}`.
+  - Produces an `ert_model` dataset.
+- `GET /api/datasets/{id}/ert/model`: core-mesh resistivity, chargeability and coverage, plus observed/predicted ρa and settings.
+- `GET /api/datasets/{id}/ert/model.csv`: cell centres with along-line x, elevation, easting/northing, ρ, η and coverage.
+
 ## Cross-sections
 - `GET /api/projects/{id}/sections`: list (with `line_wgs84`, `corridor_wgs84` for the map overlay).
 - `POST /api/projects/{id}/sections`
