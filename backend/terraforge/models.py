@@ -208,3 +208,30 @@ class BoreholeInterval(Base):
     depth_from: Mapped[float] = mapped_column(Float)
     depth_to: Mapped[float] = mapped_column(Float)
     properties: Mapped[dict] = mapped_column(JSONB, default=dict)
+
+
+class Section(Base):
+    """Geological cross-section: line, projection corridor, data selection and interpretation.
+
+    ``line`` vertices are stored in the section CRS (projected, metres). Interpretation features
+    are stored in section coordinates (chainage d, elevation z; true metres, no exaggeration) and
+    are kept apart from observed data.
+    """
+
+    __tablename__ = "sections"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=new_uuid)
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(255))
+    crs_wkt: Mapped[str] = mapped_column(Text)
+    crs_epsg: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    crs_name: Mapped[str] = mapped_column(String(255))
+    line: Mapped[list] = mapped_column(JSONB)  # [[x, y], ...] in section CRS
+    line_wgs84 = mapped_column(Geometry(geometry_type="LINESTRING", srid=4326, spatial_index=False), nullable=True)
+    width: Mapped[float] = mapped_column(Float)  # projection half-width (m)
+    settings: Mapped[dict] = mapped_column(JSONB, default=dict)  # data selection (DEM, layers, drillholes)
+    display: Mapped[dict] = mapped_column(JSONB, default=dict)  # VE, elevation range, styling
+    interpretation: Mapped[dict] = mapped_column(JSONB, default=dict)  # {"features": [...]}
+    interpretation_version: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)

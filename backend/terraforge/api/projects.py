@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from .. import __version__
 from ..config import get_settings
 from ..db import get_db
-from ..models import Dataset, Project, utcnow
+from ..models import Dataset, Project, Section, utcnow
 from ..schemas import (
     PROJECT_STATE_SCHEMA_VERSION,
     ProjectCreate,
@@ -209,6 +209,8 @@ def export_project_file(project: Project = Depends(get_project)):
             }
             for d in project.datasets
         ],
+        # Sections are project objects (line, settings, interpretation) — small, embedded.
+        "sections": [_section_doc(s) for s in project_sections(project)],
     }
     safe = "".join(c if c.isalnum() or c in "-_" else "_" for c in project.name)
     return Response(
@@ -246,6 +248,10 @@ async def import_project_file(file: UploadFile = File(...), db: Session = Depend
         db.add(target)
         db.commit()
     db.refresh(target)
+    if existing is None:
+        for sd in doc.get("sections", []):
+            _section_from_doc(db, target.id, sd)
+        db.commit()
     known = {str(d.id) for d in target.datasets}
     missing = [d for d in doc.get("datasets", []) if d["id"] not in known]
     return project_out(target) | {
@@ -301,6 +307,9 @@ def duplicate_project(project: Project = Depends(get_project), db: Session = Dep
         for old, newid in idmap.items():
             mj = mj.replace(old, newid)
         new_ds.metadata_ = json.loads(mj)
+    for s in project_sections(project):
+        sd = json.loads(_remap_json(json.dumps(_section_doc(s)), idmap))
+        _section_from_doc(db, new.id, sd)
     state_json = json.dumps(project.state or {})
     for old, newid in idmap.items():
         state_json = state_json.replace(old, newid)
@@ -325,3 +334,37 @@ def _copy_boreholes(db: Session, old_id, new_id) -> None:
                         "SELECT :n, depth, azimuth, dip, properties FROM bh_surveys WHERE collar_id = :c ORDER BY id"), {"n": new_cid, "c": cid})
         db.execute(text("INSERT INTO bh_intervals (collar_id, table_name, depth_from, depth_to, properties) "
                         "SELECT :n, table_name, depth_from, depth_to, properties FROM bh_intervals WHERE collar_id = :c ORDER BY id"), {"n": new_cid, "c": cid})
+
+
+def project_sections(project: Project) -> list[Section]:
+    db = Session.object_session(project)
+    return list(db.scalars(select(Section).where(Section.project_id == project.id).order_by(Section.created_at)).all())
+
+
+def _section_doc(s: Section) -> dict:
+    return {"id": str(s.id), "name": s.name, "crs_wkt": s.crs_wkt, "crs_epsg": s.crs_epsg, "crs_name": s.crs_name,
+            "line": s.line, "width": s.width, "settings": s.settings or {}, "display": s.display or {},
+            "interpretation": s.interpretation or {"features": []}, "interpretation_version": s.interpretation_version}
+
+
+def _remap_json(js: str, idmap: dict[str, str]) -> str:
+    for old, newid in idmap.items():
+        js = js.replace(old, newid)
+    return js
+
+
+def _section_from_doc(db: Session, project_id, sd: dict) -> Section:
+    import numpy as np
+    from geoalchemy2.shape import from_shape
+    from pyproj import CRS
+
+    from ..geology.sections import SectionLine
+    from ..services.sections import line_to_wgs84
+
+    line = SectionLine(np.asarray(sd["line"], dtype=float))
+    s = Section(project_id=project_id, name=sd["name"], crs_wkt=sd["crs_wkt"], crs_epsg=sd.get("crs_epsg"), crs_name=sd["crs_name"],
+                line=sd["line"], width=float(sd["width"]), settings=sd.get("settings", {}), display=sd.get("display", {}),
+                interpretation=sd.get("interpretation", {"features": []}), interpretation_version=int(sd.get("interpretation_version", 0)),
+                line_wgs84=from_shape(line_to_wgs84(line, CRS.from_wkt(sd["crs_wkt"])), srid=4326))
+    db.add(s)
+    return s
