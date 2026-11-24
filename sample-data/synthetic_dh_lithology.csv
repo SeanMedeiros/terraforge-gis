@@ -1,0 +1,89 @@
+HOLE_ID,FROM,TO,LITH,UNIT
+SYN-DH-01,0.0,3.0,soil,overburden
+SYN-DH-01,3.0,21.3,mica schist,Pms
+SYN-DH-01,21.3,35.8,mica schist,Pms
+SYN-DH-01,35.8,67.9,mica schist,Pms
+SYN-DH-01,67.9,92.9,quartzite,Pms
+SYN-DH-01,92.9,111.0,mica schist,Pms
+SYN-DH-01,111.0,123.2,mica schist,Pms
+SYN-DH-01,123.2,136.6,mica schist,Pms
+SYN-DH-01,136.6,172.8,mica schist,Pms
+SYN-DH-01,172.8,198.7,mica schist,Pms
+SYN-DH-01,198.7,211.6,mica schist,Pms
+SYN-DH-01,211.6,239.5,mica schist,Pms
+SYN-DH-01,239.5,240.0,mica schist,Pms
+SYN-DH-02,0.0,3.0,soil,overburden
+SYN-DH-02,3.0,30.1,mica schist,Pms
+SYN-DH-02,30.1,59.7,mica schist,Pms
+SYN-DH-02,59.7,99.5,quartzite,Pms
+SYN-DH-02,99.5,128.2,quartzite,Pms
+SYN-DH-02,128.2,143.7,mica schist,Pms
+SYN-DH-02,143.7,157.4,mica schist,Pms
+SYN-DH-02,157.4,169.8,mica schist,Pms
+SYN-DH-02,169.8,180.0,quartzite,Pms
+SYN-DH-03,0.0,3.0,soil,overburden
+SYN-DH-03,3.0,15.4,mica schist,Pms
+SYN-DH-03,15.4,49.0,mica schist,Pms
+SYN-DH-03,49.0,59.5,mica schist,Pms
+SYN-DH-03,59.5,85.9,mica schist,Pms
+SYN-DH-03,85.9,115.4,mica schist,Pms
+SYN-DH-03,115.4,126.6,mica schist,Pms
+SYN-DH-03,126.6,155.6,mica schist,Pms
+SYN-DH-03,155.6,180.0,quartzite,Pms
+SYN-DH-04,0.0,3.0,soil,overburden
+SYN-DH-04,3.0,16.2,metabasalt,Pmv
+SYN-DH-04,16.2,43.6,metabasalt,Pmv
+SYN-DH-04,43.6,57.1,chlorite schist,Pmv
+SYN-DH-04,57.1,94.1,metabasalt,Pmv
+SYN-DH-04,94.1,116.8,chlorite schist,Pmv
+SYN-DH-04,116.8,153.0,chlorite schist,Pmv
+SYN-DH-04,153.0,174.0,metabasalt,Pmv
+SYN-DH-04,174.0,192.7,metabasalt,Pmv
+SYN-DH-04,192.7,200.0,metabasalt,Pmv
+SYN-DH-05,0.0,3.0,soil,overburden
+SYN-DH-05,3.0,39.2,biotite granite,Ng
+SYN-DH-05,39.2,40.0,biotite granite,Ng
+SYN-DH-05,45.0,55.5,aplite,Ng
+SYN-DH-05,55.5,87.4,aplite,Ng
+SYN-DH-05,87.4,101.4,biotite granite,Ng
+SYN-DH-05,101.4,123.8,aplite,Ng
+SYN-DH-05,123.8,145.5,biotite granite,Ng
+SYN-DH-05,145.5,179.6,biotite granite,Ng
+SYN-DH-05,179.6,192.3,biotite granite,Ng
+SYN-DH-05,192.3,200.6,biotite granite,Ng
+SYN-DH-05,200.6,217.6,biotite granite,Ng
+SYN-DH-05,217.6,236.7,biotite granite,Ng
+SYN-DH-05,236.7,240.0,aplite,Ng
+SYN-DH-06,0.0,3.0,soil,overburden
+SYN-DH-06,3.0,17.8,metabasalt,Pmv
+SYN-DH-06,17.8,52.8,metabasalt,Pmv
+SYN-DH-06,52.8,60.9,metabasalt,Pmv
+SYN-DH-06,60.9,100.6,metabasalt,Pmv
+SYN-DH-06,100.6,113.1,metabasalt,Pmv
+SYN-DH-06,113.1,121.5,metabasalt,Pmv
+SYN-DH-06,121.5,132.2,metabasalt,Pmv
+SYN-DH-06,132.2,165.0,chlorite schist,Pmv
+SYN-DH-06,165.0,181.4,chlorite schist,Pmv
+SYN-DH-06,181.4,200.3,chlorite schist,Pmv
+SYN-DH-06,200.3,223.0,metabasalt,Pmv
+SYN-DH-06,223.0,240.0,chlorite schist,Pmv
+SYN-DH-07,0.0,3.0,soil,overburden
+SYN-DH-07,3.0,14.7,metabasalt,Pmv
+SYN-DH-07,14.7,29.2,chlorite schist,Pmv
+SYN-DH-07,29.2,60.3,metabasalt,Pmv
+SYN-DH-07,60.3,75.6,chlorite schist,Pmv
+SYN-DH-07,75.6,98.0,metabasalt,Pmv
+SYN-DH-07,98.0,119.3,metabasalt,Pmv
+SYN-DH-07,119.3,129.0,chlorite schist,Pmv
+SYN-DH-07,129.0,159.7,chlorite schist,Pmv
+SYN-DH-07,159.7,180.0,chlorite schist,Pmv
+SYN-DH-08,0.0,3.0,soil,overburden
+SYN-DH-08,3.0,24.0,quartzite,Pmq
+SYN-DH-08,24.0,42.0,quartz schist,Pmq
+SYN-DH-08,42.0,51.3,quartz schist,Pmq
+SYN-DH-08,51.3,60.2,quartzite,Pmq
+SYN-DH-08,60.2,92.2,quartz schist,Pmq
+SYN-DH-08,92.2,118.3,quartz schist,Pmq
+SYN-DH-08,118.3,146.3,quartzite,Pmq
+SYN-DH-08,146.3,174.7,quartz schist,Pmq
+SYN-DH-08,174.7,180.0,quartz schist,Pmq

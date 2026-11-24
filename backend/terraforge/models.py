@@ -27,6 +27,7 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    UniqueConstraint,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -106,7 +107,8 @@ class Feature(Base):
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     dataset_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("datasets.id", ondelete="CASCADE"), index=True)
     properties: Mapped[dict] = mapped_column(JSONB, default=dict)
-    geom_native = mapped_column(Geometry(geometry_type="GEOMETRY", srid=-1, spatial_index=False), nullable=True)
+    # Unconstrained geometry: any type, 2D or 3D (Z preserved), SRID = EPSG or 0
+    geom_native = mapped_column(Geometry(geometry_type=None, srid=-1, spatial_index=False), nullable=True)
     geom_wgs84 = mapped_column(Geometry(geometry_type="GEOMETRY", srid=4326, spatial_index=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
@@ -164,3 +166,45 @@ class GeoSchema(Base):
     definition: Mapped[dict] = mapped_column(JSONB)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class BoreholeCollar(Base):
+    """Drillhole collar. Coordinates in the borehole dataset CRS (projected, metres)."""
+
+    __tablename__ = "bh_collars"
+    __table_args__ = (UniqueConstraint("dataset_id", "hole_id", name="uq_bh_collar_hole"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    dataset_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("datasets.id", ondelete="CASCADE"), index=True)
+    hole_id: Mapped[str] = mapped_column(String(128))
+    x: Mapped[float] = mapped_column(Float)
+    y: Mapped[float] = mapped_column(Float)
+    z: Mapped[float] = mapped_column(Float)
+    total_depth: Mapped[float] = mapped_column(Float)
+    azimuth: Mapped[float | None] = mapped_column(Float, nullable=True)
+    dip: Mapped[float | None] = mapped_column(Float, nullable=True)  # canonical: positive downward
+    properties: Mapped[dict] = mapped_column(JSONB, default=dict)
+    desurvey: Mapped[dict] = mapped_column(JSONB, default=dict)  # method, warnings, trace (md, x, y, z)
+    geom_wgs84 = mapped_column(Geometry(geometry_type="POINT", srid=4326, spatial_index=True), nullable=True)
+
+
+class BoreholeSurvey(Base):
+    __tablename__ = "bh_surveys"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    collar_id: Mapped[int] = mapped_column(ForeignKey("bh_collars.id", ondelete="CASCADE"), index=True)
+    depth: Mapped[float] = mapped_column(Float)
+    azimuth: Mapped[float] = mapped_column(Float)
+    dip: Mapped[float] = mapped_column(Float)  # canonical: positive downward
+    properties: Mapped[dict] = mapped_column(JSONB, default=dict)
+
+
+class BoreholeInterval(Base):
+    __tablename__ = "bh_intervals"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    collar_id: Mapped[int] = mapped_column(ForeignKey("bh_collars.id", ondelete="CASCADE"), index=True)
+    table_name: Mapped[str] = mapped_column(String(64), index=True)
+    depth_from: Mapped[float] = mapped_column(Float)
+    depth_to: Mapped[float] = mapped_column(Float)
+    properties: Mapped[dict] = mapped_column(JSONB, default=dict)

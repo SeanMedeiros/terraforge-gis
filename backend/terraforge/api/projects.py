@@ -292,6 +292,15 @@ def duplicate_project(project: Project = Depends(get_project), db: Session = Dep
             ),
             {"new": str(nid), "old": str(d.id)},
         )
+        if d.kind == "boreholes":
+            _copy_boreholes(db, d.id, nid)
+    db.flush()
+    # Remap cross-references between datasets (e.g. derived borehole layers <-> borehole dataset)
+    for new_ds in db.query(Dataset).filter(Dataset.project_id == new.id).all():
+        mj = json.dumps(new_ds.metadata_ or {})
+        for old, newid in idmap.items():
+            mj = mj.replace(old, newid)
+        new_ds.metadata_ = json.loads(mj)
     state_json = json.dumps(project.state or {})
     for old, newid in idmap.items():
         state_json = state_json.replace(old, newid)
@@ -299,3 +308,20 @@ def duplicate_project(project: Project = Depends(get_project), db: Session = Dep
     db.commit()
     db.refresh(new)
     return project_out(new)
+
+
+def _copy_boreholes(db: Session, old_id, new_id) -> None:
+    """Copy collars, surveys and intervals of a borehole dataset (new collar ids are remapped)."""
+    rows = db.execute(text("SELECT id FROM bh_collars WHERE dataset_id = :o ORDER BY id"), {"o": str(old_id)}).all()
+    for (cid,) in rows:
+        new_cid = db.execute(
+            text(
+                "INSERT INTO bh_collars (dataset_id, hole_id, x, y, z, total_depth, azimuth, dip, properties, desurvey, geom_wgs84) "
+                "SELECT :n, hole_id, x, y, z, total_depth, azimuth, dip, properties, desurvey, geom_wgs84 FROM bh_collars WHERE id = :c RETURNING id"
+            ),
+            {"n": str(new_id), "c": cid},
+        ).scalar()
+        db.execute(text("INSERT INTO bh_surveys (collar_id, depth, azimuth, dip, properties) "
+                        "SELECT :n, depth, azimuth, dip, properties FROM bh_surveys WHERE collar_id = :c ORDER BY id"), {"n": new_cid, "c": cid})
+        db.execute(text("INSERT INTO bh_intervals (collar_id, table_name, depth_from, depth_to, properties) "
+                        "SELECT :n, table_name, depth_from, depth_to, properties FROM bh_intervals WHERE collar_id = :c ORDER BY id"), {"n": new_cid, "c": cid})

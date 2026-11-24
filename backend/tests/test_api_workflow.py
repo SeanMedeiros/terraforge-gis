@@ -345,3 +345,21 @@ def test_shapefile_zip_upload(client, project, tmp_path):
     assert up["items"][0]["path"].endswith("faults.shp")
     ds = import_layer(client, project, up).json()
     assert ds["feature_count"] == 2 and ds["crs"]["epsg"] == 31983
+
+
+def test_3d_vector_z_preserved(client, project, tmp_path):
+    """Regression: geometries with Z must import and export with Z intact (geom_native is unconstrained)."""
+    from shapely.geometry import LineString, Point
+
+    g = gpd.GeoDataFrame({"name": ["a", "b"]}, geometry=[Point(605000, 7795000, 912.5), Point(605100, 7795100, 899.25)], crs="EPSG:31983")
+    p = tmp_path / "pts3d.gpkg"
+    g.to_file(p, layer="pts3d")
+    lines = gpd.GeoDataFrame({"n": [1]}, geometry=[LineString([(605000, 7795000, 900), (605200, 7795100, 850)])], crs="EPSG:31983")
+    lines.to_file(p, layer="lines3d")
+    up = upload(client, p)
+    for layer, src in (("pts3d", g), ("lines3d", lines)):
+        ds = import_layer(client, project, up, layer=layer).json()
+        assert ds["metadata"]["has_z"] is True
+        out = gpd.read_file(io.BytesIO(client.get(f"/api/datasets/{ds['id']}/export", params={"format": "gpkg"}).content))
+        assert out.geometry.has_z.all()
+        np.testing.assert_allclose(np.array([c for geom in out.geometry for c in geom.coords]), np.array([c for geom in src.geometry for c in geom.coords]))

@@ -12,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 
 from . import APP_NAME, __version__
-from .api import cartography, crs, datasets, features, geology, processing, projects, tiles
+from .api import boreholes, cartography, crs, datasets, features, geology, processing, projects, tiles
 from .config import get_settings
 from .db import get_engine
 from .processing.jobs import get_runner, shutdown_runner
@@ -40,7 +40,7 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
-    for r in (projects.router, datasets.router, features.router, tiles.router, crs.router, processing.router, geology.router, cartography.router):
+    for r in (projects.router, datasets.router, features.router, tiles.router, crs.router, processing.router, geology.router, cartography.router, boreholes.router):
         app.include_router(r)
 
     @app.get("/api/system/health")
