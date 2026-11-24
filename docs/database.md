@@ -70,6 +70,23 @@ The borehole dataset's `metadata` holds:
 - `validation` (issues and counts);
 - `derived` (ids of the collar, trace and interval layer datasets).
 
+## sections (migration 0005)
+
+| Column | Notes |
+|---|---|
+| `id, project_id` | cascade-deleted with the project |
+| `name` | e.g. `A–A′` |
+| `crs_wkt, crs_epsg, crs_name` | projected section CRS (metres) |
+| `line jsonb` | `[[x, y], ...]` vertices A → A′ in the section CRS |
+| `line_wgs84` | LineString 4326 (densified) for display |
+| `width` | projection half-width (m) |
+| `settings jsonb` | data selection: DEM, layers, drillhole sets, interval table/field, azimuth reference |
+| `display jsonb` | `ve`, `z_min`, `z_max` |
+| `interpretation jsonb` | `{features: [{id, kind, role, coords [[d, z]], properties}], data_status: "interpreted"}` — true metres |
+| `interpretation_version` | incremented at each save (optimistic concurrency) |
+
+Projected observations are not stored: `/data` recomputes them from the current datasets.
+
 ## Migration 0004
 
 `features.geom_native` is now an unconstrained `geometry` column (2D or 3D, Z preserved).

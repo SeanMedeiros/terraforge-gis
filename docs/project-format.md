@@ -39,6 +39,13 @@ A JSON document. It holds **references** to datasets, never the data itself.
     { "id": "uuid", "name": "...", "kind": "vector", "data_status": "raw", "source_filename": "...",
       "source_sha256": "...", "source_path": "datasets/<id>/source/...", "storage_path": null,
       "crs_wkt": "...", "produced_by_run_id": "uuid" }
+  ],
+  "sections": [
+    { "id": "uuid", "name": "A–A′", "crs_wkt": "...", "crs_epsg": 31983, "crs_name": "...", "line": [[x, y], ...],
+      "width": 600, "settings": { "dem_id": "uuid", "layer_ids": [], "borehole_dataset_ids": [], "...": "..." },
+      "display": { "ve": 2, "z_min": null, "z_max": null },
+      "interpretation": { "features": [ { "id": "...", "kind": "line", "role": "fault", "coords": [[d, z], ...], "properties": {} } ] },
+      "interpretation_version": 3 }
   ]
 }
 ```
@@ -48,4 +55,5 @@ A JSON document. It holds **references** to datasets, never the data itself.
 - Readers reject files whose `format_version` is newer than they support.
 - When a project file is imported, the datasets it references that are missing on the server are reported as `missing_datasets`. Layers that reference them fail validation until the data is re-imported.
 - The size of the state is limited to 5 MB. Large data belongs in datasets.
-- Version history: v1 (2026-11): initial format.
+- Sections (definition and interpretation) are small project objects and are embedded. They are recreated when a file is imported as a new project. Their dataset references may then be reported as missing.
+- Version history: v1 (2026-11): initial format; `sections` added (optional, ignored by older readers).

@@ -13,10 +13,13 @@
 ┌──────────────▼─────────────────────────────────┴────────┐
 │ FastAPI (terraforge.main)                               │
 │  api/: projects · datasets · features · tiles · crs ·   │
-│        processing                                       │
+│        processing · geology · cartography ·             │
+│        boreholes · sections                             │
 │  services/: inspect · importers · tiles · export ·      │
 │             crs_service · geometry · provenance ·       │
-│             storage                                     │
+│             storage · boreholes · sections              │
+│  geology/: orientation · schemas · drillholes ·         │
+│            sections (pure, unit-tested maths)           │
 │  processing/: registry · base(Operation) · jobs         │
 │               (thread pool) · terrain · reproject       │
 └──────┬───────────────────────────┬──────────────────────┘
@@ -25,7 +28,9 @@
 │ PostgreSQL + PostGIS │   │ Data directory                │
 │ projects, datasets,  │   │ datasets/<id>/source/*        │
 │ features (2 geoms),  │   │   (originals, never modified) │
-│ feature_edits,       │   │ datasets/<id>/data.tif (COG)  │
+│ feature_edits, geo_  │
+│ schemas, bh_*,       │
+│ sections,            │   │ datasets/<id>/data.tif (COG)  │
 │ processing_runs      │   │ uploads/<id>/ (staging)       │
 └──────────────────────┘   └───────────────────────────────┘
 ```

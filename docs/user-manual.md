@@ -152,3 +152,35 @@ The legend follows the visible layers and their current styles. See [map-layouts
 7. *ZIP* exports the canonical tables (metres, dip positive downward) and the desurveyed traces.
 
 See [scientific/drillholes.md](scientific/drillholes.md).
+
+## 14. Geological cross-sections
+
+1. *Drillholes ▸ New cross-section*, or *Draw section line on map* in the Cross-sections panel.
+2. Click the vertices from **A** to **A′**; bends are allowed. Double-click to finish.
+3. In the dialog, set:
+   - the name;
+   - the **projection half-width** (data farther from the line are ignored);
+   - the vertical exaggeration;
+   - the **section CRS** (projected, metres; the proposal and its reason are shown);
+   - the DEM, the map layers to intersect or project, and the drillhole sets with the interval table and colour field;
+   - the north reference of structural azimuths.
+4. The **section viewer** shows:
+   - topography (gaps where the DEM has NoData);
+   - a strip with the map units along the line;
+   - map line crossings, with apparent dip when the feature has an orientation;
+   - structural measurements as apparent-dip symbols. `*` means a magnetic azimuth without declination;
+   - drillholes with interval strips. The label gives the offset from the line; dashed trace = outside the corridor.
+
+   The title block always states **V.E. ×N**, the width and the CRS.
+5. **Interpretation** tab:
+   - draw lines (contact, fault, horizon) or unit polygons; click to add vertices, double-click or Enter to finish;
+   - *Snap to observations* attaches vertices to interval contacts and surface crossings;
+   - select an object to edit its properties or drag its vertices; Delete removes it; Ctrl+Z undoes.
+
+   *Save interpretation* stores it, in true metres and apart from the observed data.
+6. *Section & data*: change the VE, the elevation range, the width or the data selection. The data are re-projected.
+7. *Notes*: warnings, assumptions and provenance of the assembled data.
+8. Export to **SVG**, **PDF** (A3 width, with the printed horizontal and vertical scales) or **Interp. GeoJSON** (3-D lines and polygons in the section CRS).
+9. The section line is drawn on the map with its corridor and A/A′ labels.
+
+See [scientific/cross-sections.md](scientific/cross-sections.md).

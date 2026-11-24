@@ -9,3 +9,4 @@ var/
 *.egg-info/
 .env
 e2e-artifacts/
+*.tsbuildinfo

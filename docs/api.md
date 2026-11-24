@@ -89,3 +89,16 @@ The live, complete OpenAPI documentation is served at **`/api/docs`** (Swagger U
 - `GET /api/datasets/{id}/boreholes/holes/{hole_id}`: collar, surveys, desurveyed trace, intervals, issues, conventions.
 - `GET /api/datasets/{id}/boreholes/validation`
 - `GET /api/datasets/{id}/boreholes/export`: ZIP of canonical tables.
+
+## Cross-sections
+- `GET /api/projects/{id}/sections`: list (with `line_wgs84`, `corridor_wgs84` for the map overlay).
+- `POST /api/projects/{id}/sections`
+  - Body: `{name, crs (projected, metres), line [[x, y], ...], line_crs (default EPSG:4326, transformed), width (half-width, m), settings, display}`.
+  - `settings`: `{dem_id, layer_ids[], borehole_dataset_ids[], interval_table, interval_field, profile_step, azimuth_reference_default (true_north|grid_north|magnetic_north), use_declination_field}`.
+  - `display`: `{ve, z_min, z_max}`. VE is display only.
+- `GET | PATCH | DELETE /api/sections/{id}`
+- `GET /api/sections/{id}/data`: projected observations — topography, surface units, line crossings, structures (apparent dip/plunge), points, drillholes (trace with offsets, intervals) — plus `auto_z`, warnings, assumptions and provenance.
+- `PUT /api/sections/{id}/interpretation`
+  - Body: `{base_version, features[{id, kind: line|polygon, role: contact|fault|unit|horizon|other, coords [[d, z]...], properties}]}`.
+  - Returns 409 if `base_version` is outdated and 422 for invalid geometry.
+- `GET /api/sections/{id}/interpretation.geojson`: 3-D GeoJSON (x, y, z in the section CRS).

@@ -6,7 +6,7 @@ Legend:
 - 🟡 partial (limits noted).
 - ⬜ not started.
 
-Last update: 2026-11-24 (session 4: Phase 4, part 1: drillholes).
+Last update: 2026-11-24 (session 5: Phase 4, part 2: geological cross-sections).
 
 ## Phase 0–1 — Environment & architecture
 | Item | Status | Notes |
@@ -109,7 +109,21 @@ Last update: 2026-11-24 (session 4: Phase 4, part 1: drillholes).
 | Canonical export (ZIP: tables, desurveyed traces, CRS, conventions) | ✅ | |
 | Project duplication copies drillhole tables | ✅ | |
 | Drillhole editing, LAS downhole geophysics, compositing | ⬜ | |
-| Cross-section editor (section lines, topographic profile, projected holes, interpretation, SVG/PDF) | ⬜ | **next** |
+| Sections data model (line in a projected CRS, width, data selection, display, interpretation), migration 0005 | ✅ | |
+| Section line drawn on the map (polylines with bends), CRS chosen explicitly (projected, metres) | ✅ | API + E2E |
+| Chainage / signed offset projection, end exclusion, polyline sections | ✅ | checked against shapely on random points |
+| Topographic profile from the DEM (bilinear, NoData gaps kept) | ✅ | exact on an analytic plane |
+| Drillholes projected (recomputed min-curvature), interval strips, offsets, corridor in/out | ✅ | analytic inclined hole |
+| Map polygons → surface unit intervals; map lines → crossings with trace/section angle | ✅ | |
+| Structural measurements → apparent dip / apparent plunge, true/grid/magnetic north handled via meridian convergence | ✅ | vs. independent vector & geodesic references |
+| Collar vs DEM elevation check (vertical datum warning) | ✅ | |
+| Section viewer: exact VE, axes, scale bars, legend, bends, warnings/assumptions, provenance | ☑️ | VE maths unit-tested; E2E |
+| Interpretation editor (lines by role, unit polygons, vertex drag, snapping to observations, undo), stored in true metres apart from observed data | ✅ | E2E: VE-independent storage verified |
+| Optimistic concurrency on interpretation saves (409) | ✅ | |
+| Export: SVG, PDF (A3 width, scale statement verified 1:13 553), interpretation as 3-D GeoJSON | ✅ | E2E + API |
+| Sections in project export file, project import and duplication (dataset ids remapped) | ✅ | |
+| Section line overlay on the map (A / A′ labels, corridor) | ☑️ | E2E |
+| Multiple sections side by side, fence diagrams, section-to-3D | ⬜ | Phase 6 |
 | 3D drillhole visualisation | ⬜ | Phase 6 |
 
 ## Later phases
@@ -132,4 +146,5 @@ Last update: 2026-11-24 (session 4: Phase 4, part 1: drillholes).
 - Vector tiles are regenerated on every request (no tile cache yet).
 - Text labels from attributes are not rendered (no glyph server); numeric dip labels are drawn as generated images.
 - Fixed in session 4: `features.geom_native` was created 2D-only, so 3D sources failed to import (migration 0004; regression test added).
+- Cross-sections: data are projected orthogonally to the nearest segment; at sharp bends of a polyline section a point may project onto either segment (the nearest is used). Vertical datums of DEM and collars are assumed identical (a misfit warning is raised above 5 m).
 - Undo history is lost on page reload. The audit log on the server is permanent.

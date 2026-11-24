@@ -1,0 +1,161 @@
+# Geological cross-sections
+
+Implementation: `backend/terraforge/geology/sections.py` (geometry, pure functions),
+`backend/terraforge/services/sections.py` (assembly from datasets), `frontend/src/utils/sectionGeom.ts`
+(display geometry), `frontend/src/components/Sections.tsx` (viewer and interpretation editor).
+
+## Section definition
+
+A section is a polyline **A → A′** with any number of vertices (bends are allowed), stored in a
+**projected CRS with metre units**. The CRS is chosen explicitly when the section is created. The default
+proposed is the project CRS when it is projected, then the CRS of a drillhole dataset, and otherwise the UTM
+zone of the line midpoint. The proposal is shown in the dialog and never applied silently. A line drawn on
+the map in longitude/latitude is **transformed** into that CRS (PROJ), not relabelled.
+
+The **projection half-width** `w` defines a corridor either side of the line. Only data inside the corridor
+are projected onto the section.
+
+## Section coordinates
+
+Every map point (x, y) is located by:
+
+- **chainage** `d`: distance from A along the polyline to the foot of the perpendicular on the nearest segment;
+- **offset** `o`: signed perpendicular distance to that segment. **Positive offset = left of A → A′.** With A
+  drawn on the left of the section view, the viewer stands on the right-hand side of the line, so a positive
+  offset means the object lies *behind* the section plane.
+
+Points whose perpendicular foot falls before A or after A′, or with `|o| > w`, are excluded. Projection is
+orthogonal and **elevations are unchanged**. Every projected object keeps its offset, and the viewer shows it
+(for example `SYN-DH-03 (+12 m)`). Projected data are never presented as lying on the section line.
+
+At a bend, the nearest segment is used. Points near a sharp bend can be equidistant from two segments; this
+is a known limitation of projecting onto polyline sections.
+
+## Topographic profile
+
+The DEM is sampled every `step` metres (default: DEM pixel size), always including the vertices and A′.
+
+- **Bilinear interpolation** of the four surrounding pixel centres. Points within half a pixel of the raster
+  edge are clamped to the edge pixels.
+- A sample whose neighbourhood touches a NoData cell, or that lies outside the raster, is **NaN**. Gaps are
+  drawn as gaps and counted in the warnings, never filled.
+- Very long sections (more than 16 million pixels in the window) read a DEM averaged by an integer factor.
+  The factor is reported in the warnings.
+- The DEM CRS may differ from the section CRS: sample points are transformed into the DEM CRS.
+
+Verified: on an analytic plane the profile equals the plane to 1e-3 m, and a NoData block appears as a gap of
+the expected extent (`tests/test_sections_api.py`).
+
+## Drillholes
+
+Hole trajectories are **recomputed** by minimum curvature from the stored collar and surveys, with the same
+code and conventions as at import (see [drillholes.md](drillholes.md)). Traces are sampled every 2 m and at
+every survey station, then projected. A hole is shown when part of its trace lies inside the corridor. Trace
+segments outside the corridor are drawn dashed.
+
+Interval strips (for example lithology) are positioned along the same arc, so interval boundaries keep the
+accuracy of the desurvey. Colours reuse the categories of the interval layer on the map when it exists.
+
+If the drillhole dataset is in another CRS, positions are transformed horizontally. Elevations are kept, and
+a warning says so. The viewer compares each collar elevation with the DEM at the collar. A difference greater
+than 5 m raises a warning, because it usually means the vertical datums differ.
+
+Verified with a synthetic hole collared 150 m from the line and drilled towards it at −60°. The bottom offset
+is 150 − 200·cos 60° = 50 m, and the elevation drop is 200·sin 60°. Both match to 1e-3 m.
+
+## Map layers
+
+| Geometry | What is computed |
+|---|---|
+| Polygons (e.g. geological units) | Intersection with the line → chainage intervals `[d0, d1]` with the unit code and colour (surface geology strip). |
+| Lines (contacts, faults) | Crossing points with the line; the acute angle between the trace and the section; the apparent dip if the feature has dip direction and dip. Overlapping (collinear) parts are reported with `coincident = true`. |
+| Points with orientations | Projected (d, o); apparent dip (planes) or apparent plunge (lines). Elevation from the point Z if present, otherwise from the DEM at the point's own location; none if neither exists. |
+| Other points | Projected (d, o, z). |
+
+Fields are found from the bound geological schema roles (`dip_direction`, `dip`, `strike_rhr`, `trend`,
+`plunge`, `azimuth_reference`, `declination`, `unit_code`, `color`), falling back to usual field names.
+
+## Apparent dip and plunge
+
+For a plane with dip direction `δd` and dip `δ`, cut by a vertical section of azimuth `α`:
+
+    tan(δ_app) = tan(δ) · cos(α − δd)
+
+The value is positive when the trace dips towards A′. The angle between strike and section is also reported
+(90° = section along the dip). Reference: Ragan (2009), ch. 2.
+
+For a line with trend `t` and plunge `p`:
+
+    tan(p_app) = tan(p) / |cos(t − α)|
+
+The value is signed in the same way. The angle between the line and the section plane, `asin(|cos p · sin(t − α)|)`,
+is reported so that strongly oblique lineations are recognisable.
+
+### North references
+
+The section azimuth `α` is a **grid azimuth** of the section CRS. Measurement azimuths are converted before
+use:
+
+- **true north** (default; configurable per section, overridden by a per-record `azimuth_reference` field):
+  rotated by the grid azimuth of true north at the measurement point;
+- **grid north**: grid of the layer CRS → true → section grid;
+- **magnetic north**: the declination field is added when present. Otherwise the value is used uncorrected,
+  flagged with `*` in the viewer and counted in the warnings.
+
+The grid azimuth of true north is computed numerically: a 1e-5° step along the meridian is projected and its
+direction measured. This avoids any dependence on the sign convention of "meridian convergence". The tests
+compare it with PROJ's `get_factors` (same magnitude, first-order `Δλ·sin φ` sign). The apparent dip of a
+fault in UTM 23S, about 1° from the central meridian, is checked against an independent geodesic computation
+(`pyproj.Geod`).
+
+## Vertical exaggeration (VE)
+
+VE is **display only**. The viewer uses vertical pixels per metre = VE × horizontal pixels per metre exactly
+(unit-tested). Angles are drawn as `atan(VE · tan θ)`. The value `V.E. ×N` is printed in the section title
+block and in the vertical scale bar.
+
+All stored geometry — topography, interpretation — is in **true metres**. The E2E test draws a line on a
+VE 2 section and checks that the stored slope is half the screen slope.
+
+## Interpretation
+
+Interpretation objects are lines (role: contact, fault, horizon, other) and unit polygons. They have a label,
+unit code, colour, certainty and notes, and are stored on the section as `(d, z)` vertices.
+
+- Stored **separately from observed data**. Marked `data_status = interpreted` in every export.
+- Drawn with distinct styles. Inferred, approximate and concealed lines are dashed.
+- Editing: draw, drag vertices, delete, undo. Optional **snapping to observations**: interval contacts,
+  surface crossings, measurement points.
+- Saving uses optimistic concurrency: a save based on an outdated version is refused (HTTP 409).
+- Validation: at least 2 vertices for a line and 3 for a polygon; finite numbers; unique ids. A warning is
+  given for self-intersecting polygons and for vertices beyond the section ends.
+
+**3-D export**: `GET /api/sections/{id}/interpretation.geojson` converts `(d, z)` back to `(x, y, z)` in the
+section CRS along the polyline. These points can feed 3-D modelling (planned GemPy surface points, Phase 6).
+
+## Exports
+
+- **SVG**: the drawing as shown, without editing handles.
+- **PDF**: the drawing scaled to a 420 mm (A3) width. A line states the resulting horizontal and vertical
+  scales. Checked by measuring tick spacing in the PDF: 1 000 m = 73.79 mm → 1:13 553 as printed. Non-Latin-1
+  symbols (′, →, −) are replaced for the standard PDF fonts.
+- **Interpretation GeoJSON** (3-D, see above).
+- The section definition and interpretation are part of the project file (`.tfproj.json`) and are copied when
+  a project is duplicated. Dataset references are remapped.
+
+## Limitations
+
+- Orthogonal projection only. Projection along the fold axis or the structural plunge is not implemented.
+- The vertical datums of the DEM and drillholes are assumed identical. A misfit above 5 m raises a warning.
+- Map line crossings without orientation attributes show position only. No dip is assumed.
+- One interval table and colour field per section view at a time.
+- No fence diagrams or side-by-side sections yet. 3-D viewing of sections is planned for Phase 6.
+
+## References
+
+- Ragan, D.M. (2009). *Structural Geology: An Introduction to Geometrical Techniques*, 4th ed. Cambridge
+  University Press.
+- Groshong, R.H. (2006). *3-D Structural Geology*, 2nd ed. Springer. Ch. 7 (cross-sections, data projection,
+  vertical exaggeration).
+- Sawaryn, S.J., Thorogood, J.L. (2005). A compendium of directional calculations based on the minimum
+  curvature method. *SPE Drilling & Completion* 20(1), 24–36.
