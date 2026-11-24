@@ -1,0 +1,34 @@
+{
+ "crs": "EPSG:31983",
+ "line_start": [
+  604879.21,
+  7796393.228
+ ],
+ "azimuth_grid_deg": 127.875,
+ "elevation": "file (from the synthetic DEM)",
+ "model": {
+  "bedrock_ohm_m": 300,
+  "weathered_ohm_m": 80,
+  "weathered_depth_m": 6,
+  "fault_zone": {
+   "x_at_surface_m": 117.5,
+   "width_m": 12,
+   "dip_deg": 70,
+   "rho_ohm_m": 15,
+   "eta": 0.08
+  },
+  "quartz_block": {
+   "x_m": [
+    55,
+    75
+   ],
+   "depth_m": [
+    8,
+    20
+   ],
+   "rho_ohm_m": 2000
+  },
+  "background_eta": 0.005
+ },
+ "note": "SYNTHETIC; forward-modelled with SimPEG Simulation2DNodal on a 1.25 m mesh"
+}

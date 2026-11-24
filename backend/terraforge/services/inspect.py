@@ -22,6 +22,7 @@ from .storage import StorageError, resolve_inside, safe_extract_zip
 VECTOR_EXT = {".gpkg", ".geojson", ".json", ".shp", ".kml", ".gpx", ".gml", ".fgb", ".sqlite"}
 RASTER_EXT = {".tif", ".tiff", ".asc", ".nc", ".vrt", ".img", ".grd", ".jp2"}
 TABLE_EXT = {".csv", ".txt", ".xyz", ".tsv"}
+ERT_EXT = {".ohm", ".dat"}  # unified data format (pyGIMLi/BERT)
 SIDE_CAR_ONLY = {".shx", ".dbf", ".prj", ".cpg", ".qix", ".sbn", ".sbx", ".aux", ".xml", ".ovr", ".tfw"}
 
 
@@ -53,7 +54,7 @@ def candidate_files(d: Path) -> list[Path]:
             safe_extract_zip(z, dest, get_settings().max_upload_bytes * 4)
         extracted += sorted(p for p in dest.rglob("*") if p.is_file())
     allf = [p for p in files if p.suffix.lower() != ".zip"] + extracted
-    return [p for p in allf if p.suffix.lower() in VECTOR_EXT | RASTER_EXT | TABLE_EXT]
+    return [p for p in allf if p.suffix.lower() in VECTOR_EXT | RASTER_EXT | TABLE_EXT | ERT_EXT]
 
 
 def json_safe(v: Any) -> Any:
@@ -90,6 +91,8 @@ def classify(path: Path) -> str:
         return "raster"
     if ext in TABLE_EXT:
         return "table"
+    if ext in ERT_EXT:
+        return "ert"
     if ext == ".json":
         # GeoJSON vs. arbitrary JSON: rely on GDAL to decide
         return "vector"
@@ -193,6 +196,19 @@ def inspect_table(path: Path, preview_rows: int = 10, delimiter: str | None = No
     }
 
 
+def inspect_ert(path: Path) -> dict:
+    from ..geophysics.resistivity import ERTError, parse_unified
+
+    try:
+        u = parse_unified(path.read_text(errors="replace"))
+    except ERTError as exc:
+        raise InspectionError(f"Not a readable unified (pyGIMLi/BERT) data file: {exc}") from exc
+    x = u["electrodes"][:, 0]
+    return {"kind": "ert", "format": "unified", "n_electrodes": int(len(x)), "n_data": int(len(u["data"]["a"])),
+            "fields": u["fields"], "x_range": [float(x.min()), float(x.max())],
+            "has_topography": bool(float(u["electrodes"][:, 1].max() - u["electrodes"][:, 1].min()) > 0)}
+
+
 def inspect_path(path: Path, layer: str | None = None) -> dict:
     kind = classify(path)
     try:
@@ -200,6 +216,8 @@ def inspect_path(path: Path, layer: str | None = None) -> dict:
             res = inspect_raster(path)
         elif kind == "table":
             res = inspect_table(path)
+        elif kind == "ert":
+            res = inspect_ert(path)
         else:
             res = inspect_vector(path, layer)
     except (InspectionError, StorageError):

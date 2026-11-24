@@ -570,3 +570,130 @@ class GravityReduceOp(Operation):
 
 
 GEOPHYSICS_OPS = GEOPHYSICS_OPS + (GravityReduceOp,)
+
+
+# ------------------------------------------------------------------ resistivity / IP inversion
+
+
+class ERTInvertParams(BaseModel):
+    rel_error: float = Field(0.03, gt=0, le=0.5, description="Relative data error (fraction of |R|)")
+    floor: float | None = Field(None, gt=0, description="Absolute error floor (Ω); default 0.1 % of the median |R|")
+    max_iter: int = Field(15, ge=1, le=50, description="Maximum Gauss-Newton iterations")
+    cell_size: float | None = Field(None, gt=0, description="Horizontal cell size (m); default half the electrode spacing")
+    depth: float | None = Field(None, gt=0, description="Model depth below the highest electrode (m); default 1.5 × the largest median depth")
+    exclude_flagged: bool = Field(True, description="Leave out data flagged by the last QC run")
+    invert_ip: bool = Field(True, description="Also invert chargeability when IP data are present")
+    ip_rel_error: float = Field(0.05, gt=0, le=0.5)
+    ip_floor_mv_v: float = Field(2.0, gt=0, description="IP absolute error floor (mV/V)")
+    output_name: str | None = None
+
+
+class ERTInvertOp(Operation):
+    id = "resistivity.invert"
+    title = "2-D resistivity / IP inversion (SimPEG)"
+    category = "Geophysics / Resistivity–IP"
+    description = ("Smoothness-constrained Gauss-Newton inversion of transfer resistances for ln(ρ) on a 2.5-D tensor mesh with topography; "
+                   "optional linear IP inversion for intrinsic chargeability in the recovered model. Reports χ², coverage and modelling error.")
+    inputs = [InputSpec("survey", "ert", "Resistivity/IP line survey")]
+    Params = ERTInvertParams
+    output_kind = "ert_model"
+    references = [
+        "Cockett, R. et al. (2015). SimPEG: an open source framework for simulation and gradient based parameter estimation in geophysical applications. Computers & Geosciences 85, 142-154.",
+        "Oldenburg, D.W., Li, Y. (1994). Inversion of induced polarization data. Geophysics 59(9), 1327-1341.",
+        "Oldenburg, D.W., Li, Y. (1999). Estimating depth of investigation in DC resistivity and IP surveys. Geophysics 64(2), 403-416.",
+        "Edwards, L.S. (1977). A modified pseudosection for resistivity and IP. Geophysics 42(5), 1020-1036.",
+    ]
+    limitations = [
+        "2-D assumption: structures are assumed infinite perpendicular to the line; 3-D bodies off the line are mapped into the section.",
+        "Smoothness regularisation produces smooth models: boundaries are blurred and values attenuated; models are non-unique.",
+        "Low-coverage cells (see coverage) are controlled by the reference model, not by the data.",
+        "IP inversion is linear (DC model fixed) and assumes small chargeabilities.",
+    ]
+
+    def validate(self, inputs, params) -> list[str]:
+        ds = inputs["survey"]
+        if ds.kind != "ert":
+            raise OperationValidationError("Input must be a resistivity/IP survey")
+        e = (ds.metadata_ or {}).get("ert", {})
+        w = []
+        if params.exclude_flagged and not e.get("qc"):
+            raise OperationValidationError("exclude_flagged requires a QC run; run QC or set exclude_flagged = false")
+        if params.invert_ip and not e.get("has_ip"):
+            w.append("No IP data: only resistivity is inverted.")
+        if e.get("ip_units") == "ms" and params.invert_ip:
+            raise OperationValidationError("IP in ms (integral chargeability) cannot be inverted as mV/V; set invert_ip = false")
+        if e.get("n_data", 0) > 3000:
+            w.append(f"{e['n_data']} data: the inversion may take several minutes.")
+        return w
+
+    def execute(self, ctx: ExecContext, params) -> list[Dataset]:
+
+        from ..geophysics import ert_inversion as ei
+        from ..geophysics import resistivity as rs
+        from ..services.ert import load_tables
+
+        ds = ctx.inputs["survey"]
+        el, dat = load_tables(ds)
+        keep = np.isfinite(dat.r.to_numpy(float)) & (dat.rhoa.to_numpy(float) > 0)
+        n_bad = int((~keep).sum())
+        if params.exclude_flagged:
+            fl = dat["flags"].fillna("").astype(str).str.len() > 0
+            n_flag = int((keep & fl).sum())
+            keep &= ~fl.to_numpy()
+            if n_flag:
+                ctx.warnings.append(f"{n_flag} QC-flagged datum/data excluded.")
+        if n_bad:
+            ctx.warnings.append(f"{n_bad} non-finite or non-positive datum/data excluded.")
+        d = dat[keep]
+        ex, ez = el.x.to_numpy(float), el.z.to_numpy(float)
+        a, b, m, n = (d[c].to_numpy(int) for c in ("a", "b", "m", "n"))
+        spec = None
+        if params.cell_size or params.depth:
+            base = ei.default_mesh(ex, float(np.nanmax(rs.median_depth(ex - ex.min(), a, b, m, n))))
+            spec = ei.MeshSpec(dx=params.cell_size or base.dx, dz=(params.cell_size or base.dx) / 2, depth=params.depth or base.depth)
+        try:
+            res, ictx = ei.invert_dc(ex, ez, a, b, m, n, d.r.to_numpy(float), rel_error=params.rel_error, floor=params.floor, spec=spec,
+                                     max_iter=params.max_iter, progress=lambda f, msg: ctx.progress(0.05 + 0.6 * f, msg))
+        except ei.InversionError as exc:
+            raise OperationValidationError(str(exc)) from exc
+        ctx.warnings.extend(res.warnings)
+        k = d.k.to_numpy(float)
+        payload = {"x_nodes": res.x_nodes, "z_nodes": res.z_nodes, "rho": res.values, "coverage": res.coverage, "ex": ex, "ez": ez,
+                   "obs_rhoa": d.rhoa.to_numpy(float), "pred_rhoa": k * res.predicted, "pseudo_x": d.pseudo_x.to_numpy(float),
+                   "median_depth": d.median_depth.to_numpy(float)}
+        ip_info = None
+        if params.invert_ip and (ds.metadata_ or {}).get("ert", {}).get("has_ip"):
+            ipv = d.ip.to_numpy(float)
+            ok = np.isfinite(ipv)
+            if ok.sum() < 10:
+                ctx.warnings.append("Fewer than 10 IP values: IP not inverted.")
+            elif not ok.all():
+                ctx.warnings.append(f"{int((~ok).sum())} datum/data without IP: IP inverted only where present is not supported; IP skipped.")
+            else:
+                ri = ei.invert_ip(ictx, ipv / 1000.0, rel_error=params.ip_rel_error, floor=params.ip_floor_mv_v / 1000.0,
+                                  progress=lambda f, msg: ctx.progress(0.7 + 0.2 * f, msg))
+                payload["eta"] = ri.values
+                payload["obs_ip"] = ipv
+                payload["pred_ip"] = ri.predicted * 1000.0
+                ip_info = ri.settings | {"chi2_history": ri.chi2_history}
+        out_id = uuid.uuid4()
+        out_dir = _dataset_dir(out_id)
+        np.savez_compressed(out_dir / "model.npz", **payload)
+        e = (ds.metadata_ or {}).get("ert", {})
+        line = e.get("line", {})
+        nd = Dataset(id=out_id, project_id=ctx.project.id, kind="ert_model", data_status="processed",
+                     name=params.output_name or f"{ds.name} — inverted model", source_format="derived", crs_wkt=ds.crs_wkt,
+                     crs_epsg=ds.crs_epsg, crs_name=ds.crs_name, crs_origin="inherited", bounds_native=ds.bounds_native,
+                     bounds_wgs84=ds.bounds_wgs84, produced_by_run_id=ctx.run_id, storage_path=None)
+        rho_fin = res.values[np.isfinite(res.values)]
+        nd.metadata_ = {"derived_from": str(ds.id), "operation": self.id, "ert_model": {
+            "survey_id": str(ds.id), "line": line, "crs_name": ds.crs_name, "n_data_used": int(keep.sum()),
+            "settings": res.settings, "chi2_history": res.chi2_history, "beta_history": res.beta_history, "ip": ip_info,
+            "rho_range": [float(rho_fin.min()), float(rho_fin.max())] if rho_fin.size else None, "warnings": res.warnings,
+            "units": {"rho": "ohm.m", "eta": "V/V (×1000 = mV/V)", "coverage": "log10 normalised"}}}
+        ctx.db.add(nd)
+        ctx.db.flush()
+        return [nd]
+
+
+GEOPHYSICS_OPS = GEOPHYSICS_OPS + (ERTInvertOp,)

@@ -1,0 +1,324 @@
+"""2-D DC resistivity and IP inversion through SimPEG (adapter).
+
+The adapter keeps SimPEG behind a small, documented interface so that the engine can be replaced
+(e.g. by pyGIMLi) without touching the API. All choices are returned in ``settings`` for provenance.
+
+Forward modelling: ``simpeg.electromagnetics.static.resistivity.Simulation2DNodal`` (2.5-D: 3-D point
+sources over a 2-D conductivity, solved for a set of wavenumbers ky and transformed back), on a tensor
+mesh with padding; topography through active cells, electrodes draped on the surface.
+
+Inversion (Gauss-Newton, Tikhonov regularisation), model m = ln(ρ) on active cells::
+
+    φ(m) = ||W_d (F(m) − d)||² + β [α_s ||m − m_ref||² + α_x ||∂m/∂x||² + α_z ||∂m/∂z||²]
+
+with W_d = diag(1/σ_i), σ_i = rel·|d_i| + floor; β from the largest eigenvalue ratio, cooled by a
+factor 2 each iteration; stops at χ² = φ_d / N ≤ 1 (target misfit) or the iteration limit.
+
+IP (linear, Seigel 1959 / Oldenburg & Li 1994): apparent chargeability = J_η η, with J computed in the
+recovered DC model; η ≥ 0 by projected Gauss-Newton.
+
+Coverage: cumulative sensitivity S_j = sqrt(Σ_i (W_ii J_ij)²) / V_j of the final model, normalised to
+its maximum and given as log10 — cells with low coverage are poorly constrained by the data.
+
+References
+----------
+Cockett, R. et al. (2015). SimPEG: an open source framework for simulation and gradient based parameter
+  estimation in geophysical applications. Computers & Geosciences 85, 142-154.
+Oldenburg, D.W., Li, Y. (1994). Inversion of induced polarization data. Geophysics 59(9), 1327-1341.
+Oldenburg, D.W., Li, Y. (1999). Estimating depth of investigation in DC resistivity and IP surveys.
+  Geophysics 64(2), 403-416.
+Seigel, H.O. (1959). Mathematical formulation and type curves for induced polarization. Geophysics 24(3), 547-565.
+"""
+
+from __future__ import annotations
+
+import time
+import warnings
+from dataclasses import dataclass, field
+
+import numpy as np
+
+
+class InversionError(ValueError):
+    pass
+
+
+@dataclass
+class MeshSpec:
+    dx: float
+    dz: float
+    depth: float
+    n_pad: int = 15
+    pad_rate: float = 1.3
+
+
+@dataclass
+class InversionResult:
+    x_nodes: np.ndarray  # core-region cell edges along the line
+    z_nodes: np.ndarray  # core-region cell edges in elevation (ascending)
+    values: np.ndarray  # (nz, nx) model in the core region, NaN above topography
+    coverage: np.ndarray  # (nz, nx) log10 normalised cumulative sensitivity
+    predicted: np.ndarray
+    chi2_history: list[float]
+    beta_history: list[float]
+    settings: dict
+    warnings: list[str] = field(default_factory=list)
+
+
+def _imports():
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        import discretize
+        import simpeg
+        from discretize.utils import active_from_xyz
+        from simpeg import data as sdata
+        from simpeg import data_misfit, directives, inverse_problem, inversion, maps, optimization, regularization
+        from simpeg.electromagnetics.static import induced_polarization as ip
+        from simpeg.electromagnetics.static import resistivity as dc
+    return {"discretize": discretize, "simpeg": simpeg, "active_from_xyz": active_from_xyz, "sdata": sdata, "data_misfit": data_misfit,
+            "directives": directives, "inverse_problem": inverse_problem, "inversion": inversion, "maps": maps,
+            "optimization": optimization, "regularization": regularization, "ip": ip, "dc": dc}
+
+
+def default_mesh(x: np.ndarray, max_median_depth: float) -> MeshSpec:
+    x = np.sort(np.asarray(x, dtype=float))
+    spacing = float(np.median(np.diff(x))) if len(x) > 1 else 1.0
+    dx = spacing / 2
+    return MeshSpec(dx=dx, dz=dx / 2, depth=max(1.5 * max_median_depth, 4 * spacing))
+
+
+def build_mesh(x: np.ndarray, z: np.ndarray, spec: MeshSpec):
+    L = _imports()
+    discretize = L["discretize"]
+    x = np.asarray(x, dtype=float)
+    z = np.asarray(z, dtype=float)
+    x0, x1 = x.min() - 2 * spec.dx * 2, x.max() + 2 * spec.dx * 2
+    ncx = int(np.ceil((x1 - x0) / spec.dx))
+    relief = float(z.max() - z.min())
+    ncz = int(np.ceil((spec.depth + relief) / spec.dz))
+    hx = [(spec.dx, spec.n_pad, -spec.pad_rate), (spec.dx, ncx), (spec.dx, spec.n_pad, spec.pad_rate)]
+    hz = [(spec.dz, spec.n_pad, -spec.pad_rate), (spec.dz, ncz)]
+    mesh = discretize.TensorMesh([hx, hz])
+    padx = mesh.h[0][: spec.n_pad].sum()
+    mesh.origin = np.r_[x0 - padx, z.max() - mesh.h[1].sum()]
+    # topography line: electrodes, extended flat to the mesh edges
+    topo = np.c_[np.r_[mesh.nodes_x[0], x, mesh.nodes_x[-1]], np.r_[z[np.argmin(x)], z, z[np.argmax(x)]]]
+    active = L["active_from_xyz"](mesh, topo)
+    core = (slice(spec.n_pad, spec.n_pad + ncx), slice(spec.n_pad, spec.n_pad + ncz))
+    return mesh, active, topo, core
+
+
+def _survey(L, ex, ez, a, b, m, n, data_type="volt"):
+    dc = L["dc"]
+    src = []
+    order = []
+    loc = np.c_[ex, ez]
+    groups: dict[tuple[int, int], list[int]] = {}
+    for i, (A, B) in enumerate(zip(a, b)):
+        groups.setdefault((int(A), int(B)), []).append(i)
+    for (A, B), idx in groups.items():
+        Ms = loc[[m[i] for i in idx]]
+        Ns = loc[[n[i] for i in idx]] if all(n[i] >= 0 for i in idx) else None
+        if Ns is None:
+            if any(n[i] >= 0 for i in idx):
+                raise InversionError("Mixed pole/dipole receivers for one source are not supported")
+            rx = dc.receivers.Pole(Ms, data_type=data_type)
+        else:
+            rx = dc.receivers.Dipole(Ms, Ns, data_type=data_type)
+        s = dc.sources.Pole([rx], loc[A]) if B < 0 else dc.sources.Dipole([rx], loc[A], loc[B])
+        src.append(s)
+        order += idx
+    return dc.Survey(src), np.array(order)
+
+
+def forward(ex, ez, a, b, m, n, rho_fn, spec: MeshSpec | None = None, eta_fn=None) -> dict:
+    """Forward model R = V/I (and apparent chargeability) for a model given as ρ(x, z) callables on cell centres."""
+    L = _imports()
+    ex, ez = np.asarray(ex, float), np.asarray(ez, float)
+    a, b, m, n = (np.asarray(v, int) for v in (a, b, m, n))
+    spec = spec or default_mesh(ex, 0.25 * (ex.max() - ex.min()))
+    mesh, active, topo, _ = build_mesh(ex, ez, spec)
+    survey, order = _survey(L, ex, ez, a, b, m, n)
+    survey.drape_electrodes_on_topography(mesh, active, option="top", shift_horizontal=False)
+    cc = mesh.cell_centers
+    rho = np.where(active, rho_fn(cc[:, 0], cc[:, 1]), 1e8)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        sim = L["dc"].Simulation2DNodal(mesh, survey=survey, rhoMap=L["maps"].IdentityMap(mesh), solver=L["simpeg"].utils.solver_utils.get_default_solver())
+        d = sim.dpred(rho)
+    out = np.empty_like(d)
+    out[order] = d
+    res = {"r": out}
+    if eta_fn is not None:
+        ipm = L["ip"]
+        survey_ip, order2 = _survey(L, ex, ez, a, b, m, n, data_type="apparent_chargeability")
+        survey_ip.drape_electrodes_on_topography(mesh, active, option="top")
+        eta = np.where(active, eta_fn(cc[:, 0], cc[:, 1]), 0.0)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            sim_ip = ipm.Simulation2DNodal(mesh, survey=survey_ip, etaMap=L["maps"].IdentityMap(mesh), rho=rho,
+                                           solver=L["simpeg"].utils.solver_utils.get_default_solver())
+            dip = sim_ip.dpred(eta)
+        o2 = np.empty_like(dip)
+        o2[order2] = dip
+        res["ip"] = o2
+    return res
+
+
+def invert_dc(ex, ez, a, b, m, n, r, *, rel_error: float = 0.03, floor: float | None = None, spec: MeshSpec | None = None,
+              max_iter: int = 12, alpha_s: float | None = None, beta0_ratio: float = 10.0, chifact: float = 1.0,
+              reference_rho: float | None = None, progress=None) -> tuple[InversionResult, dict]:
+    """Invert transfer resistances R (Ω). Returns the result and the objects needed for IP (internal)."""
+    L = _imports()
+    t0 = time.time()
+    ex, ez = np.asarray(ex, float), np.asarray(ez, float)
+    a, b, m, n = (np.asarray(v, int) for v in (a, b, m, n))
+    r = np.asarray(r, float)
+    if len(r) < 10:
+        raise InversionError("At least 10 data are needed")
+    if not np.all(np.isfinite(r)):
+        raise InversionError("Data contain non-finite values; exclude them first")
+    from .resistivity import geometric_factor, median_depth
+
+    k = geometric_factor(ex, a, b, m, n)
+    rhoa = k * r
+    if np.any(rhoa <= 0):
+        raise InversionError("Negative or zero apparent resistivities must be excluded before inversion")
+    md = median_depth(ex - ex.min(), a, b, m, n)
+    spec = spec or default_mesh(ex, float(md.max()))
+    mesh, active, topo, core = build_mesh(ex, ez, spec)
+    survey, order = _survey(L, ex, ez, a, b, m, n)
+    survey.drape_electrodes_on_topography(mesh, active, option="top", shift_horizontal=False)
+    dobs = r[order]
+    fl = floor if floor is not None else 1e-3 * float(np.median(np.abs(r)))
+    std = rel_error * np.abs(dobs) + fl
+    rho0 = reference_rho or float(np.exp(np.median(np.log(rhoa))))
+    maps = L["maps"]
+    nact = int(active.sum())
+    rmap = maps.ExpMap(mesh) * maps.InjectActiveCells(mesh, active, np.log(1e8))
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        sim = L["dc"].Simulation2DNodal(mesh, survey=survey, rhoMap=rmap, storeJ=True,
+                                        solver=L["simpeg"].utils.solver_utils.get_default_solver())
+        data = L["sdata"].Data(survey, dobs=dobs, standard_deviation=std)
+        dmis = L["data_misfit"].L2DataMisfit(data=data, simulation=sim)
+        a_s = alpha_s if alpha_s is not None else 1.0 / spec.dx**2
+        reg = L["regularization"].WeightedLeastSquares(mesh, active_cells=active, reference_model=np.full(nact, np.log(rho0)),
+                                                        alpha_s=a_s, alpha_x=1.0, alpha_y=1.0)
+        opt = L["optimization"].InexactGaussNewton(maxIter=max_iter, cg_maxiter=30, cg_rtol=1e-3)
+        prob = L["inverse_problem"].BaseInvProblem(dmis, reg, opt)
+        hist: dict[str, list] = {"chi2": [], "beta": []}
+
+        class _Track(L["directives"].InversionDirective):
+            def endIter(self):
+                hist["chi2"].append(float(self.invProb.phi_d) / len(dobs))
+                hist["beta"].append(float(self.invProb.beta))
+                if progress:
+                    progress(min(0.95, len(hist["chi2"]) / max_iter), f"iteration {len(hist['chi2'])}: χ² = {hist['chi2'][-1]:.3g}")
+
+        dirs = [L["directives"].BetaEstimate_ByEig(beta0_ratio=beta0_ratio, random_seed=1), L["directives"].BetaSchedule(coolingFactor=2, coolingRate=1),
+                L["directives"].TargetMisfit(chifact=chifact), L["directives"].UpdatePreconditioner(), _Track()]
+        inv = L["inversion"].BaseInversion(prob, directiveList=dirs)
+        m0 = np.full(nact, np.log(rho0))
+        mrec = inv.run(m0)
+        pred = sim.dpred(mrec)
+        J = sim.getJ(mrec)
+        # modelling error of this mesh: homogeneous half-space vs the analytic geometric factor (flat lines only)
+        flat = float(np.ptp(ez)) < 1e-6
+        model_err = None
+        if flat:
+            sim_h = L["dc"].Simulation2DNodal(mesh, survey=survey, rhoMap=maps.IdentityMap(mesh), solver=L["simpeg"].utils.solver_utils.get_default_solver())
+            dh = sim_h.dpred(np.where(active, rho0, 1e8))
+            rel = np.abs(k[order] * dh / rho0 - 1)
+            model_err = {"median_pct": float(np.median(rel) * 100), "max_pct": float(np.max(rel) * 100)}
+    W = 1.0 / std
+    sens = np.sqrt(((W[:, None] * np.asarray(J)) ** 2).sum(axis=0))  # wrt active-cell log(rho)
+    vol = mesh.cell_volumes[active]
+    s = sens / vol
+    cov = np.full(mesh.n_cells, np.nan)
+    cov[active] = np.log10(s / s.max())
+    rho_full = np.full(mesh.n_cells, np.nan)
+    rho_full[active] = np.exp(mrec)
+    res = _core(mesh, core, rho_full, cov)
+    pred_out = np.empty_like(pred)
+    pred_out[order] = pred
+    chi2 = float(np.sum(((pred - dobs) / std) ** 2) / len(dobs))
+    warn = []
+    if model_err and model_err["max_pct"] > 100 * rel_error:
+        warn.append(f"Mesh modelling error up to {model_err['max_pct']:.1f} % exceeds the assumed data error ({100 * rel_error:g} %); refine the mesh (smaller dx).")
+    if not flat:
+        warn.append("Topography present: apparent resistivities use the flat half-space factor for display only; the inversion fits R = V/I with topography.")
+    if chi2 > 2 * chifact:
+        warn.append(f"Target misfit not reached (χ² = {chi2:.2f}); the model may be under-fit — check errors or iterations.")
+    if hist["chi2"] and chi2 < 0.3:
+        warn.append("χ² < 0.3: data may be over-fit or errors over-estimated.")
+    settings = {"engine": f"SimPEG {L['simpeg'].__version__} (discretize {L['discretize'].__version__})", "simulation": "Simulation2DNodal (2.5-D)",
+                "model": "ln(rho), active cells", "regularisation": {"alpha_s": a_s, "alpha_x": 1.0, "alpha_z": 1.0, "reference_rho": rho0},
+                "errors": {"relative": rel_error, "floor_ohm": fl}, "beta0_ratio": beta0_ratio, "cooling": "factor 2 per iteration",
+                "target_chi2": chifact, "max_iter": max_iter, "mesh": spec.__dict__ | {"n_cells": int(mesh.n_cells), "n_active": nact},
+                "final_chi2": chi2, "iterations": len(hist["chi2"]), "runtime_s": round(time.time() - t0, 1),
+                "homogeneous_modelling_error": model_err}
+    r_out = InversionResult(res[0], res[1], res[2], res[3], pred_out, hist["chi2"], hist["beta"], settings, warn)
+    return r_out, {"mesh": mesh, "active": active, "rho_full": np.where(active, rho_full, 1e8), "survey_args": (ex, ez, a, b, m, n), "core": core}
+
+
+def invert_ip(ctx: dict, ip_vv: np.ndarray, *, rel_error: float = 0.05, floor: float = 0.002, max_iter: int = 10,
+              chifact: float = 1.0, progress=None) -> InversionResult:
+    """Linear IP inversion for intrinsic chargeability (V/V) in the recovered DC model; η ≥ 0."""
+    L = _imports()
+    t0 = time.time()
+    mesh, active = ctx["mesh"], ctx["active"]
+    ex, ez, a, b, m, n = ctx["survey_args"]
+    survey, order = _survey(L, ex, ez, a, b, m, n, data_type="apparent_chargeability")
+    survey.drape_electrodes_on_topography(mesh, active, option="top", shift_horizontal=False)
+    dobs = np.asarray(ip_vv, float)[order]
+    if not np.all(np.isfinite(dobs)):
+        raise InversionError("IP data contain non-finite values")
+    std = rel_error * np.abs(dobs) + floor
+    maps = L["maps"]
+    nact = int(active.sum())
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        sim = L["ip"].Simulation2DNodal(mesh, survey=survey, etaMap=maps.InjectActiveCells(mesh, active, 0.0), rho=ctx["rho_full"],
+                                        storeJ=True, solver=L["simpeg"].utils.solver_utils.get_default_solver())
+        data = L["sdata"].Data(survey, dobs=dobs, standard_deviation=std)
+        dmis = L["data_misfit"].L2DataMisfit(data=data, simulation=sim)
+        reg = L["regularization"].WeightedLeastSquares(mesh, active_cells=active, alpha_s=1e-4, alpha_x=1.0, alpha_y=1.0)
+        opt = L["optimization"].ProjectedGNCG(maxIter=max_iter, lower=0.0, upper=1.0, cg_maxiter=30, cg_rtol=1e-3)
+        prob = L["inverse_problem"].BaseInvProblem(dmis, reg, opt)
+        hist: dict[str, list] = {"chi2": [], "beta": []}
+
+        class _Track(L["directives"].InversionDirective):
+            def endIter(self):
+                hist["chi2"].append(float(self.invProb.phi_d) / len(dobs))
+                hist["beta"].append(float(self.invProb.beta))
+                if progress:
+                    progress(min(0.95, len(hist["chi2"]) / max_iter), f"IP iteration {len(hist['chi2'])}: χ² = {hist['chi2'][-1]:.3g}")
+
+        dirs = [L["directives"].BetaEstimate_ByEig(beta0_ratio=1.0, random_seed=1), L["directives"].BetaSchedule(coolingFactor=2, coolingRate=1),
+                L["directives"].TargetMisfit(chifact=chifact), _Track()]
+        inv = L["inversion"].BaseInversion(prob, directiveList=dirs)
+        mrec = inv.run(np.full(nact, 1e-3))
+        pred = sim.dpred(mrec)
+    eta = np.full(mesh.n_cells, np.nan)
+    eta[active] = mrec
+    cov = np.full(mesh.n_cells, np.nan)
+    res = _core(mesh, ctx["core"], eta, cov)
+    pred_out = np.empty_like(pred)
+    pred_out[order] = pred
+    chi2 = float(np.sum(((pred - dobs) / std) ** 2) / len(dobs))
+    settings = {"engine": f"SimPEG {L['simpeg'].__version__}", "simulation": "IP Simulation2DNodal (linear, DC model fixed)", "model": "eta (V/V), bounds [0, 1]",
+                "errors": {"relative": rel_error, "floor_vv": floor}, "final_chi2": chi2, "iterations": len(hist["chi2"]), "runtime_s": round(time.time() - t0, 1)}
+    return InversionResult(res[0], res[1], res[2], res[3], pred_out, hist["chi2"], hist["beta"], settings, [])
+
+
+def _core(mesh, core, values_full, cov_full):
+    nx, nz = mesh.shape_cells
+    v = values_full.reshape((nx, nz), order="F")[core].T  # (nz, nx), z ascending
+    c = cov_full.reshape((nx, nz), order="F")[core].T
+    xs = mesh.nodes_x[core[0].start: core[0].stop + 1]
+    zs = mesh.nodes_y[core[1].start: core[1].stop + 1]
+    return xs, zs, v, c
+
+
+__all__ = ["InversionError", "MeshSpec", "InversionResult", "default_mesh", "build_mesh", "forward", "invert_dc", "invert_ip"]

@@ -13,6 +13,7 @@ Usage: python scripts/make_sample_data.py [output_dir]
 
 from __future__ import annotations
 
+import math
 import sys
 from pathlib import Path
 
@@ -372,6 +373,81 @@ def gravity(out: Path, dem_path: Path, geology_path: Path) -> float:
     return g_base
 
 
+def resistivity(out: Path, dem_path: Path, geology_path: Path) -> None:
+    """SYNTHETIC 2-D resistivity/IP line across the NE fault, forward-modelled with SimPEG.
+
+    48 electrodes every 5 m (235 m), elevations from the synthetic DEM. Model (along-line x, depth below
+    the surface): 300 ohm.m bedrock; 80 ohm.m weathered layer (0-6 m); a 12 m wide conductive (15 ohm.m),
+    chargeable (eta = 0.08) fault zone at the fault crossing dipping 70 deg towards +x; a resistive
+    (2000 ohm.m) quartz block at x 55-75 m, 8-20 m deep. Dipole-dipole a = 5 m (n = 1-6) and a = 10 m
+    (n = 1-4); reciprocals for every 8th quadripole. Noise: 1.5 % on R, 1 mV/V on IP.
+    Deliberate QC issues: 3 data with a flipped sign (negative), one reciprocal pair 20 % apart.
+    Forward mesh dx = 1.25 m (finer than the default inversion mesh, avoiding an 'inverse crime').
+    """
+    import json as _json
+    import sys as _s
+    _s.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
+    from terraforge.geophysics import ert_inversion as ei
+    from terraforge.geophysics import resistivity as rsv
+
+    rng = np.random.default_rng(SEED + 13)
+    faults = gpd.read_file(geology_path, layer="faults")
+    fault = max(faults.geometry, key=lambda g: g.length)
+    cpt = fault.interpolate(0.55, normalized=True)
+    p1, p2 = fault.interpolate(0.54, normalized=True), fault.interpolate(0.56, normalized=True)
+    strike = math.degrees(math.atan2(p2.x - p1.x, p2.y - p1.y))
+    az = (strike + 90) % 360
+    ne, sp = 48, 5.0
+    ex = np.arange(ne) * sp
+    x_fault = 117.5
+    start = (cpt.x - x_fault * math.sin(math.radians(az)), cpt.y - x_fault * math.cos(math.radians(az)))
+    E = start[0] + ex * math.sin(math.radians(az))
+    N = start[1] + ex * math.cos(math.radians(az))
+    with rasterio.open(dem_path) as dem:
+        ez = np.array([v[0] for v in dem.sample(zip(E, N))], dtype=float)
+    a, b, m, n = [], [], [], []
+    for dip_a, nmax in ((1, 6), (2, 4)):
+        for nn in range(1, nmax + 1):
+            for i in range(ne - dip_a * (nn + 2)):
+                B, A = i, i + dip_a
+                M, Nn = A + nn * dip_a, A + (nn + 1) * dip_a
+                a.append(A); b.append(B); m.append(M); n.append(Nn)  # noqa: E702
+    a, b, m, n = (np.array(v) for v in (a, b, m, n))
+    rec = np.arange(0, len(a), 8)
+    a2, b2, m2, n2 = np.r_[a, m[rec]], np.r_[b, n[rec]], np.r_[m, a[rec]], np.r_[n, b[rec]]
+
+    def ztop(x):
+        return np.interp(x, ex, ez)
+
+    def zone(x, z):
+        depth = ztop(x) - z
+        fz = np.abs((x - x_fault) - depth / math.tan(math.radians(70))) < 6.0
+        return depth, fz
+
+    def rho_fn(x, z):
+        depth, fz = zone(x, z)
+        r = np.where(depth < 6, 80.0, 300.0)
+        r = np.where((x > 55) & (x < 75) & (depth > 8) & (depth < 20), 2000.0, r)
+        return np.where(fz & (depth > 3), 15.0, r)
+
+    def eta_fn(x, z):
+        depth, fz = zone(x, z)
+        return np.where(fz & (depth > 3), 0.08, 0.005)
+
+    spec = ei.MeshSpec(dx=1.25, dz=0.625, depth=60.0)
+    f = ei.forward(ex, ez, a2, b2, m2, n2, rho_fn, spec, eta_fn=eta_fn)
+    r = f["r"] * (1 + 0.015 * rng.standard_normal(len(a2)))
+    ipmv = f["ip"] * 1000 + rng.normal(0, 1.0, len(a2))
+    r[[30, 140, 210]] *= -1
+    r[len(a)] = r[rec[0]] * 1.2 if len(rec) else r[len(a)]
+    rsv.write_unified(out / "synthetic_ert_line.ohm", ex, ez, a2, b2, m2, n2, {"r": r, "ip": ipmv})
+    (out / "synthetic_ert_line.json").write_text(_json.dumps({
+        "crs": CRS, "line_start": [round(start[0], 3), round(start[1], 3)], "azimuth_grid_deg": round(az, 4), "elevation": "file (from the synthetic DEM)",
+        "model": {"bedrock_ohm_m": 300, "weathered_ohm_m": 80, "weathered_depth_m": 6, "fault_zone": {"x_at_surface_m": x_fault, "width_m": 12, "dip_deg": 70, "rho_ohm_m": 15, "eta": 0.08},
+                  "quartz_block": {"x_m": [55, 75], "depth_m": [8, 20], "rho_ohm_m": 2000}, "background_eta": 0.005},
+        "note": "SYNTHETIC; forward-modelled with SimPEG Simulation2DNodal on a 1.25 m mesh"}, indent=1))
+
+
 def main() -> None:
     out = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parents[1] / "sample-data")
     out.mkdir(parents=True, exist_ok=True)
@@ -385,6 +461,7 @@ def main() -> None:
     drillholes(out, out / "synthetic_dem_utm23s.tif", g)
     magnetics(out, out / "synthetic_dem_utm23s.tif", g)
     gravity(out, out / "synthetic_dem_utm23s.tif", g)
+    resistivity(out, out / "synthetic_dem_utm23s.tif", g)
     write_readme(out)
     print(f"Synthetic sample data written to {out}")
 
@@ -410,6 +487,9 @@ def write_readme(out: Path) -> None:
         "| synthetic_gravity_stations_utm23s.csv | ground gravity survey: STATION, X/Y (EPSG:31983), ELEV (m, **ellipsoidal** by construction), "
         "TIME_H (decimal hours), READING (relative meter units, calibration factor 1.00035), BASE (1 = base-station reading). Three daily loops "
         "starting and ending at BASE-1 (absolute gravity in synthetic_gravity_base.json), linear drift, five repeated stations, 0.01 mGal noise |\n"
+        "| synthetic_ert_line.ohm / .json | 2-D resistivity/IP line (unified data format: electrodes x/z, quadripoles a b m n, R in ohm, IP in mV/V) "
+        "across the NE fault, forward-modelled with SimPEG from the model in the .json (which also gives the line start and azimuth). "
+        "Deliberate QC issues: 3 negative R, one reciprocal pair 20 % apart |\n"
         "| synthetic_gravity_model_truth.csv | the geological and regional gravity (mGal) used to build the survey, for validating reductions |\n\n"
         "License: CC0-1.0 (public domain dedication).\n"
     )

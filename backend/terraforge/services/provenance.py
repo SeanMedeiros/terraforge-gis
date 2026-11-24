@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from .. import __version__
 from ..models import Dataset, ProcessingRun, utcnow
 
-_LIBS = ["numpy", "scipy", "rasterio", "pyproj", "shapely", "geopandas", "pyogrio", "pandas"]
+_LIBS = ["numpy", "scipy", "rasterio", "pyproj", "shapely", "geopandas", "pyogrio", "pandas", "simpeg", "discretize"]
 
 
 @lru_cache(maxsize=1)
