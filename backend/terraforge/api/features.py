@@ -80,12 +80,21 @@ def list_features(
     filter_value: str | None = None,
     ids: str | None = None,
     geometry: bool = False,
+    bbox: str | None = Query(None, description="minlon,minlat,maxlon,maxlat (EPSG:4326)"),
     ds: Dataset = Depends(get_dataset),
     db: Session = Depends(get_db),
 ):
     _require_vector(ds)
     params: dict = {"d": str(ds.id), "lim": limit, "off": offset}
     where = "dataset_id=:d" + _filter_sql(filter_field, filter_op, filter_value, params)
+    if bbox:
+        try:
+            b = [float(v) for v in bbox.split(",")]
+            assert len(b) == 4
+        except (ValueError, AssertionError) as exc:
+            raise HTTPException(422, "bbox must be minlon,minlat,maxlon,maxlat") from exc
+        params.update({"bx0": b[0], "by0": b[1], "bx1": b[2], "by1": b[3]})
+        where += " AND geom_wgs84 && ST_MakeEnvelope(:bx0, :by0, :bx1, :by1, 4326)"
     if ids:
         try:
             params["ids"] = [int(x) for x in ids.split(",") if x]

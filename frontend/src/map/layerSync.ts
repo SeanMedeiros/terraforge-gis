@@ -1,0 +1,131 @@
+import type { LayerSpecification, Map as MLMap, SourceSpecification, FilterSpecification } from 'maplibre-gl';
+import type { Dataset, LayerItem } from '../api/types';
+import { colorExpression, filterToExpression } from './styleExpr';
+
+export const OVERLAY_PREFIX = 'ovl-';
+
+type Built = { sourceId: string; source: SourceSpecification; layers: LayerSpecification[] };
+
+const geomFilter = (types: string[]): FilterSpecification => ['in', ['geometry-type'], ['literal', types]] as FilterSpecification;
+
+function combine(a: FilterSpecification, b: FilterSpecification | null): FilterSpecification {
+  return b ? (['all', a, b] as FilterSpecification) : a;
+}
+
+/** Build MapLibre source + style layers for one project layer. Pure function. */
+export function buildLayer(l: LayerItem, ds: Dataset | undefined, tileVersion: number): Built | null {
+  const sid = `src-${l.id}`;
+  if (l.kind === 'vector' && ds && l.vectorStyle) {
+    const s = l.vectorStyle;
+    const op = l.opacity;
+    const f = filterToExpression(l.filter);
+    const gt = ds.geometry_type ?? '';
+    const hasPoly = gt.includes('Polygon') || gt.startsWith('Mixed');
+    const hasLine = gt.includes('Line') || gt.startsWith('Mixed');
+    const hasPoint = gt.includes('Point') || gt.startsWith('Mixed') || gt === 'None' || gt === '';
+    const layers: LayerSpecification[] = [];
+    const common = { source: sid, 'source-layer': 'features' } as const;
+    if (hasPoly) {
+      layers.push({ id: `lyr-${l.id}-fill`, type: 'fill', ...common, filter: combine(geomFilter(['Polygon', 'MultiPolygon']), f),
+        paint: { 'fill-color': colorExpression(s, 'fill') as never, 'fill-opacity': s.fillOpacity * op } });
+      layers.push({ id: `lyr-${l.id}-outline`, type: 'line', ...common, filter: combine(geomFilter(['Polygon', 'MultiPolygon']), f),
+        paint: { 'line-color': colorExpression(s, 'stroke') as never, 'line-width': s.strokeWidth, 'line-opacity': op } });
+    }
+    if (hasLine) {
+      layers.push({ id: `lyr-${l.id}-line`, type: 'line', ...common, filter: combine(geomFilter(['LineString', 'MultiLineString']), f),
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: { 'line-color': s.mode === 'single' ? (colorExpression(s, 'stroke') as never) : (colorExpression(s, 'fill') as never), 'line-width': s.strokeWidth, 'line-opacity': op } });
+    }
+    if (hasPoint) {
+      layers.push({ id: `lyr-${l.id}-point`, type: 'circle', ...common, filter: combine(geomFilter(['Point', 'MultiPoint']), f),
+        paint: { 'circle-color': colorExpression(s, 'fill') as never, 'circle-radius': s.pointRadius,
+          'circle-stroke-color': s.stroke, 'circle-stroke-width': Math.max(0.5, s.strokeWidth), 'circle-opacity': op, 'circle-stroke-opacity': op } });
+    }
+    return {
+      sourceId: sid,
+      source: { type: 'vector', tiles: [`${location.origin}/api/tiles/vector/${ds.id}/{z}/{x}/{y}.pbf?v=${tileVersion}`], minzoom: 0, maxzoom: 22 },
+      layers,
+    };
+  }
+  if (l.kind === 'raster' && ds && l.rasterStyle) {
+    const r = l.rasterStyle;
+    const p = new URLSearchParams({ bands: r.bands.join(','), vmin: r.vmin.join(','), vmax: r.vmax.join(','), cmap: r.cmap, resampling: r.resampling, v: String(tileVersion) });
+    const b = ds.bounds_wgs84 ?? undefined;
+    return {
+      sourceId: sid,
+      source: { type: 'raster', tiles: [`${location.origin}/api/tiles/raster/${ds.id}/{z}/{x}/{y}.png?${p}`], tileSize: 256, bounds: b, maxzoom: 22 },
+      layers: [{ id: `lyr-${l.id}-raster`, type: 'raster', source: sid, paint: { 'raster-opacity': l.opacity, 'raster-resampling': r.resampling === 'nearest' ? 'nearest' : 'linear', 'raster-fade-duration': 0 } }],
+    };
+  }
+  if ((l.kind === 'xyz' || l.kind === 'wms') && l.service) {
+    let url = l.service.url;
+    if (l.kind === 'wms') {
+      const v = l.service.version ?? '1.3.0';
+      const crsKey = v === '1.3.0' ? 'CRS' : 'SRS';
+      const params = new URLSearchParams({ SERVICE: 'WMS', REQUEST: 'GetMap', VERSION: v, LAYERS: l.service.layers ?? '', STYLES: '',
+        FORMAT: l.service.format ?? 'image/png', TRANSPARENT: 'true', WIDTH: '256', HEIGHT: '256', [crsKey]: 'EPSG:3857' });
+      url = `${url}${url.includes('?') ? '&' : '?'}${params.toString()}&BBOX={bbox-epsg-3857}`;
+    }
+    return {
+      sourceId: sid,
+      source: { type: 'raster', tiles: [url], tileSize: 256, attribution: l.service.attribution },
+      layers: [{ id: `lyr-${l.id}-raster`, type: 'raster', source: sid, paint: { 'raster-opacity': l.opacity, 'raster-fade-duration': 0 } }],
+    };
+  }
+  return null;
+}
+
+const applied = new WeakMap<MLMap, Map<string, string>>();
+
+/**
+ * Reconcile the MapLibre style with the project layer list.
+ * `ordered` is top-first. Layers whose spec changed are re-created; order is re-applied each call.
+ */
+export function syncLayers(
+  map: MLMap,
+  ordered: (LayerItem & { effectiveVisible: boolean })[],
+  datasets: Record<string, Dataset>,
+  tileVersion: Record<string, number>,
+): void {
+  // Called only after the map 'load' event. (isStyleLoaded() is not used as a guard: it is
+  // false while any GeoJSON overlay source is still parsing, which would silently skip a sync.)
+  let state = applied.get(map);
+  if (!state) { state = new Map(); applied.set(map, state); }
+  const wanted = new Set<string>();
+  const bottomFirst = ordered.slice().reverse();
+  for (const l of bottomFirst) {
+    const ds = l.datasetId ? datasets[l.datasetId] : undefined;
+    const built = buildLayer(l, ds, ds ? tileVersion[ds.id] ?? 0 : 0);
+    if (!built) continue;
+    wanted.add(l.id);
+    const sig = JSON.stringify([built.source, built.layers]);
+    if (state.get(l.id) !== sig) {
+      removeOne(map, l.id);
+      map.addSource(built.sourceId, built.source);
+      for (const ly of built.layers) map.addLayer(ly);
+      state.set(l.id, sig);
+    }
+    for (const ly of built.layers) {
+      map.setLayoutProperty(ly.id, 'visibility', l.effectiveVisible ? 'visible' : 'none');
+    }
+  }
+  for (const id of Array.from(state.keys())) {
+    if (!wanted.has(id)) { removeOne(map, id); state.delete(id); }
+  }
+  // Re-apply order: bottom first -> each moved to top; overlays last.
+  const styleLayers = map.getStyle().layers ?? [];
+  for (const l of bottomFirst) {
+    for (const sl of styleLayers) if (sl.id.startsWith(`lyr-${l.id}-`)) map.moveLayer(sl.id);
+  }
+  for (const sl of styleLayers) if (sl.id.startsWith(OVERLAY_PREFIX)) map.moveLayer(sl.id);
+}
+
+function removeOne(map: MLMap, layerId: string) {
+  const style = map.getStyle();
+  for (const sl of style.layers ?? []) if (sl.id.startsWith(`lyr-${layerId}-`)) map.removeLayer(sl.id);
+  if (map.getSource(`src-${layerId}`)) map.removeSource(`src-${layerId}`);
+}
+
+export function styleLayerIds(map: MLMap, layerId: string): string[] {
+  return (map.getStyle().layers ?? []).map((l) => l.id).filter((id) => id.startsWith(`lyr-${layerId}-`));
+}

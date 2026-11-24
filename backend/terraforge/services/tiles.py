@@ -28,7 +28,7 @@ TILE = 256
 ORIGIN = 20037508.342789244
 
 CMAPS = ["viridis", "magma", "inferno", "plasma", "cividis", "terrain", "gist_earth", "gray", "RdBu_r",
-         "Spectral_r", "coolwarm", "turbo", "YlOrBr", "Greens", "Blues"]
+         "Spectral_r", "coolwarm", "turbo", "YlOrBr", "Greens", "Blues", "twilight"]
 
 
 def tile_bounds_3857(z: int, x: int, y: int) -> tuple[float, float, float, float]:

@@ -32,7 +32,8 @@ async def lifespan(app: FastAPI):
 
 def create_app() -> FastAPI:
     settings = get_settings()
-    app = FastAPI(title=f"{APP_NAME} API", version=__version__, lifespan=lifespan)
+    app = FastAPI(title=f"{APP_NAME} API", version=__version__, lifespan=lifespan,
+                  docs_url="/api/docs", redoc_url="/api/redoc", openapi_url="/api/openapi.json")
     app.add_middleware(
         CORSMiddleware,
         allow_origins=list(settings.cors_origins),

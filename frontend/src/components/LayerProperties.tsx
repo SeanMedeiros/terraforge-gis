@@ -1,0 +1,362 @@
+import { useEffect, useMemo, useState } from 'react';
+import { api } from '../api/client';
+import type { AttrFilter, Dataset, LayerItem, RasterStyle, Run, VectorStyle } from '../api/types';
+import { equalIntervalClasses } from '../map/styleExpr';
+import { PALETTE, flattenLayers, useStore } from '../store/store';
+import { Field, KV, Modal, Tabs, downloadUrl, fmtNum } from './ui';
+
+type Tab = 'general' | 'style' | 'filter' | 'metadata' | 'stats' | 'provenance';
+
+let cmapCache: { name: string; colors: string[] }[] | null = null;
+function useColormaps() {
+  const [c, setC] = useState(cmapCache ?? []);
+  useEffect(() => { if (!cmapCache) api.colormaps().then((r) => { cmapCache = r; setC(r); }).catch(() => undefined); }, []);
+  return c;
+}
+
+export function LayerProperties({ layerId, onClose }: { layerId: string; onClose: () => void }) {
+  const st = useStore();
+  const layer = flattenLayers(st.layers).find((l) => l.id === layerId);
+  const ds = layer?.datasetId ? st.datasets[layer.datasetId] : undefined;
+  const [tab, setTab] = useState<Tab>('style');
+  if (!layer) return null;
+  const tabs: { id: Tab; label: string }[] = [
+    { id: 'general', label: 'General' }, { id: 'style', label: 'Symbology' },
+    ...(layer.kind === 'vector' ? [{ id: 'filter' as Tab, label: 'Filter' }] : []),
+    ...(ds ? [{ id: 'metadata' as Tab, label: 'Metadata' }, { id: 'stats' as Tab, label: 'Statistics' }, { id: 'provenance' as Tab, label: 'Provenance' }] : []),
+  ];
+  return (
+    <Modal title={`Layer properties — ${layer.name}`} onClose={onClose} width={720} testId="layer-props">
+      <Tabs tabs={tabs} value={tab} onChange={setTab} />
+      <div className="tab-body">
+        {tab === 'general' && <General layer={layer} ds={ds} />}
+        {tab === 'style' && layer.kind === 'vector' && ds && <VectorSymbology layer={layer} ds={ds} />}
+        {tab === 'style' && layer.kind === 'raster' && ds && <RasterSymbology layer={layer} ds={ds} />}
+        {tab === 'style' && (layer.kind === 'xyz' || layer.kind === 'wms') && <p className="muted">Service layers are styled by the server. Adjust opacity in General.</p>}
+        {tab === 'filter' && ds && <FilterTab layer={layer} ds={ds} />}
+        {tab === 'metadata' && ds && <Metadata ds={ds} />}
+        {tab === 'stats' && ds && <Stats ds={ds} />}
+        {tab === 'provenance' && ds && <Provenance ds={ds} />}
+      </div>
+    </Modal>
+  );
+}
+
+function General({ layer, ds }: { layer: LayerItem; ds?: Dataset }) {
+  const st = useStore();
+  return (
+    <div className="form-grid">
+      <Field label="Layer name"><input value={layer.name} onChange={(e) => st.updateLayer(layer.id, { name: e.target.value })} /></Field>
+      <Field label={`Opacity (${Math.round(layer.opacity * 100)}%)`}><input type="range" min={0} max={1} step={0.05} value={layer.opacity} onChange={(e) => st.updateLayer(layer.id, { opacity: Number(e.target.value) })} /></Field>
+      {ds && (
+        <>
+          <Field label="Dataset name"><input defaultValue={ds.name} onBlur={async (e) => { if (e.target.value && e.target.value !== ds.name) st.upsertDataset(await api.updateDataset(ds.id, { name: e.target.value })); }} /></Field>
+          <Field label="Data status" hint="Distinguishes raw, corrected, processed and interpreted data (recorded on the dataset).">
+            <select value={ds.data_status} onChange={async (e) => st.upsertDataset(await api.updateDataset(ds.id, { data_status: e.target.value }))}>
+              {['raw', 'corrected', 'processed', 'interpreted'].map((s) => <option key={s}>{s}</option>)}
+            </select>
+          </Field>
+        </>
+      )}
+      {layer.service && <KV rows={[['Service URL', <code key="u">{layer.service.url}</code>], ['Layers', layer.service.layers], ['Attribution', layer.service.attribution]]} />}
+    </div>
+  );
+}
+
+function VectorSymbology({ layer, ds }: { layer: LayerItem; ds: Dataset }) {
+  const st = useStore();
+  const s = layer.vectorStyle!;
+  const set = (p: Partial<VectorStyle>) => st.updateLayer(layer.id, { vectorStyle: { ...s, ...p } });
+  const fields = ds.metadata.fields ?? [];
+  const numeric = fields.filter((f) => f.type === 'integer' || f.type === 'real');
+  const cmaps = useColormaps();
+  const [nClasses, setN] = useState(s.classes?.length ?? 5);
+  const [busy, setBusy] = useState(false);
+
+  const classify = async () => {
+    if (!s.field) return;
+    setBusy(true);
+    try {
+      if (s.mode === 'categorized') {
+        const vals = await api.uniqueValues(ds.id, s.field);
+        if (vals.length > 60) st.toast('warning', `${vals.length} distinct values; showing the 60 most frequent. Others use the default colour.`);
+        const colorField = fields.find((f) => f.name === 'color' || f.name === 'colour');
+        let colorBy: Record<string, string> = {};
+        if (colorField) {
+          const page = await api.features(ds.id, { limit: 5000 });
+          for (const f of page.features) {
+            const v = f.properties[s.field]; const c = f.properties[colorField.name];
+            if (typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c)) colorBy[String(v)] = c;
+          }
+        } else colorBy = {};
+        set({ categories: vals.slice(0, 60).filter((v) => v.value !== null).map((v, i) => ({ value: v.value as string, color: colorBy[String(v.value)] ?? PALETTE[i % PALETTE.length], label: `${v.value} (${v.count})` })) });
+      } else {
+        const stats = await api.stats(ds.id) as { fields: { field: string; min: number; max: number }[] };
+        const f = stats.fields.find((x) => x.field === s.field);
+        if (!f || f.min === null || f.max === null) { st.toast('warning', 'Field has no numeric values'); return; }
+        const ramp = cmaps.find((c) => c.name === (s.ramp ?? 'viridis'))?.colors ?? PALETTE;
+        set({ classes: equalIntervalClasses(f.min, f.max, nClasses, ramp) });
+      }
+    } catch (e) { st.toast('error', (e as Error).message); } finally { setBusy(false); }
+  };
+
+  return (
+    <div>
+      <div className="row gap">
+        <Field label="Renderer">
+          <select value={s.mode} onChange={(e) => set({ mode: e.target.value as VectorStyle['mode'] })} data-testid="renderer">
+            <option value="single">Single symbol</option>
+            <option value="categorized">Categorized</option>
+            <option value="graduated">Graduated (equal interval)</option>
+          </select>
+        </Field>
+        {s.mode !== 'single' && (
+          <Field label="Field">
+            <select value={s.field ?? ''} onChange={(e) => set({ field: e.target.value })} data-testid="style-field">
+              <option value="">—</option>
+              {(s.mode === 'graduated' ? numeric : fields).map((f) => <option key={f.name}>{f.name}</option>)}
+            </select>
+          </Field>
+        )}
+        {s.mode === 'graduated' && (
+          <>
+            <Field label="Classes"><input type="number" min={2} max={12} value={nClasses} onChange={(e) => setN(Number(e.target.value))} /></Field>
+            <Field label="Ramp"><select value={s.ramp ?? 'viridis'} onChange={(e) => set({ ramp: e.target.value })}>{cmaps.map((c) => <option key={c.name}>{c.name}</option>)}</select></Field>
+          </>
+        )}
+        {s.mode !== 'single' && <button className="btn" disabled={!s.field || busy} onClick={classify} data-testid="classify">Classify</button>}
+      </div>
+      <div className="row gap wrap">
+        <Field label="Fill"><input type="color" value={s.fill} onChange={(e) => set({ fill: e.target.value })} /></Field>
+        <Field label={`Fill opacity ${s.fillOpacity.toFixed(2)}`}><input type="range" min={0} max={1} step={0.05} value={s.fillOpacity} onChange={(e) => set({ fillOpacity: Number(e.target.value) })} /></Field>
+        <Field label="Stroke"><input type="color" value={s.stroke} onChange={(e) => set({ stroke: e.target.value })} /></Field>
+        <Field label="Stroke width"><input type="number" min={0} max={20} step={0.5} value={s.strokeWidth} onChange={(e) => set({ strokeWidth: Number(e.target.value) })} /></Field>
+        <Field label="Point radius"><input type="number" min={1} max={30} step={0.5} value={s.pointRadius} onChange={(e) => set({ pointRadius: Number(e.target.value) })} /></Field>
+      </div>
+      {s.mode === 'categorized' && s.categories && (
+        <div className="legend-edit">
+          {s.categories.map((c, i) => (
+            <div key={i} className="legend-row">
+              <input type="color" value={c.color} onChange={(e) => set({ categories: s.categories!.map((x, j) => (j === i ? { ...x, color: e.target.value } : x)) })} />
+              <span>{c.label ?? String(c.value)}</span>
+            </div>
+          ))}
+          <div className="legend-row muted"><span className="swatch" style={{ background: s.fill }} /> all other values</div>
+        </div>
+      )}
+      {s.mode === 'graduated' && s.classes && (
+        <div className="legend-edit">
+          {s.classes.map((c, i) => (
+            <div key={i} className="legend-row">
+              <input type="color" value={c.color} onChange={(e) => set({ classes: s.classes!.map((x, j) => (j === i ? { ...x, color: e.target.value } : x)) })} />
+              <span className="mono">{fmtNum(c.min)} – {fmtNum(c.max)}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function RasterSymbology({ layer, ds }: { layer: LayerItem; ds: Dataset }) {
+  const st = useStore();
+  const r = layer.rasterStyle!;
+  const set = (p: Partial<RasterStyle>) => st.updateLayer(layer.id, { rasterStyle: { ...r, ...p } });
+  const cmaps = useColormaps();
+  const count = ds.metadata.count ?? 1;
+  const stats = ds.metadata.stats ?? [];
+  const stat = (b: number) => stats.find((s) => s.band === b);
+  const stretch = (kind: 'minmax' | 'p2p98') => {
+    set({
+      vmin: r.bands.map((b) => (kind === 'minmax' ? stat(b)?.min : stat(b)?.p2) ?? 0),
+      vmax: r.bands.map((b) => (kind === 'minmax' ? stat(b)?.max : stat(b)?.p98) ?? 1),
+    });
+  };
+  const [hist, setHist] = useState<{ counts: number[]; edges: number[] } | null>(null);
+  useEffect(() => { api.histogram(ds.id, r.bands[0], 64).then(setHist).catch(() => setHist(null)); }, [ds.id, r.bands[0]]);
+  const maxC = hist ? Math.max(...hist.counts, 1) : 1;
+
+  return (
+    <div>
+      <div className="row gap wrap">
+        <Field label="Render type">
+          <select value={r.mode} onChange={(e) => {
+            const mode = e.target.value as RasterStyle['mode'];
+            const bands = mode === 'rgb' ? [1, Math.min(2, count), Math.min(3, count)] : [r.bands[0]];
+            set({ mode, bands, vmin: bands.map((b) => stat(b)?.p2 ?? 0), vmax: bands.map((b) => stat(b)?.p98 ?? 1) });
+          }}>
+            <option value="pseudocolor">Single-band pseudocolor</option>
+            <option value="rgb" disabled={count < 3}>Multiband RGB composite</option>
+          </select>
+        </Field>
+        {r.mode === 'pseudocolor' ? (
+          <>
+            <Field label="Band"><select value={r.bands[0]} onChange={(e) => { const b = Number(e.target.value); set({ bands: [b], vmin: [stat(b)?.p2 ?? 0], vmax: [stat(b)?.p98 ?? 1] }); }}>
+              {Array.from({ length: count }, (_, i) => <option key={i} value={i + 1}>Band {i + 1}{ds.metadata.descriptions?.[i] ? ` — ${ds.metadata.descriptions[i]}` : ''}</option>)}
+            </select></Field>
+            <Field label="Colour ramp"><select value={r.cmap} onChange={(e) => set({ cmap: e.target.value })} data-testid="cmap">{cmaps.map((c) => <option key={c.name}>{c.name}</option>)}</select></Field>
+            <Field label="Min"><input type="number" value={r.vmin[0]} onChange={(e) => set({ vmin: [Number(e.target.value)] })} /></Field>
+            <Field label="Max"><input type="number" value={r.vmax[0]} onChange={(e) => set({ vmax: [Number(e.target.value)] })} /></Field>
+          </>
+        ) : (
+          ['R', 'G', 'B'].map((c, i) => (
+            <Field key={c} label={`${c} band / min / max`}>
+              <div className="row gap">
+                <select value={r.bands[i]} onChange={(e) => { const b = r.bands.slice(); b[i] = Number(e.target.value); set({ bands: b }); }}>
+                  {Array.from({ length: count }, (_, k) => <option key={k} value={k + 1}>{k + 1}</option>)}
+                </select>
+                <input type="number" value={r.vmin[i]} onChange={(e) => { const v = r.vmin.slice(); v[i] = Number(e.target.value); set({ vmin: v }); }} />
+                <input type="number" value={r.vmax[i]} onChange={(e) => { const v = r.vmax.slice(); v[i] = Number(e.target.value); set({ vmax: v }); }} />
+              </div>
+            </Field>
+          ))
+        )}
+        <Field label="Resampling (display)"><select value={r.resampling} onChange={(e) => set({ resampling: e.target.value as RasterStyle['resampling'] })}><option value="bilinear">bilinear</option><option value="nearest">nearest</option></select></Field>
+      </div>
+      <div className="row gap">
+        <button className="btn" onClick={() => stretch('p2p98')}>Stretch 2–98 %</button>
+        <button className="btn" onClick={() => stretch('minmax')}>Stretch min–max</button>
+        {stats[0]?.approximate && <span className="muted small">Statistics computed on a decimated read (approximate).</span>}
+      </div>
+      {r.mode === 'pseudocolor' && (
+        <div className="ramp-preview" style={{ background: `linear-gradient(90deg, ${(cmaps.find((c) => c.name === r.cmap)?.colors ?? ['#000', '#fff']).join(',')})` }} />
+      )}
+      {hist && (
+        <div className="histogram" title="Band histogram">
+          {hist.counts.map((c, i) => {
+            const x0 = hist.edges[i];
+            const inside = x0 >= r.vmin[0] && x0 <= r.vmax[0];
+            return <i key={i} style={{ height: `${(c / maxC) * 100}%`, opacity: inside ? 1 : 0.35 }} title={`${fmtNum(x0)}–${fmtNum(hist.edges[i + 1])}: ${c}`} />;
+          })}
+          <div className="hist-axis mono small"><span>{fmtNum(hist.edges[0])}</span><span>{fmtNum(hist.edges[hist.edges.length - 1])}</span></div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function FilterTab({ layer, ds }: { layer: LayerItem; ds: Dataset }) {
+  const st = useStore();
+  const [f, setF] = useState<AttrFilter>(layer.filter ?? { field: ds.metadata.fields?.[0]?.name ?? '', op: 'eq', value: '' });
+  return (
+    <div>
+      <p className="muted small">Filter which features are drawn. The same filter is applied in the attribute table.</p>
+      <div className="row gap">
+        <Field label="Field"><select value={f.field} onChange={(e) => setF({ ...f, field: e.target.value })}>{(ds.metadata.fields ?? []).map((x) => <option key={x.name}>{x.name}</option>)}</select></Field>
+        <Field label="Operator"><select value={f.op} onChange={(e) => setF({ ...f, op: e.target.value as AttrFilter['op'] })}>
+          {[['eq', '='], ['ne', '≠'], ['lt', '<'], ['le', '≤'], ['gt', '>'], ['ge', '≥'], ['contains', 'contains'], ['is_null', 'is null'], ['not_null', 'is not null']].map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+        </select></Field>
+        {f.op !== 'is_null' && f.op !== 'not_null' && <Field label="Value"><input value={f.value ?? ''} onChange={(e) => setF({ ...f, value: e.target.value })} data-testid="filter-value" /></Field>}
+      </div>
+      <div className="row gap">
+        <button className="btn primary" onClick={() => st.updateLayer(layer.id, { filter: f })} data-testid="apply-filter">Apply filter</button>
+        <button className="btn" onClick={() => st.updateLayer(layer.id, { filter: null })}>Clear filter</button>
+        {layer.filter && <span className="muted small">Active: {layer.filter.field} {layer.filter.op} {layer.filter.value}</span>}
+      </div>
+    </div>
+  );
+}
+
+function Metadata({ ds }: { ds: Dataset }) {
+  const m = ds.metadata;
+  const bn = ds.bounds_native?.map((v) => fmtNum(v, 3)).join(', ');
+  const bw = ds.bounds_wgs84?.map((v) => v.toFixed(6)).join(', ');
+  return (
+    <div>
+      <KV rows={[
+        ['Dataset id', <code key="i">{ds.id}</code>],
+        ['Type', `${ds.kind}${ds.geometry_type ? ` · ${ds.geometry_type}` : ''}`],
+        ['Data status', ds.data_status],
+        ['CRS', `${ds.crs.name ?? '—'} ${ds.crs.code ? `(${ds.crs.code})` : '(no EPSG code; full WKT preserved)'}`],
+        ['CRS origin', ds.crs.origin === 'user_assigned' ? 'assigned by the user at import (source had no CRS)' : ds.crs.origin],
+        ['Extent (native)', bn],
+        ['Extent (WGS 84)', bw],
+        ['Source file', ds.source_filename ?? 'derived by processing (see Provenance)'],
+        ['Source format / layer', [ds.source_format, ds.source_layer].filter(Boolean).join(' / ')],
+        ['Source SHA-256', ds.source_sha256 ? <code key="s" className="small">{ds.source_sha256}</code> : null],
+        ['Imported', new Date(ds.created_at).toLocaleString()],
+        ...(ds.kind === 'vector' ? [
+          ['Features', fmtNum(ds.feature_count ?? 0)] as [string, string],
+          ['Invalid geometries', String(m.validation?.invalid_count ?? 0)] as [string, string],
+        ] : [
+          ['Size (cols × rows × bands)', `${m.width} × ${m.height} × ${m.count}`] as [string, string],
+          ['Pixel size', m.resolution?.map((v) => fmtNum(v)).join(' × ') + ` ${m.crs_units ?? ''}`] as [string, string],
+          ['Data types', m.dtypes?.join(', ')] as [string, string | undefined],
+          ['NoData', m.nodata?.map((v) => String(v)).join(', ')] as [string, string | undefined],
+        ]),
+      ]} />
+      {ds.kind === 'vector' && (
+        <>
+          <h4>Fields</h4>
+          <table className="grid small"><thead><tr><th>Name</th><th>Type</th><th>Source type</th></tr></thead>
+            <tbody>{(m.fields ?? []).map((f) => <tr key={f.name}><td>{f.name}</td><td>{f.type}</td><td className="muted">{f.source_dtype ?? (f.added_by_user ? 'added by user' : '')}</td></tr>)}</tbody></table>
+        </>
+      )}
+      {!!m.validation?.invalid?.length && (
+        <>
+          <h4>Geometry validation</h4>
+          <ul className="small">{m.validation.invalid.slice(0, 20).map((v) => <li key={v.row}>Row {v.row}: {v.reason}</li>)}</ul>
+        </>
+      )}
+      <details><summary>CRS WKT</summary><pre className="wkt">{ds.crs.wkt}</pre></details>
+      <div className="row gap">
+        {ds.source_filename && <button className="btn" onClick={() => downloadUrl(api.sourceUrl(ds.id))}>Download original file</button>}
+      </div>
+    </div>
+  );
+}
+
+function Stats({ ds }: { ds: Dataset }) {
+  const [s, setS] = useState<Record<string, unknown> | null>(null);
+  useEffect(() => { api.stats(ds.id).then(setS).catch(() => setS(null)); }, [ds.id]);
+  if (!s) return <p className="muted">Computing…</p>;
+  if (ds.kind === 'raster') {
+    const bands = (s.bands as Record<string, number | boolean>[]) ?? [];
+    return (
+      <table className="grid"><thead><tr><th>Band</th><th>Min</th><th>Max</th><th>Mean</th><th>Std</th><th>P2</th><th>P98</th><th>Valid px</th><th>NoData px</th></tr></thead>
+        <tbody>{bands.map((b) => <tr key={String(b.band)}>{['band', 'min', 'max', 'mean', 'std', 'p2', 'p98', 'valid_count', 'nodata_count'].map((k) => <td key={k} className="mono">{fmtNum(b[k])}</td>)}</tr>)}</tbody></table>
+    );
+  }
+  const fields = (s.fields as Record<string, number | string | null>[]) ?? [];
+  return (
+    <div>
+      <KV rows={[['Features', fmtNum(s.feature_count)], ['Null geometries', fmtNum(s.null_geometries)], ['Invalid geometries', fmtNum(s.invalid_geometries)]]} />
+      <table className="grid small" data-testid="stats-table"><thead><tr><th>Field</th><th>Type</th><th>Count</th><th>Min</th><th>Max</th><th>Mean</th><th>Std</th><th>Distinct</th><th>Nulls</th></tr></thead>
+        <tbody>{fields.map((f) => <tr key={String(f.field)}><td>{f.field}</td><td>{f.type}</td>{['count', 'min', 'max', 'mean', 'std', 'distinct', 'null_count'].map((k) => <td key={k} className="mono">{fmtNum(f[k])}</td>)}</tr>)}</tbody></table>
+    </div>
+  );
+}
+
+export function RunCard({ r, names }: { r: Run; names?: Record<string, string> }) {
+  const params = useMemo(() => Object.entries(r.parameters).filter(([k]) => k !== 'inputs'), [r.parameters]);
+  return (
+    <div className={`run-card ${r.status}`}>
+      <div className="run-head">
+        <strong>{r.operation}</strong> <span className="muted">v{r.operation_version}</span>
+        <span className={`status-pill ${r.status}`}>{r.status}</span>
+      </div>
+      <div className="small muted">{new Date(r.created_at).toLocaleString()} · {r.software_version}</div>
+      {r.message && <div className="small">{r.message}</div>}
+      {!!params.length && <div className="small mono params">{params.map(([k, v]) => <span key={k}>{k}={JSON.stringify(v)}</span>)}</div>}
+      {!!r.input_dataset_ids.length && <div className="small">Inputs: {r.input_dataset_ids.map((i) => names?.[i] ?? i.slice(0, 8)).join(', ')}</div>}
+      {!!r.output_dataset_ids.length && <div className="small">Outputs: {r.output_dataset_ids.map((i) => names?.[i] ?? i.slice(0, 8)).join(', ')}</div>}
+      {r.warnings.map((w, i) => <div key={i} className="small warn-text">⚠ {w}</div>)}
+      {r.error && <details><summary className="err-text small">Error</summary><pre className="small">{r.error}</pre></details>}
+      <details><summary className="small muted">Library versions</summary><div className="small mono">{Object.entries(r.library_versions).map(([k, v]) => `${k} ${v}`).join(' · ')}</div></details>
+    </div>
+  );
+}
+
+function Provenance({ ds }: { ds: Dataset }) {
+  const [lin, setLin] = useState<Awaited<ReturnType<typeof api.lineage>> | null>(null);
+  useEffect(() => { api.lineage(ds.id).then(setLin).catch(() => setLin(null)); }, [ds.id]);
+  if (!lin) return <p className="muted">Loading…</p>;
+  const names = Object.fromEntries(Object.entries(lin.datasets).map(([k, v]) => [k, v.name ?? k]));
+  return (
+    <div data-testid="provenance">
+      <p className="muted small">How this dataset was produced, from the original import to the latest operation.</p>
+      {lin.runs.slice().sort((a, b) => a.created_at.localeCompare(b.created_at)).map((r) => <RunCard key={r.id} r={r} names={names} />)}
+      <button className="btn" onClick={() => downloadUrl(api.provenanceUrl(ds.id))}>Export provenance (JSON)</button>
+    </div>
+  );
+}

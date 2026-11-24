@@ -1,0 +1,105 @@
+import { useEffect } from 'react';
+import { AttributeTable } from './components/AttributeTable';
+import {
+  AboutDialog, BookmarksPanel, CoordSettings, ExportDialog, FeatureForm, IdentifyPanel, ProjectProps, RecoveryDialog,
+  ServiceLayerDialog, TransformTool, ValidateDialog,
+} from './components/Dialogs';
+import { ImportWizard } from './components/ImportWizard';
+import { LayerPanel } from './components/LayerPanel';
+import { LayerProperties } from './components/LayerProperties';
+import { MenuBar } from './components/MenuBar';
+import { HistoryPanel, ProcessingPanel, useJobPoller } from './components/ProcessingPanel';
+import { StartScreen } from './components/StartScreen';
+import { NorthArrow, StatusBar } from './components/StatusBar';
+import { Toolbar } from './components/Toolbar';
+import { MapView } from './map/MapView';
+import { saveProject, startAutosave } from './store/projectActions';
+import { useStore } from './store/store';
+import type { IdentifyResult } from './api/types';
+
+function Toasts() {
+  const toasts = useStore((s) => s.toasts);
+  const dismiss = useStore((s) => s.dismissToast);
+  return (
+    <div className="toasts" aria-live="polite">
+      {toasts.map((t) => <div key={t.id} className={`toast ${t.kind}`} onClick={() => dismiss(t.id)} data-testid={`toast-${t.kind}`}>{t.text}</div>)}
+    </div>
+  );
+}
+
+function DialogHost() {
+  const dialog = useStore((s) => s.dialog);
+  const close = useStore((s) => s.closeDialog);
+  if (!dialog) return null;
+  const p = dialog.payload as never;
+  switch (dialog.kind) {
+    case 'import': return <ImportWizard onClose={close} />;
+    case 'layer-props': return <LayerProperties layerId={(p as { layerId: string }).layerId} onClose={close} />;
+    case 'feature-form': return <FeatureForm payload={p} onClose={close} />;
+    case 'project-props': return <ProjectProps onClose={close} />;
+    case 'coord-settings': return <CoordSettings onClose={close} />;
+    case 'transform': return <TransformTool onClose={close} />;
+    case 'service': return <ServiceLayerDialog onClose={close} />;
+    case 'export': return <ExportDialog payload={p} onClose={close} />;
+    case 'validate': return <ValidateDialog onClose={close} />;
+    case 'recovery': return <RecoveryDialog payload={p} onClose={close} />;
+    case 'about': return <AboutDialog onClose={close} />;
+    default: return null;
+  }
+}
+
+function Workspace() {
+  const panels = useStore((s) => s.panels);
+  const dialog = useStore((s) => s.dialog);
+  const close = useStore((s) => s.closeDialog);
+  const runs = useJobPoller();
+
+  useEffect(() => {
+    const unsub = startAutosave();
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); void saveProject(); }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'i') { e.preventDefault(); useStore.getState().openDialog('import'); }
+    };
+    const beforeUnload = (e: BeforeUnloadEvent) => { if (useStore.getState().dirty) e.preventDefault(); };
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('beforeunload', beforeUnload);
+    return () => { unsub(); window.removeEventListener('keydown', onKey); window.removeEventListener('beforeunload', beforeUnload); };
+  }, []);
+
+  return (
+    <div className="app">
+      <MenuBar />
+      <Toolbar />
+      <div className="main">
+        <LayerPanel />
+        <div className="center">
+          <div className="map-area">
+            <MapView />
+            <NorthArrow />
+            {dialog?.kind === 'identify' && <IdentifyPanel payload={dialog.payload as { lon: number; lat: number; results: IdentifyResult[] }} onClose={close} />}
+          </div>
+          {panels.attributes && <AttributeTable layerId={panels.attributes} />}
+        </div>
+        {(panels.processing || panels.history || panels.bookmarks) && (
+          <div className="right-dock">
+            {panels.processing && <ProcessingPanel />}
+            {panels.bookmarks && <BookmarksPanel />}
+            {panels.history && <HistoryPanel runs={runs} />}
+          </div>
+        )}
+      </div>
+      <StatusBar />
+      {dialog?.kind !== 'identify' && <DialogHost />}
+    </div>
+  );
+}
+
+export default function App() {
+  const project = useStore((s) => s.project);
+  return (
+    <>
+      {project ? <Workspace key={project.id} /> : <StartScreen />}
+      <Toasts />
+    </>
+  );
+}
