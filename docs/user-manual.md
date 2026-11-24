@@ -96,3 +96,31 @@ Available operations:
 ## 9. Coordinate transformation tool
 
 *Tools ▸ Coordinate transformation*: transform a list of coordinates between any two CRSs. The tool shows the PROJ pipeline and its accuracy.
+
+## 10. Geological mapping
+
+See [geological-mapping.md](geological-mapping.md) for the details. In short:
+
+- *Geology ▸ New geological layer* creates a schema-based layer: units, contacts, faults, folds, structural measurements, samples, and so on.
+- Attribute forms offer drop-downs for the allowed values, and the server rejects out-of-range values.
+- *Layer properties ▸ Geology* binds an imported layer to a schema, runs QC, and applies the geological symbology:
+  - strike/dip and lineation symbols;
+  - fault line styles and decorations;
+  - lithological patterns.
+
+## 11. Structural analysis
+
+*Geology ▸ Structural analysis* (compass icon):
+
+1. Choose a point layer and state the measurement convention. The fields are suggested, never assumed.
+2. Filter by structure type and press **Plot**.
+
+The equal-area or equal-angle stereonet shows:
+- poles (planes) or lines;
+- optional great circles;
+- the Fisher mean with its α95 cone;
+- the best-fit girdle and π-axis;
+- the eigenvalues, Woodcock K and C;
+- a rose diagram.
+
+Click points to select the features on the map, and export the plots as SVG and the statistics as JSON. The **orientation converter** (*Geology ▸ Orientation converter*) translates between dip direction/dip, RHR strike/dip and quadrant notation. It also computes poles, lines from rake, and the intersection of two planes.

@@ -1,4 +1,5 @@
 import type {
+  GeoSchema, QcReport, StereonetResult,
   CrsSearchItem, Dataset, FeaturePage, IdentifyResult, OperationDef, ProjectFull, ProjectStateDoc,
   ProjectSummary, Run, UploadResult, InspectItem,
 } from './types';
@@ -104,5 +105,15 @@ export const api = {
     req<Run>('POST', `/api/projects/${projectId}/jobs`, { operation, inputs, parameters }),
   jobs: (projectId: string) => req<Run[]>('GET', `/api/projects/${projectId}/jobs`),
   job: (id: string) => req<Run>('GET', `/api/jobs/${id}`),
+  geoSchemas: (projectId: string) => req<GeoSchema[]>('GET', `/api/projects/${projectId}/geology/schemas`),
+  createGeoSchema: (projectId: string, definition: unknown) => req<GeoSchema>('POST', `/api/projects/${projectId}/geology/schemas`, { definition }),
+  createGeoLayer: (projectId: string, schema_id: string, name: string, crs?: string) => req<Dataset>('POST', `/api/projects/${projectId}/geology/layers`, { schema_id, name, crs }),
+  bindSchema: (datasetId: string, schema_id: string, field_map?: Record<string, string>) => req<Dataset & { warnings: string[] }>('PUT', `/api/datasets/${datasetId}/geology`, { schema_id, field_map }),
+  unbindSchema: (datasetId: string) => req<Dataset>('DELETE', `/api/datasets/${datasetId}/geology`),
+  qc: (datasetId: string) => req<QcReport>('GET', `/api/datasets/${datasetId}/geology/qc`),
+  structuralFields: (datasetId: string) => req<{ planar: { dip_direction: string | null; dip: string | null; strike_rhr: string | null }; linear: { trend: string | null; plunge: string | null }; type_field: string | null; azimuth_reference: string | null; declination: string | null; schema_bound: boolean }>('GET', `/api/datasets/${datasetId}/structural/fields`),
+  stereonet: (datasetId: string, body: Record<string, unknown>) => req<StereonetResult>('POST', `/api/datasets/${datasetId}/structural/stereonet`, body),
+  convertOrientation: (body: Record<string, unknown>) => req<Record<string, any>>('POST', '/api/geology/orientation/convert', body),
+  planeIntersection: (plane1: [number, number], plane2: [number, number]) => req<{ trend: number; plunge: number; angle_between_planes: number }>('POST', '/api/geology/orientation/intersection', { plane1, plane2 }),
   colormaps: () => req<{ name: string; colors: string[] }[]>('GET', '/api/tiles/colormaps'),
 };

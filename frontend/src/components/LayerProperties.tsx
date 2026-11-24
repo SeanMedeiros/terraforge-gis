@@ -4,8 +4,11 @@ import type { AttrFilter, Dataset, LayerItem, RasterStyle, Run, VectorStyle } fr
 import { equalIntervalClasses } from '../map/styleExpr';
 import { PALETTE, flattenLayers, useStore } from '../store/store';
 import { Field, KV, Modal, Tabs, downloadUrl, fmtNum } from './ui';
+import { GeologyTab } from './GeologyDialogs';
+import { PATTERNS } from '../map/geoSymbols';
+import { zoomForScale } from '../utils/geo';
 
-type Tab = 'general' | 'style' | 'filter' | 'metadata' | 'stats' | 'provenance';
+type Tab = 'general' | 'style' | 'filter' | 'geology' | 'metadata' | 'stats' | 'provenance';
 
 let cmapCache: { name: string; colors: string[] }[] | null = null;
 function useColormaps() {
@@ -14,15 +17,15 @@ function useColormaps() {
   return c;
 }
 
-export function LayerProperties({ layerId, onClose }: { layerId: string; onClose: () => void }) {
+export function LayerProperties({ layerId, onClose, initialTab }: { layerId: string; onClose: () => void; initialTab?: string }) {
   const st = useStore();
   const layer = flattenLayers(st.layers).find((l) => l.id === layerId);
   const ds = layer?.datasetId ? st.datasets[layer.datasetId] : undefined;
-  const [tab, setTab] = useState<Tab>('style');
+  const [tab, setTab] = useState<Tab>((initialTab as Tab) ?? 'style');
   if (!layer) return null;
   const tabs: { id: Tab; label: string }[] = [
     { id: 'general', label: 'General' }, { id: 'style', label: 'Symbology' },
-    ...(layer.kind === 'vector' ? [{ id: 'filter' as Tab, label: 'Filter' }] : []),
+    ...(layer.kind === 'vector' ? [{ id: 'filter' as Tab, label: 'Filter' }, { id: 'geology' as Tab, label: 'Geology' }] : []),
     ...(ds ? [{ id: 'metadata' as Tab, label: 'Metadata' }, { id: 'stats' as Tab, label: 'Statistics' }, { id: 'provenance' as Tab, label: 'Provenance' }] : []),
   ];
   return (
@@ -34,6 +37,7 @@ export function LayerProperties({ layerId, onClose }: { layerId: string; onClose
         {tab === 'style' && layer.kind === 'raster' && ds && <RasterSymbology layer={layer} ds={ds} />}
         {tab === 'style' && (layer.kind === 'xyz' || layer.kind === 'wms') && <p className="muted">Service layers are styled by the server. Adjust opacity in General.</p>}
         {tab === 'filter' && ds && <FilterTab layer={layer} ds={ds} />}
+        {tab === 'geology' && ds && <GeologyTab layer={layer} ds={ds} />}
         {tab === 'metadata' && ds && <Metadata ds={ds} />}
         {tab === 'stats' && ds && <Stats ds={ds} />}
         {tab === 'provenance' && ds && <Provenance ds={ds} />}
@@ -58,6 +62,13 @@ function General({ layer, ds }: { layer: LayerItem; ds?: Dataset }) {
           </Field>
         </>
       )}
+      <Field label="Visible scale range (scale denominators; empty = always)" hint="Hidden when zoomed out beyond the minimum scale or in beyond the maximum scale. Converted to zoom at the layer's latitude.">
+        <div className="row gap">
+          <span className="small muted">from 1:</span><input type="number" min={1} placeholder="e.g. 250000" value={layer.minScale ?? ''} onChange={(e) => st.updateLayer(layer.id, { minScale: e.target.value ? Number(e.target.value) : null })} data-testid="min-scale" />
+          <span className="small muted">to 1:</span><input type="number" min={1} placeholder="e.g. 1000" value={layer.maxScale ?? ''} onChange={(e) => st.updateLayer(layer.id, { maxScale: e.target.value ? Number(e.target.value) : null })} />
+        </div>
+        {ds?.bounds_wgs84 && (layer.minScale || layer.maxScale) ? <span className="field-hint">≈ zoom {layer.minScale ? zoomForScale((ds.bounds_wgs84[1] + ds.bounds_wgs84[3]) / 2, layer.minScale).toFixed(1) : '0'} – {layer.maxScale ? zoomForScale((ds.bounds_wgs84[1] + ds.bounds_wgs84[3]) / 2, layer.maxScale).toFixed(1) : '24'}</span> : null}
+      </Field>
       {layer.service && <KV rows={[['Service URL', <code key="u">{layer.service.url}</code>], ['Layers', layer.service.layers], ['Attribution', layer.service.attribution]]} />}
     </div>
   );
@@ -108,9 +119,11 @@ function VectorSymbology({ layer, ds }: { layer: LayerItem; ds: Dataset }) {
             <option value="single">Single symbol</option>
             <option value="categorized">Categorized</option>
             <option value="graduated">Graduated (equal interval)</option>
+            {(ds.geometry_type ?? '').includes('Point') && <option value="structural">Structural symbols (strike/dip, lineations)</option>}
+            {(ds.geometry_type ?? '').includes('Line') && <option value="fault">Geological lines (faults, contacts)</option>}
           </select>
         </Field>
-        {s.mode !== 'single' && (
+        {(s.mode === 'categorized' || s.mode === 'graduated') && (
           <Field label="Field">
             <select value={s.field ?? ''} onChange={(e) => set({ field: e.target.value })} data-testid="style-field">
               <option value="">—</option>
@@ -124,8 +137,18 @@ function VectorSymbology({ layer, ds }: { layer: LayerItem; ds: Dataset }) {
             <Field label="Ramp"><select value={s.ramp ?? 'viridis'} onChange={(e) => set({ ramp: e.target.value })}>{cmaps.map((c) => <option key={c.name}>{c.name}</option>)}</select></Field>
           </>
         )}
-        {s.mode !== 'single' && <button className="btn" disabled={!s.field || busy} onClick={classify} data-testid="classify">Classify</button>}
+        {(s.mode === 'categorized' || s.mode === 'graduated') && <button className="btn" disabled={!s.field || busy} onClick={classify} data-testid="classify">Classify</button>}
       </div>
+      {s.mode === 'structural' && <StructuralStyleEditor s={s} set={set} fields={fields.map((f) => f.name)} />}
+      {s.mode === 'fault' && <FaultStyleEditor s={s} set={set} fields={fields.map((f) => f.name)} />}
+      {(ds.geometry_type ?? '').includes('Polygon') && (
+        <div className="row gap">
+          <Field label="Pattern from field (pattern names)" hint={`Values: ${PATTERNS.join(', ')}`}>
+            <select value={s.patternField ?? ''} onChange={(e) => set({ patternField: e.target.value || undefined })}><option value="">— none / per category —</option>{fields.map((f) => <option key={f.name}>{f.name}</option>)}</select>
+          </Field>
+          <Field label="Pattern colour"><input type="color" value={s.patternColor ?? '#333333'} onChange={(e) => set({ patternColor: e.target.value })} /></Field>
+        </div>
+      )}
       <div className="row gap wrap">
         <Field label="Fill"><input type="color" value={s.fill} onChange={(e) => set({ fill: e.target.value })} /></Field>
         <Field label={`Fill opacity ${s.fillOpacity.toFixed(2)}`}><input type="range" min={0} max={1} step={0.05} value={s.fillOpacity} onChange={(e) => set({ fillOpacity: Number(e.target.value) })} /></Field>
@@ -138,6 +161,11 @@ function VectorSymbology({ layer, ds }: { layer: LayerItem; ds: Dataset }) {
           {s.categories.map((c, i) => (
             <div key={i} className="legend-row">
               <input type="color" value={c.color} onChange={(e) => set({ categories: s.categories!.map((x, j) => (j === i ? { ...x, color: e.target.value } : x)) })} />
+              {(ds.geometry_type ?? '').includes('Polygon') && (
+                <select className="small" value={c.pattern ?? 'none'} onChange={(e) => set({ categories: s.categories!.map((x, j) => (j === i ? { ...x, pattern: e.target.value } : x)) })} title="Lithological pattern">
+                  {PATTERNS.map((p) => <option key={p}>{p}</option>)}
+                </select>
+              )}
               <span>{c.label ?? String(c.value)}</span>
             </div>
           ))}
@@ -154,6 +182,49 @@ function VectorSymbology({ layer, ds }: { layer: LayerItem; ds: Dataset }) {
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+function StructuralStyleEditor({ s, set, fields }: { s: VectorStyle; set: (p: Partial<VectorStyle>) => void; fields: string[] }) {
+  const t = s.structural ?? { convention: 'dip_direction/dip' as const, azimuthField: '', inclinationField: '', color: '#1d2a33', size: 1, labels: true };
+  const up = (p: Partial<typeof t>) => set({ structural: { ...t, ...p } });
+  return (
+    <div className="geo-style">
+      <div className="row gap wrap">
+        <Field label="Convention"><select value={t.convention} onChange={(e) => up({ convention: e.target.value as typeof t.convention })} data-testid="sym-convention">
+          <option value="dip_direction/dip">dip direction / dip</option><option value="strike_rhr/dip">strike (RHR) / dip</option><option value="trend/plunge">trend / plunge (lines)</option></select></Field>
+        <Field label={t.convention === 'dip_direction/dip' ? 'Dip direction field' : t.convention === 'strike_rhr/dip' ? 'Strike (RHR) field' : 'Trend field'}>
+          <select value={t.azimuthField} onChange={(e) => up({ azimuthField: e.target.value })}><option value="">—</option>{fields.map((f) => <option key={f}>{f}</option>)}</select></Field>
+        <Field label={t.convention === 'trend/plunge' ? 'Plunge field' : 'Dip field'}>
+          <select value={t.inclinationField} onChange={(e) => up({ inclinationField: e.target.value })}><option value="">—</option>{fields.map((f) => <option key={f}>{f}</option>)}</select></Field>
+        <Field label="Symbol by type field"><select value={t.typeField ?? ''} onChange={(e) => up({ typeField: e.target.value || undefined })}><option value="">— (bedding / lineation symbol) —</option>{fields.map((f) => <option key={f}>{f}</option>)}</select></Field>
+      </div>
+      <div className="row gap wrap">
+        <Field label="Colour"><input type="color" value={t.color} onChange={(e) => up({ color: e.target.value })} /></Field>
+        <Field label="Size"><input type="number" min={0.4} max={3} step={0.1} value={t.size} onChange={(e) => up({ size: Number(e.target.value) })} /></Field>
+        <label className="check small"><input type="checkbox" checked={t.labels} onChange={(e) => up({ labels: e.target.checked })} /> show dip / plunge values</label>
+      </div>
+      <p className="muted small">Symbols rotate with the RHR strike (planes) or trend (lines), aligned to map north; dip 0 shows the horizontal symbol, dip 90 the vertical one. Records with missing or out-of-range orientation are drawn as hollow circles, never hidden.</p>
+    </div>
+  );
+}
+
+function FaultStyleEditor({ s, set, fields }: { s: VectorStyle; set: (p: Partial<VectorStyle>) => void; fields: string[] }) {
+  const t = s.fault ?? { color: '#c92a2a', width: 2 };
+  const up = (p: Partial<typeof t>) => set({ fault: { ...t, ...p } });
+  const sel = (label: string, key: 'typeField' | 'certaintyField' | 'sideField', hint?: string) => (
+    <Field label={label} hint={hint}><select value={t[key] ?? ''} onChange={(e) => up({ [key]: e.target.value || undefined })}><option value="">—</option>{fields.map((f) => <option key={f}>{f}</option>)}</select></Field>
+  );
+  return (
+    <div className="geo-style">
+      <div className="row gap wrap">
+        {sel('Certainty field', 'certaintyField', 'observed solid · approximate long dash · inferred dash · concealed dotted')}
+        {sel('Fault type field', 'typeField', 'normal: ticks · thrust/reverse: teeth')}
+        {sel('Hanging-wall side field', 'sideField', "'left' or 'right' of the digitising direction (default right)")}
+      </div>
+      <div className="row gap"><Field label="Colour"><input type="color" value={t.color} onChange={(e) => up({ color: e.target.value })} /></Field>
+        <Field label="Width"><input type="number" min={0.5} max={8} step={0.1} value={t.width} onChange={(e) => up({ width: Number(e.target.value) })} /></Field></div>
     </div>
   );
 }

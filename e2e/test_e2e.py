@@ -197,3 +197,90 @@ def test_full_workflow(page: Page):
         assert n in tree2
     assert page.locator("[data-testid='layer-geological_units'] .swatch.multi").count() == 1
     shot(page, "08_reopened_project")
+
+
+def test_geology_workflow(page: Page):
+    """Phase 3: schema binding + QC, geological symbology, new geological layer with schema-validated
+    digitising, structural analysis (stereonet, rose) and the orientation converter."""
+    name = f"E2E geology {int(time.time())}"
+    page.goto(URL)
+    page.get_by_test_id("new-project-name").fill(name)
+    pick_crs(page, ".start .crs-picker", "EPSG:31983")
+    page.get_by_test_id("create-project").click()
+    expect(page.get_by_test_id("project-title")).to_contain_text(name)
+
+    def gpkg_cfg():
+        page.get_by_test_id("layer-check-structural_measurements").check()
+        page.get_by_test_id("layer-check-geological_units").uncheck()
+
+    import_files(page, [SAMPLES / "synthetic_geology_utm23s.gpkg"], gpkg_cfg)
+
+    # Bind the structural layer to the built-in schema, run QC, apply geological symbology
+    page.get_by_test_id("layer-structural_measurements").click()
+    page.get_by_test_id("layer-structural_measurements").get_by_test_id("layer-props-btn").click()
+    page.get_by_role("tab", name="Geology").click()
+    page.get_by_test_id("geo-bind").click()
+    expect(page.get_by_test_id("toast-success").last).to_contain_text("Schema bound")
+    page.get_by_test_id("geo-qc").click()
+    expect(page.get_by_test_id("qc-report")).to_contain_text("0 of 60 feature(s) with issues")
+    page.get_by_test_id("geo-apply-style").click()
+    page.keyboard.press("Escape")
+    page.get_by_test_id("tb-full-extent").click()
+    expect(page.locator("[data-testid='layer-structural_measurements'] img.sym-swatch")).to_have_count(1)
+    shot(page, "g1_structural_symbols")
+
+    # Stereonet of planar measurements (lineations excluded by default for the planar convention)
+    page.get_by_test_id("tb-structural").click()
+    page.get_by_test_id("st-run").click()
+    expect(page.get_by_test_id("stereonet")).to_be_visible(timeout=15000)
+    stats = page.get_by_test_id("st-stats").inner_text()
+    assert "48 / 60" in stats and "Mean plane" in stats
+    assert page.get_by_test_id("stereo-point").count() == 48
+    expect(page.get_by_test_id("rose")).to_be_visible()
+    # click a pole -> feature selected on the map
+    page.get_by_test_id("stereo-point").first.click()
+    page.wait_for_timeout(300)
+    assert page.evaluate("() => document.querySelectorAll('[data-testid=stereo-point][fill=\"#ffd400\"]').length") == 1
+    shot(page, "g2_stereonet")
+    page.get_by_test_id("tb-structural").click()
+
+    # New geological layer from the schema and schema-validated digitising
+    page.get_by_test_id("tb-new-geo").click()
+    page.get_by_test_id("geo-schema").select_option("builtin:structural_measurement")
+    page.get_by_test_id("geo-name").fill("Field structures 2026")
+    page.get_by_test_id("geo-create").click()
+    expect(page.get_by_test_id("layer-Field structures 2026")).to_be_visible()
+    page.get_by_test_id("layer-Field structures 2026").click()
+    page.get_by_test_id("tb-start-edit").click()
+    page.get_by_test_id("tb-add-feature").click()
+    box = page.get_by_test_id("map").bounding_box()
+    page.mouse.click(box["x"] + box["width"] / 2 + 40, box["y"] + box["height"] / 2 + 30)
+    expect(page.get_by_test_id("feature-form")).to_be_visible(timeout=10000)
+    page.get_by_test_id("ff-structure_type").select_option("foliation")
+    page.get_by_test_id("ff-dip_direction").fill("135")
+    page.get_by_test_id("ff-dip").fill("95")  # out of range -> rejected by the schema
+    page.get_by_test_id("feature-form-save").click()
+    expect(page.get_by_test_id("toast-error").last).to_contain_text("maximum 90")
+    page.get_by_test_id("ff-dip").fill("40")
+    page.get_by_test_id("feature-form-save").click()
+    expect(page.get_by_test_id("feature-form")).to_have_count(0)
+    page.get_by_test_id("tb-stop-edit").click()
+    page.get_by_test_id("tb-attributes").click()
+    expect(page.get_by_test_id("attribute-table")).to_contain_text("foliation")
+    expect(page.get_by_test_id("attribute-table")).to_contain_text("135")
+    page.get_by_test_id("attribute-table").locator("button[title=Close]").click()
+    shot(page, "g3_new_geological_layer")
+
+    # Orientation converter
+    page.get_by_test_id("menu-geology").click()
+    page.get_by_test_id("menu-orientation").click()
+    page.get_by_test_id("conv-text").fill("N30E 45SE")
+    page.get_by_test_id("conv-run").click()
+    out = page.get_by_test_id("conv-output").inner_text()
+    assert "120.0/45.0" in out and "030.0/45.0" in out and "300 → 45" in out
+    page.get_by_test_id("conv-text").fill("030/45")
+    page.get_by_test_id("conv-run").click()
+    expect(page.locator(".err-box")).to_contain_text("Ambiguous")
+    page.keyboard.press("Escape")
+    page.get_by_test_id("tb-save").click()
+    expect(page.get_by_test_id("toast-success").last).to_contain_text("saved")

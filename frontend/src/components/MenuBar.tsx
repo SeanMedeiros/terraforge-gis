@@ -68,6 +68,12 @@ export function MenuBar() {
       { label: 'Coordinate transformation…', action: () => st.openDialog('transform') },
       { label: 'Coordinate display settings…', action: () => st.openDialog('coord-settings') },
     ],
+    Geology: [
+      { label: 'New geological layer…', action: () => st.openDialog('new-geo-layer'), testId: 'menu-new-geo-layer' },
+      { label: 'Structural analysis (stereonet, rose)', action: () => st.togglePanel('structural', true), testId: 'menu-structural' },
+      { label: 'Orientation converter…', action: () => st.openDialog('orientation'), testId: 'menu-orientation' },
+      { label: 'Schema & QC of active layer…', disabled: act?.kind !== 'vector', reason: 'Select a vector layer', action: () => act && st.openDialog('layer-props', { layerId: act.id, tab: 'geology' }) },
+    ],
     Processing: [
       { label: 'Toolbox', action: () => st.togglePanel('processing', true) },
       { label: 'History & provenance', action: () => st.togglePanel('history', true) },

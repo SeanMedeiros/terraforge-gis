@@ -73,6 +73,7 @@ def geology(out: Path) -> None:
             "lithology": ["quartzite", "mica schist", "metabasalt", "biotite granite"],
             "age": ["Paleoproterozoic", "Paleoproterozoic", "Paleoproterozoic", "Neoproterozoic"],
             "color": ["#e8d9a8", "#b8c9a1", "#7fa58a", "#e79b9b"],
+            "pattern": ["dots", "waves", "vees", "crosses"],
             "data_origin": ["SYNTHETIC"] * 4,
         },
         geometry=[west, mid, east, granite],
@@ -87,15 +88,30 @@ def geology(out: Path) -> None:
     dip_dir = np.mod(rng.normal(120, 12, n), 360)  # foliation dipping SE
     dip = np.clip(rng.normal(45, 8, n), 5, 85)
     strike_rhr = np.mod(dip_dir - 90, 360)
-    kinds = rng.choice(["foliation", "bedding", "joint"], n, p=[0.6, 0.3, 0.1])
+    kinds = rng.choice(["foliation", "bedding", "joint"], n, p=[0.6, 0.3, 0.1]).astype(object)
+    # The last 12 records are mineral lineations lying IN the foliation plane, computed exactly
+    # from a rake of 75 deg (plunge = asin(sin r sin d); trend = strike + atan(tan r cos d)).
+    n_lin = 12
+    kinds[-n_lin:] = "mineral_lineation"
+    rake = np.radians(75.0)
+    d = np.radians(dip[-n_lin:])
+    trend = np.full(n, np.nan)
+    plunge = np.full(n, np.nan)
+    plunge[-n_lin:] = np.degrees(np.arcsin(np.sin(rake) * np.sin(d)))
+    trend[-n_lin:] = np.mod(strike_rhr[-n_lin:] + np.degrees(np.arctan(np.tan(rake) * np.cos(d))), 360)
+    planar = np.ones(n, bool)
+    planar[-n_lin:] = False
     structures = gpd.GeoDataFrame(
         {
             "station": [f"SYN-{i:03d}" for i in range(n)],
             "structure_type": kinds,
-            "dip_direction": np.round(dip_dir, 1),
-            "dip": np.round(dip, 1),
-            "strike_rhr": np.round(strike_rhr, 1),
-            "convention": ["dip direction / dip (strike = dip direction - 90, right-hand rule)"] * n,
+            "dip_direction": np.where(planar, np.round(dip_dir, 1), np.nan),
+            "dip": np.where(planar, np.round(dip, 1), np.nan),
+            "strike_rhr": np.where(planar, np.round(strike_rhr, 1), np.nan),
+            "trend": np.round(trend, 1),
+            "plunge": np.round(plunge, 1),
+            "azimuth_reference": ["true_north"] * n,
+            "convention": ["planes: dip direction / dip (strike_rhr = dip direction - 90); lines: trend / plunge"] * n,
             "data_origin": ["SYNTHETIC"] * n,
         },
         geometry=[Point(x, y) for x, y in zip(px, py)],
@@ -106,8 +122,9 @@ def geology(out: Path) -> None:
     faults = gpd.GeoDataFrame(
         {
             "fault_id": ["F1", "F2"],
-            "fault_type": ["normal", "strike-slip (dextral)"],
+            "fault_type": ["normal", "strike_slip_dextral"],
             "certainty": ["inferred", "observed"],
+            "hanging_wall_side": ["right", "unknown"],
             "data_origin": ["SYNTHETIC"] * 2,
         },
         geometry=[

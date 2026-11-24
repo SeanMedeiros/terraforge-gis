@@ -168,3 +168,21 @@ def test_stereonet_skips_invalid_values(client, project):
     assert s["n_plotted"] == 2 and len(s["skipped"]) == 1 and s["kind"] == "lines"
     assert any("skipped" in w for w in s["warnings"])
     _ = np
+
+
+def test_lineations_lie_in_mean_foliation_plane(client, project):
+    """Synthetic lineations were built in their foliation planes (rake 75): the mean lineation must lie
+    (within dispersion) in the mean foliation plane, and its rake must be close to 75."""
+    ds = imp(client, project, "structural_measurements")
+    base = {"type_field": "structure_type"}
+    fol = client.post(f"/api/datasets/{ds['id']}/structural/stereonet", json={
+        **base, "convention": "dip_direction/dip", "azimuth_field": "dip_direction", "inclination_field": "dip", "types": ["foliation"]}).json()
+    lin = client.post(f"/api/datasets/{ds['id']}/structural/stereonet", json={
+        **base, "convention": "trend/plunge", "azimuth_field": "trend", "inclination_field": "plunge", "types": ["mineral_lineation"]}).json()
+    assert lin["n_plotted"] == 12 and lin["kind"] == "lines"
+    mp = fol["stats"]["fisher"]["mean_plane"]
+    lt, lp = lin["stats"]["fisher"]["mean_trend"], lin["stats"]["fisher"]["mean_plunge"]
+    n = ori.plane_normal(mp["dip_direction"], mp["dip"])
+    off = math.degrees(math.asin(abs(float(n @ ori.line_to_vector(lt, lp)))))
+    assert off < 6
+    assert ori.rake_of_line(mp["dip_direction"], mp["dip"], lt, lp, tol_deg=6) == pytest.approx(75, abs=10)

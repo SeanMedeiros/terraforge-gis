@@ -157,7 +157,7 @@ export interface IdentifyResult {
 
 /* ---------- project state (persisted) ---------- */
 
-export type VectorStyleMode = 'single' | 'categorized' | 'graduated';
+export type VectorStyleMode = 'single' | 'categorized' | 'graduated' | 'structural' | 'fault';
 
 export interface VectorStyle {
   mode: VectorStyleMode;
@@ -167,9 +167,32 @@ export interface VectorStyle {
   strokeWidth: number;
   pointRadius: number;
   field?: string;
-  categories?: { value: string | number | boolean | null; color: string; label?: string }[];
+  categories?: { value: string | number | boolean | null; color: string; label?: string; pattern?: string }[];
   classes?: { min: number; max: number; color: string }[];
   ramp?: string;
+  /** Lithological pattern taken from an attribute holding pattern names (overrides category patterns). */
+  patternField?: string;
+  patternColor?: string;
+  structural?: StructuralSymbology;
+  fault?: FaultSymbology;
+}
+
+export interface StructuralSymbology {
+  convention: 'dip_direction/dip' | 'strike_rhr/dip' | 'trend/plunge';
+  azimuthField: string;
+  inclinationField: string;
+  typeField?: string;
+  color: string;
+  size: number;
+  labels: boolean;
+}
+
+export interface FaultSymbology {
+  typeField?: string;
+  certaintyField?: string;
+  sideField?: string;
+  color: string;
+  width: number;
 }
 
 export interface RasterStyle {
@@ -194,6 +217,9 @@ export interface LayerItem {
   vectorStyle?: VectorStyle;
   rasterStyle?: RasterStyle;
   filter?: AttrFilter | null;
+  /** Visibility range as scale denominators: hidden when zoomed out beyond minScale or in beyond maxScale. */
+  minScale?: number | null;
+  maxScale?: number | null;
   service?: { url: string; layers?: string; format?: string; attribution?: string; version?: string };
 }
 
@@ -211,4 +237,33 @@ export interface ProjectStateDoc {
   bookmarks?: Bookmark[];
   displayCrs?: string;
   coordFormat?: 'dd' | 'dms' | 'crs';
+}
+
+/* ---------- geology ---------- */
+
+export interface GeoFieldDef { name: string; type: string; label?: string | null; description?: string | null; required?: boolean; unit?: string | null; min?: number | null; max?: number | null; domain?: string[] | null; role?: string | null }
+
+export interface GeoSchema {
+  id: string; name: string; object_type: string; version: number; geometry: 'Point' | 'LineString' | 'Polygon';
+  description: string; fields: GeoFieldDef[]; rules: { field: string; in: string[]; require: string[]; message?: string }[];
+  custom: boolean;
+}
+
+export interface StereoItem { id: number; trend: number; plunge: number; dip_direction?: number; dip?: number; strike_rhr?: number; type?: string | null; xy: [number, number]; great_circle?: [number, number][] }
+
+export interface StereonetResult {
+  n_records: number; n_plotted: number; kind: 'poles_to_planes' | 'lines'; projection: 'equal_area' | 'equal_angle'; convention: string;
+  skipped: { id: number; reason: string }[]; warnings: string[];
+  items: StereoItem[];
+  stats: null | {
+    fisher: { n: number; mean_trend: number; mean_plunge: number; resultant_length: number; mean_resultant_length: number; kappa: number | null; alpha95: number | null; xy: [number, number]; cone?: [number, number][]; mean_plane?: { dip_direction: number; dip: number } };
+    eigen?: { eigenvalues: number[]; eigenvectors: [number, number][]; K: number | null; C: number | null; xy: [number, number][]; pi_axis?: { trend: number; plunge: number }; girdle?: { dip_direction: number; dip: number; xy: [number, number][] } };
+  };
+  rose: null | { edges: number[]; counts: number[]; bin_size: number; quantity: string; n: number };
+  rose_dip_direction?: { edges: number[]; counts: number[]; bin_size: number; n: number };
+}
+
+export interface QcReport {
+  dataset_id: string; schema_id: string; schema_name: string; feature_count: number; features_with_issues: number;
+  issue_counts: Record<string, number>; issues: { feature_id: number; rule: string; field: string | null; message: string }[]; truncated: boolean; unmapped_fields: string[];
 }

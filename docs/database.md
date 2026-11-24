@@ -47,3 +47,11 @@ Managed by Alembic (`backend/alembic/versions`). PostgreSQL 16 + PostGIS 3.
 `id, project_id, operation, operation_version, software_version, library_versions jsonb, parameters jsonb, input_dataset_ids jsonb, output_dataset_ids jsonb, status (queued|running|succeeded|failed|interrupted), progress, message, warnings jsonb, error, created_at, started_at, finished_at`.
 
 Imports are recorded as runs too (`import.vector`, `import.raster`), so every dataset's lineage starts at its original file.
+
+## geo_schemas (migration 0002)
+
+`id uuid, project_id FK (cascade), name, definition jsonb (SchemaDef without id), created_at, updated_at`.
+
+Built-in schemas live in code (`terraforge/geology/schemas.py`) and are read-only.
+
+Dataset binding is stored in `datasets.metadata.geology = {schema_id, schema_version, schema (snapshot), field_map}`.

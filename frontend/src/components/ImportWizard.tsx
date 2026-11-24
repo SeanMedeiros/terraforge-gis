@@ -60,7 +60,7 @@ export function ImportWizard({ onClose }: { onClose: () => void }) {
     for (const layer of layers) {
       try {
         const d = await api.importDataset(st.project.id, up.upload_id, {
-          path: it.path, layer, name: layers.length > 1 ? layer : choice.name,
+          path: it.path, layer, name: (it.layers?.length ?? 0) > 1 ? layer : choice.name,
           assign_crs: it.crs_missing ? choice.assignCrs : null,
           x_field: choice.x, y_field: choice.y, z_field: choice.z || null,
         });

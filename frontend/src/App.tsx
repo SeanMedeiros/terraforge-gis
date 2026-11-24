@@ -5,6 +5,8 @@ import {
   ServiceLayerDialog, TransformTool, ValidateDialog,
 } from './components/Dialogs';
 import { ImportWizard } from './components/ImportWizard';
+import { NewGeoLayerDialog, OrientationConverter } from './components/GeologyDialogs';
+import { StructuralPanel } from './components/StructuralPanel';
 import { LayerPanel } from './components/LayerPanel';
 import { LayerProperties } from './components/LayerProperties';
 import { MenuBar } from './components/MenuBar';
@@ -34,7 +36,7 @@ function DialogHost() {
   const p = dialog.payload as never;
   switch (dialog.kind) {
     case 'import': return <ImportWizard onClose={close} />;
-    case 'layer-props': return <LayerProperties layerId={(p as { layerId: string }).layerId} onClose={close} />;
+    case 'layer-props': return <LayerProperties layerId={(p as { layerId: string }).layerId} initialTab={(p as { tab?: string }).tab} onClose={close} />;
     case 'feature-form': return <FeatureForm payload={p} onClose={close} />;
     case 'project-props': return <ProjectProps onClose={close} />;
     case 'coord-settings': return <CoordSettings onClose={close} />;
@@ -44,6 +46,8 @@ function DialogHost() {
     case 'validate': return <ValidateDialog onClose={close} />;
     case 'recovery': return <RecoveryDialog payload={p} onClose={close} />;
     case 'about': return <AboutDialog onClose={close} />;
+    case 'new-geo-layer': return <NewGeoLayerDialog onClose={close} />;
+    case 'orientation': return <OrientationConverter onClose={close} />;
     default: return null;
   }
 }
@@ -80,8 +84,9 @@ function Workspace() {
           </div>
           {panels.attributes && <AttributeTable layerId={panels.attributes} />}
         </div>
-        {(panels.processing || panels.history || panels.bookmarks) && (
+        {(panels.processing || panels.history || panels.bookmarks || panels.structural) && (
           <div className="right-dock">
+            {panels.structural && <StructuralPanel />}
             {panels.processing && <ProcessingPanel />}
             {panels.bookmarks && <BookmarksPanel />}
             {panels.history && <HistoryPanel runs={runs} />}

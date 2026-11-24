@@ -6,7 +6,7 @@ Legend:
 - 🟡 partial (limits noted).
 - ⬜ not started.
 
-Last update: 2026-11-24 (session 1).
+Last update: 2026-11-24 (session 2: Phase 3, part 1).
 
 ## Phase 0–1 — Environment & architecture
 | Item | Status | Notes |
@@ -65,10 +65,32 @@ Last update: 2026-11-24 (session 1).
 | Vector reprojection | ✅ | compared with pyproj to 1e-10 |
 | Raster calculator, clip, resample, contours | ⬜ | Phase 7 |
 
+## Phase 3 — Geological mapping & structural geology
+| Item | Status | Notes |
+|---|---|---|
+| Built-in geological schemas (10 object types) with roles, ranges, domains, conditional rules | ✅ | |
+| Custom per-project schemas (create, update, versioning) | ✅ | API only; no schema-editor UI yet |
+| New geological layer from schema | ✅ | API + UI + E2E |
+| Bind existing layer to schema (validated field mapping) | ✅ | |
+| Range/domain enforcement on edit; schema-aware attribute form | ✅ | E2E: dip 95 rejected |
+| QC report (required, conditional, domain, range, type, geometry) | ✅ | |
+| Orientation maths: conventions, quadrant parsing, pole, rake, intersection, apparent dip | ✅ | 37 reference tests |
+| Fisher statistics (mean, κ, α95), orientation tensor, Woodcock K/C, π-axis | ✅ | vMF and girdle reference tests |
+| Stereonet (equal-area/equal-angle, poles, lines, great circles, cone, girdle) | ✅ | API tested; UI in E2E |
+| Rose diagrams (axial strike/trend, dip direction) | ✅ | |
+| Stereonet ↔ map selection, SVG/JSON export | ☑️ | |
+| Orientation converter dialog (+ plane intersection) | ✅ | |
+| Strike/dip and lineation symbols rotated by attribute, dip labels | ✅ | expressions evaluated with the MapLibre engine in unit tests; orientation verified visually |
+| Fault/contact line styles by certainty; normal/thrust decorations | ☑️ | strike-slip arrows pending |
+| Lithological pattern fills (10 patterns) | ☑️ | |
+| Scale-dependent visibility | ☑️ | |
+| Density contouring (Kamb), Bingham statistics | ⬜ | |
+| Map layout composer (title, legend, scale bar, north arrow, grid, PDF/SVG/PNG) | ⬜ | **next** |
+| Stratigraphic colour tables, overturned-bedding symbol | ⬜ | |
+
 ## Later phases
 | Phase | Status |
 |---|---|
-| 3 Geological mapping (schemas, geological symbology, structural symbols, layouts/PDF) | ⬜ |
 | 4 Boreholes & cross-sections | ⬜ |
 | 5 Geophysics (first validated workflow) | ⬜ |
 | 6 3D modelling (GemPy adapter) | ⬜ |
@@ -85,5 +107,5 @@ Last update: 2026-11-24 (session 1).
 ## Known limitations (current)
 - Map display uses Web Mercator (EPSG:3857). Data storage, editing and processing use native CRSs. Polar areas above ~85° cannot be displayed.
 - Vector tiles are regenerated on every request (no tile cache yet).
-- Labels are not rendered yet: offline glyphs need to be bundled.
+- Text labels from attributes are not rendered (no glyph server); numeric dip labels are drawn as generated images.
 - Undo history is lost on page reload. The audit log on the server is permanent.

@@ -1,7 +1,7 @@
 import { Bookmark as BookmarkIcon, Trash2, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../api/client';
-import type { IdentifyResult } from '../api/types';
+import type { GeoSchema, IdentifyResult } from '../api/types';
 import { EditController } from '../map/editor';
 import { mapHolder } from '../map/mapHolder';
 import { recoverProject } from '../store/projectActions';
@@ -57,15 +57,26 @@ export function FeatureForm({ payload, onClose }: { payload: { datasetId: string
     <Modal title={`Feature attributes — ${ds?.name} #${payload.fid}`} onClose={onClose} testId="feature-form"
       footer={<><button className="btn" onClick={onClose}>Skip</button><button className="btn primary" onClick={save} data-testid="feature-form-save">Save attributes</button></>}>
       <div className="form-grid two">
-        {(ds?.metadata.fields ?? []).map((f) => (
-          <Field key={f.name} label={`${f.name} (${f.type})`}>
-            {f.type === 'boolean' ? (
+        {(ds?.metadata.fields ?? []).map((f) => {
+          const g = ds.metadata.geology as { schema: GeoSchema; field_map: Record<string, string> } | undefined;
+          const sname = g ? Object.entries(g.field_map).find(([, v]) => v === f.name)?.[0] : undefined;
+          const sf = sname ? g!.schema.fields.find((x) => x.name === sname) : undefined;
+          const hint = sf ? [sf.unit, sf.min !== null && sf.min !== undefined ? `min ${sf.min}` : '', sf.max !== null && sf.max !== undefined ? `max ${sf.max}` : '', sf.description ?? ''].filter(Boolean).join(' · ') : undefined;
+          return (
+          <Field key={f.name} label={`${f.name}${sf?.required ? ' *' : ''} (${f.type})`} hint={hint || undefined}>
+            {sf?.domain ? (
+              <select value={vals[f.name] ?? ''} onChange={(e) => setVals({ ...vals, [f.name]: e.target.value })} data-testid={`ff-${f.name}`}>
+                <option value="">—</option>{sf.domain.map((d) => <option key={d}>{d}</option>)}
+                {vals[f.name] && !sf.domain.includes(vals[f.name]) && <option>{vals[f.name]}</option>}
+              </select>
+            ) : f.type === 'boolean' ? (
               <select value={vals[f.name] ?? ''} onChange={(e) => setVals({ ...vals, [f.name]: e.target.value })}><option value="">null</option><option>true</option><option>false</option></select>
             ) : (
               <input type={f.type === 'integer' || f.type === 'real' ? 'number' : f.type === 'date' ? 'date' : 'text'} step="any" value={vals[f.name] ?? ''} onChange={(e) => setVals({ ...vals, [f.name]: e.target.value })} data-testid={`ff-${f.name}`} />
             )}
           </Field>
-        ))}
+          );
+        })}
       </div>
     </Modal>
   );

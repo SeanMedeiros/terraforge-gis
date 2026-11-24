@@ -28,8 +28,13 @@ def uid() -> str:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--url", default="http://127.0.0.1:8000")
+    ap.add_argument("--replace", action="store_true", help="delete existing demo projects first")
     a = ap.parse_args()
     c = httpx.Client(base_url=a.url, timeout=120)
+    if a.replace:
+        for pr in c.get("/api/projects").json():
+            if pr["name"].startswith("DEMO"):
+                c.delete(f"/api/projects/{pr['id']}")
     if not (SAMPLES / "synthetic_dem_utm23s.tif").exists():
         sys.exit("Run scripts/make_sample_data.py first")
 
@@ -56,6 +61,14 @@ def main() -> None:
     soils = imp(upload(SAMPLES / "synthetic_soil_samples_utm23s.csv"), name="Soil samples (synthetic)",
                 x_field="easting", y_field="northing", assign_crs="EPSG:31983")
 
+    # Bind the geological attribute schemas (fields matched by name; reported, not assumed)
+    for ds_, sid in ((struct, "builtin:structural_measurement"), (faults, "builtin:fault"), (units, "builtin:geological_unit")):
+        r = c.put(f"/api/datasets/{ds_['id']}/geology", json={"schema_id": sid}).raise_for_status().json()
+        for w in r.get("warnings", []):
+            print("schema warning:", ds_["name"], w)
+        qc = c.get(f"/api/datasets/{ds_['id']}/geology/qc").json()
+        print(f"QC {ds_['name']}: {qc['features_with_issues']}/{qc['feature_count']} with issues")
+
     run = c.post(f"/api/projects/{pid}/jobs", json={"operation": "terrain.hillshade", "inputs": {"dem": dem["id"]},
                                                     "parameters": {"azimuth": 315, "altitude": 35, "z_factor": 3,
                                                                    "output_name": "Hillshade (synthetic, z×3)"}}).raise_for_status().json()
@@ -73,21 +86,28 @@ def main() -> None:
     color = {f["properties"]["unit_code"]: f["properties"]["color"] for f in feats}
     dem_stats = dem["metadata"]["stats"][0]
 
-    def vec(ds, name, **style):
+    def vec(ds, name, filter=None, **style):
         base = {"mode": "single", "fill": "#4e79a7", "fillOpacity": 0.6, "stroke": "#222222", "strokeWidth": 1, "pointRadius": 4}
         return {"id": uid(), "type": "layer", "kind": "vector", "datasetId": ds["id"], "name": name, "visible": True,
-                "opacity": 1, "vectorStyle": {**base, **style}, "filter": None}
+                "opacity": 1, "vectorStyle": {**base, **style}, "filter": filter}
 
     layers = [
         {"id": uid(), "type": "group", "name": "Observations", "visible": True, "expanded": True, "children": [
-            vec(struct, "Structural measurements", fill="#f28e2b", pointRadius=4.5),
+            vec(struct, "Planar structures", filter={"field": "structure_type", "op": "ne", "value": "mineral_lineation"}, mode="structural", structural={
+                "convention": "dip_direction/dip", "azimuthField": "dip_direction", "inclinationField": "dip",
+                "typeField": "structure_type", "color": "#1d2a33", "size": 1, "labels": True}),
+            vec(struct, "Mineral lineations", filter={"field": "structure_type", "op": "eq", "value": "mineral_lineation"}, mode="structural", structural={
+                "convention": "trend/plunge", "azimuthField": "trend", "inclinationField": "plunge",
+                "typeField": "structure_type", "color": "#7b2cbf", "size": 1, "labels": True}),
             vec(soils, "Soil samples — Au ppm", mode="graduated", field="Au_ppm", pointRadius=4, ramp="YlOrBr",
                 classes=[{"min": 0, "max": 0.1, "color": "#fff7bc"}, {"min": 0.1, "max": 0.3, "color": "#fec44f"},
                          {"min": 0.3, "max": 1, "color": "#ec7014"}, {"min": 1, "max": 10, "color": "#8c2d04"}]),
         ]},
         {"id": uid(), "type": "group", "name": "Geology", "visible": True, "expanded": True, "children": [
-            vec(faults, "Faults", fill="#c92a2a", stroke="#c92a2a", strokeWidth=2.5),
+            vec(faults, "Faults", mode="fault", fault={"typeField": "fault_type", "certaintyField": "certainty",
+                                                       "sideField": "hanging_wall_side", "color": "#c92a2a", "width": 2.4}),
             vec(units, "Geological units", mode="categorized", field="unit_code", fillOpacity=0.55, strokeWidth=0.8,
+                patternField="pattern", patternColor="#4a4a4a",
                 categories=[{"value": u["value"], "color": color.get(u["value"], "#cccccc"), "label": u["value"]} for u in uniq]),
         ]},
         {"id": uid(), "type": "layer", "kind": "raster", "datasetId": hs_id, "name": "Hillshade", "visible": True, "opacity": 0.55,

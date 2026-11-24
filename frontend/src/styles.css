@@ -238,3 +238,17 @@ pre.wkt { white-space: pre-wrap; font-size: 11px; background: #f6f7f8; padding: 
 .toast.error { border-left-color: var(--err); }
 .toast.success { border-left-color: var(--ok); }
 .toast.warning { border-left-color: var(--warn); }
+
+/* geology */
+.structural .panel-body { padding: 8px 10px; }
+.stereonet { display: block; margin: 8px 0 4px; border: 1px solid var(--line-2); border-radius: var(--radius); }
+.type-chips { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: -4px 0 8px; }
+.chip { display: inline-flex; gap: 4px; align-items: center; font-size: 12px; }
+.chip i { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+.legend-inline { display: flex; gap: 14px; color: var(--ink-2); margin-bottom: 4px; }
+.lg-sq { display: inline-block; width: 8px; height: 8px; background: #c92a2a; margin-right: 4px; }
+.lg-tri { display: inline-block; width: 0; height: 0; border-left: 5px solid transparent; border-right: 5px solid transparent; border-bottom: 9px solid #2f6f8f; margin-right: 4px; }
+.geo-style { border: 1px solid var(--line-2); border-radius: var(--radius); padding: 8px 10px; margin: 6px 0 10px; background: #fafbfb; }
+.right-dock .structural { flex: 2; }
+.sym-swatch { width: 18px; height: 18px; flex: none; }
+.swatch.line { height: 0; border: none; border-top: 2.5px dashed; width: 16px; border-radius: 0; }

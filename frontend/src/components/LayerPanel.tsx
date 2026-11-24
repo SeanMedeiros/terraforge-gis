@@ -6,6 +6,7 @@ import { useState, type DragEvent } from 'react';
 import { api } from '../api/client';
 import type { GroupNode, LayerItem } from '../api/types';
 import { zoomToDataset } from '../store/projectActions';
+import { hexNoHash, symbolDataUrl } from '../map/geoSymbols';
 import { useStore } from '../store/store';
 
 function kindIcon(l: LayerItem, gt: string | null | undefined) {
@@ -19,6 +20,13 @@ function kindIcon(l: LayerItem, gt: string | null | undefined) {
 function Swatch({ l }: { l: LayerItem }) {
   if (l.kind !== 'vector' || !l.vectorStyle) return null;
   const s = l.vectorStyle;
+  if (s.mode === 'structural' && s.structural) {
+    const url = symbolDataUrl(`tf-sym|${s.structural.convention === 'trend/plunge' ? 'lineation' : 'foliation'}|${hexNoHash(s.structural.color)}`);
+    return url ? <img className="sym-swatch" src={url} alt="" /> : null;
+  }
+  if (s.mode === 'fault' && s.fault) {
+    return <span className="swatch line" style={{ borderColor: s.fault.color }} />;
+  }
   if (s.mode === 'categorized' && s.categories?.length) {
     return <span className="swatch multi">{s.categories.slice(0, 4).map((c, i) => <i key={i} style={{ background: c.color }} />)}</span>;
   }

@@ -7,6 +7,7 @@ import { effectiveLayers, useStore } from '../store/store';
 import { formatArea, formatLength, geodesicArea, geodesicLength, metersPerPixel } from '../utils/geo';
 import { EDIT_SOURCE, EditController, editorHolder } from './editor';
 import { styleLayerIds, syncLayers } from './layerSync';
+import { installGeoSymbols } from './geoSymbols';
 import { mapHolder, extentHistory } from './mapHolder';
 
 // MapLibre 6 runs its worker from a separate module; let Vite emit it and point MapLibre at it.
@@ -69,6 +70,7 @@ export function MapView() {
       maxPitch: 70,
       canvasContextAttributes: { preserveDrawingBuffer: true },
     });
+    installGeoSymbols(map);
     map.addControl(new ScaleControl({ maxWidth: 140, unit: 'metric' }), 'bottom-left');
     mapHolder.current = map;
     // Exposed for automated end-to-end tests and console diagnostics.

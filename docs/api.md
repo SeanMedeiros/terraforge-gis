@@ -57,3 +57,20 @@ The live, complete OpenAPI documentation is served at **`/api/docs`** (Swagger U
 - `POST /api/projects/{id}/jobs/validate`: `{operation, inputs, parameters}` → `{valid, errors, warnings}`.
 - `POST /api/projects/{id}/jobs` → 202 with the queued run.
 - `GET /api/projects/{id}/jobs`, `GET /api/jobs/{run_id}`
+
+## Geology
+- `GET /api/projects/{id}/geology/schemas`: built-in and custom schemas.
+- `POST /api/projects/{id}/geology/schemas`: `{definition}` (custom schema, validated).
+- `PUT /api/projects/{id}/geology/schemas/{schema_id}`: update a custom schema (its version is bumped).
+- `POST /api/projects/{id}/geology/layers`: `{schema_id, name, crs?}` creates an empty geological layer.
+- `PUT /api/datasets/{id}/geology`: `{schema_id, field_map?}` binds a schema (auto-matching by name when `field_map` is omitted).
+- `DELETE /api/datasets/{id}/geology`: unbinds.
+- `GET /api/datasets/{id}/geology/qc`: QC report.
+- `POST /api/geology/orientation/convert`:
+  - Body: `{text}`, or `{kind, convention, azimuth, inclination}`, optionally with `rake`.
+  - Returns every convention, the quadrant notation and the pole.
+- `POST /api/geology/orientation/intersection`: `{plane1: [dd, dip], plane2: [dd, dip]}`.
+- `GET /api/datasets/{id}/structural/fields`: field suggestions from schema roles or field names.
+- `POST /api/datasets/{id}/structural/stereonet`:
+  - Body: `{convention, azimuth_field, inclination_field, type_field?, types?, ids?, projection, great_circles, declination, rose_bin}`.
+  - Returns: projected items, Fisher and eigen statistics, the α95 cone, the girdle, rose counts, and skipped records with reasons.

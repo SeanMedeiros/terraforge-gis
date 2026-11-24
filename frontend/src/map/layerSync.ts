@@ -1,6 +1,8 @@
 import type { LayerSpecification, Map as MLMap, SourceSpecification, FilterSpecification } from 'maplibre-gl';
 import type { Dataset, LayerItem } from '../api/types';
 import { colorExpression, filterToExpression } from './styleExpr';
+import { faultLayers, patternLayer, structuralLayers } from './geoStyle';
+import { zoomForScale } from '../utils/geo';
 
 export const OVERLAY_PREFIX = 'ovl-';
 
@@ -25,21 +27,34 @@ export function buildLayer(l: LayerItem, ds: Dataset | undefined, tileVersion: n
     const hasPoint = gt.includes('Point') || gt.startsWith('Mixed') || gt === 'None' || gt === '';
     const layers: LayerSpecification[] = [];
     const common = { source: sid, 'source-layer': 'features' } as const;
+    const polyF = combine(geomFilter(['Polygon', 'MultiPolygon']), f);
     if (hasPoly) {
-      layers.push({ id: `lyr-${l.id}-fill`, type: 'fill', ...common, filter: combine(geomFilter(['Polygon', 'MultiPolygon']), f),
+      layers.push({ id: `lyr-${l.id}-fill`, type: 'fill', ...common, filter: polyF,
         paint: { 'fill-color': colorExpression(s, 'fill') as never, 'fill-opacity': s.fillOpacity * op } });
-      layers.push({ id: `lyr-${l.id}-outline`, type: 'line', ...common, filter: combine(geomFilter(['Polygon', 'MultiPolygon']), f),
+      const pat = patternLayer(l.id, s, common, polyF, op);
+      if (pat) layers.push(pat);
+      layers.push({ id: `lyr-${l.id}-outline`, type: 'line', ...common, filter: polyF,
         paint: { 'line-color': colorExpression(s, 'stroke') as never, 'line-width': s.strokeWidth, 'line-opacity': op } });
     }
     if (hasLine) {
-      layers.push({ id: `lyr-${l.id}-line`, type: 'line', ...common, filter: combine(geomFilter(['LineString', 'MultiLineString']), f),
+      if (s.mode === 'fault' && s.fault) layers.push(...faultLayers(l.id, s.fault, common, f, op));
+      else layers.push({ id: `lyr-${l.id}-line`, type: 'line', ...common, filter: combine(geomFilter(['LineString', 'MultiLineString']), f),
         layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: { 'line-color': s.mode === 'single' ? (colorExpression(s, 'stroke') as never) : (colorExpression(s, 'fill') as never), 'line-width': s.strokeWidth, 'line-opacity': op } });
     }
     if (hasPoint) {
-      layers.push({ id: `lyr-${l.id}-point`, type: 'circle', ...common, filter: combine(geomFilter(['Point', 'MultiPoint']), f),
+      if (s.mode === 'structural' && s.structural) layers.push(...structuralLayers(l.id, s.structural, common, f, op));
+      else layers.push({ id: `lyr-${l.id}-point`, type: 'circle', ...common, filter: combine(geomFilter(['Point', 'MultiPoint']), f),
         paint: { 'circle-color': colorExpression(s, 'fill') as never, 'circle-radius': s.pointRadius,
           'circle-stroke-color': s.stroke, 'circle-stroke-width': Math.max(0.5, s.strokeWidth), 'circle-opacity': op, 'circle-stroke-opacity': op } });
+    }
+    // Scale-dependent visibility (scale denominators converted at the layer's latitude)
+    if (l.minScale || l.maxScale) {
+      const lat = ds.bounds_wgs84 ? (ds.bounds_wgs84[1] + ds.bounds_wgs84[3]) / 2 : 0;
+      for (const ly of layers) {
+        if (l.minScale) (ly as { minzoom?: number }).minzoom = Math.max(0, zoomForScale(lat, l.minScale));
+        if (l.maxScale) (ly as { maxzoom?: number }).maxzoom = Math.min(24, zoomForScale(lat, l.maxScale));
+      }
     }
     return {
       sourceId: sid,
