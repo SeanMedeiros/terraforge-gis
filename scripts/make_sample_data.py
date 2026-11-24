@@ -279,6 +279,99 @@ def magnetics(out: Path, dem_path: Path, geology_path: Path) -> None:
     df.to_csv(out / "synthetic_mag_survey_utm23s.csv", index=False)
 
 
+GRAVITY_BASE = ("BASE-1", 604900.0, 7795950.0)
+
+
+def gravity(out: Path, dem_path: Path, geology_path: Path) -> float:
+    """SYNTHETIC ground gravity survey with relative meter readings, drift and base ties.
+
+    Forward model (all synthetic): density bodies built from prisms — granite (Ng) -0.12 g/cm3, 3 km thick,
+    metavolcanic belt (Pmv) +0.15 g/cm3, 1.5 km thick, both with their top at 600 m elevation — plus a regional of +0.8 mGal/km eastward.
+    Observed gravity is constructed by applying the *inverse* of the standard reductions (WGS 84 normal
+    gravity, second-order free-air, atmospheric, Bouguer slab and prism terrain correction with density 2.67,
+    1 km / 5 km zones), so that a correct reduction recovers the geological + regional anomaly.
+    Heights are ELLIPSOIDAL by construction (synthetic). Readings: meter units with calibration factor
+    1.00035, linear drift between base occupations, three daily loops starting and ending at BASE-1,
+    five repeated stations, 0.01 mGal noise. Returns the base-station gravity (mGal).
+    """
+    import sys as _s
+    _s.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
+    from pyproj import Transformer
+    from terraforge.geophysics import gravity as gr
+
+    rng = np.random.default_rng(SEED + 11)
+    units = gpd.read_file(geology_path, layer="geological_units").set_index("unit_code")
+    with rasterio.open(dem_path) as src:
+        z = src.read(1, masked=True).astype(float).filled(np.nan)
+        cell, x0, y1 = src.res[0], src.transform.c, src.transform.f
+    # stations: jittered 500 m grid avoiding the DEM NoData corner
+    pts = []
+    for x in np.arange(X0 + 400, X0 + W * RES - 300, 500.0):
+        for y in np.arange(Y0 - H * RES + 400, Y0 - 300, 500.0):
+            px, py = x + rng.uniform(-120, 120), y + rng.uniform(-120, 120)
+            c, r = int((px - x0) / cell), int((y1 - py) / cell)
+            if np.isfinite(z[r, c]):
+                pts.append((px, py, float(z[r, c])))
+    pts = np.array(pts)
+    bx, by = GRAVITY_BASE[1], GRAVITY_BASE[2]
+    bz = float(z[int((y1 - by) / cell), int((bx - x0) / cell)])
+    allp = np.vstack([pts, [[bx, by, bz]]])
+    # geological bodies as prisms (100 m columns)
+    bodies = []
+    for code, drho, zbot in (("Ng", -0.12, 3000.0), ("Pmv", 0.15, 1500.0)):
+        geom = units.loc[code, "geometry"]
+        for cx in np.arange(X0 + 50, X0 + W * RES, 100.0):
+            for cy in np.arange(Y0 - H * RES + 50, Y0, 100.0):
+                if geom.contains(Point(cx, cy)):
+                    bodies.append((cx, cy, drho, zbot))
+    bodies = np.array(bodies)
+    geol = np.zeros(len(allp))
+    for k, (px, py, pz) in enumerate(allp):
+        gz = gr.prism_gz(bodies[:, 0] - 50 - px, bodies[:, 0] + 50 - px, bodies[:, 1] - 50 - py, bodies[:, 1] + 50 - py,
+                         pz - 600.0, pz - 600.0 + bodies[:, 3], bodies[:, 2])  # top at 600 m elevation (z positive down)
+        geol[k] = float(np.sum(gz))
+    regional = 0.0008 * (allp[:, 0] - X0)
+    lon, lat = Transformer.from_crs(CRS, "EPSG:4326", always_xy=True).transform(allp[:, 0], allp[:, 1])
+    h = allp[:, 2]
+    tc, _ = gr.terrain_correction(z, x0, y1, cell, allp[:, 0], allp[:, 1], h, 2.67, 1000.0, 5000.0)
+    gobs = (gr.normal_gravity(lat) + gr.height_correction(lat, h) - gr.atmospheric_correction(h)
+            + gr.bouguer_slab(h, 2.67) - tc + geol + regional)
+    g_base = float(gobs[-1])
+    gst = gobs[:-1]
+    # three daily loops; stations in a serpentine order
+    order = np.lexsort((pts[:, 1], np.round(pts[:, 0] / 500)))
+    days = np.array_split(order, 3)
+    cf = 1.00035
+    rows = []
+    sid = {i: f"G{i + 1:03d}" for i in range(len(pts))}
+    repeats = set(rng.choice(len(pts), 5, replace=False).tolist())
+    for d, idx in enumerate(days):
+        t0 = 24.0 * d + 7.0
+        seq = [-1] + list(idx) + [i for i in idx if i in repeats] + [-1]
+        times = t0 + np.arange(len(seq)) * (9.0 / (len(seq) - 1))
+        base_off = rng.uniform(-0.05, 0.05, 2)  # meter offset at the two base occupations
+        for k, (i, t) in enumerate(zip(seq, times)):
+            frac = (t - times[0]) / (times[-1] - times[0])
+            drift = 1.20 + 0.02 * d + base_off[0] + frac * (base_off[1] - base_off[0] + 0.035 * 9.0)
+            g = g_base if i == -1 else gst[i] + rng.normal(0, 0.01)  # reading noise
+            reading = (g - g_base) / cf + 2150.0 + drift
+            x, y, e = (bx, by, bz) if i == -1 else pts[i]
+            rows.append({"STATION": GRAVITY_BASE[0] if i == -1 else sid[i], "X": round(x, 2), "Y": round(y, 2), "ELEV": round(e, 3),
+                         "TIME_H": round(t, 5), "READING": round(reading, 5), "BASE": 1 if i == -1 else 0})
+    df = pd.DataFrame(rows)
+    df["data_origin"] = "SYNTHETIC"
+    df.to_csv(out / "synthetic_gravity_stations_utm23s.csv", index=False)
+    truth = pd.DataFrame({"STATION": [sid[i] for i in range(len(pts))], "geological_mgal": np.round(geol[:-1], 5),
+                          "regional_mgal": np.round(regional[:-1], 5)})
+    truth["data_origin"] = "SYNTHETIC (model truth for validation)"
+    truth.to_csv(out / "synthetic_gravity_model_truth.csv", index=False)
+    import json as _json
+    (out / "synthetic_gravity_base.json").write_text(_json.dumps({
+        "station": GRAVITY_BASE[0], "x": bx, "y": by, "crs": CRS, "gravity_mgal": round(g_base, 4), "calibration_factor": cf,
+        "height_type": "ellipsoidal", "note": "SYNTHETIC base-station value for the synthetic survey; not a real IGSN71 tie"}, indent=1))
+    return g_base
+
+
 def main() -> None:
     out = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parents[1] / "sample-data")
     out.mkdir(parents=True, exist_ok=True)
@@ -291,6 +384,7 @@ def main() -> None:
     wgs84_geojson(out / "synthetic_outcrops_wgs84.geojson")
     drillholes(out, out / "synthetic_dem_utm23s.tif", g)
     magnetics(out, out / "synthetic_dem_utm23s.tif", g)
+    gravity(out, out / "synthetic_dem_utm23s.tif", g)
     write_readme(out)
     print(f"Synthetic sample data written to {out}")
 
@@ -312,7 +406,11 @@ def write_readme(out: Path) -> None:
         "| synthetic_mag_survey_utm23s.csv | airborne magnetic survey computed from synthetic dipole sources: E-W lines every 200 m (LINE), "
         "fiducial (FID), X/Y (EPSG:31983), sensor elevation ALT (100 m drape), TMI (nT). Field I = -36.5°, D = -22.0°, F = 23 500 nT "
         "(nominal, not IGRF). Deliberate QC issues: spikes on L1050 FID 120, L1130 FID 300, L1260 FID 77; dummy -99999 on L1100 FID 200; "
-        "400 m gap on L1190 |\n\n"
+        "400 m gap on L1190 |\n"
+        "| synthetic_gravity_stations_utm23s.csv | ground gravity survey: STATION, X/Y (EPSG:31983), ELEV (m, **ellipsoidal** by construction), "
+        "TIME_H (decimal hours), READING (relative meter units, calibration factor 1.00035), BASE (1 = base-station reading). Three daily loops "
+        "starting and ending at BASE-1 (absolute gravity in synthetic_gravity_base.json), linear drift, five repeated stations, 0.01 mGal noise |\n"
+        "| synthetic_gravity_model_truth.csv | the geological and regional gravity (mGal) used to build the survey, for validating reductions |\n\n"
         "License: CC0-1.0 (public domain dedication).\n"
     )
 

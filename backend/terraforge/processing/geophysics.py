@@ -293,6 +293,8 @@ class _DirParams(_FFTParams):
 
 
 def _field(r: Dataset, p) -> tuple[tuple[float, float], tuple[float, float] | None]:
+    if ((r.metadata_ or {}).get("geophysics") or {}).get("method") == "gravity":
+        raise OperationValidationError("Reduction to the pole/equator applies to magnetic data, not gravity")
     f = ((r.metadata_ or {}).get("geophysics") or {}).get("field") or {}
     inc = p.inclination if p.inclination is not None else f.get("inclination")
     dec = p.declination if p.declination is not None else f.get("declination")
@@ -389,3 +391,182 @@ class RegionalResidualOp(_GridFilterOp):
 
 GEOPHYSICS_OPS = (GridOp, UpwardContinuationOp, DownwardContinuationOp, VerticalDerivativeOp, HorizontalDerivativeOp,
                   AnalyticSignalOp, RTPOp, RTEOp, RegionalResidualOp)
+
+
+# ------------------------------------------------------------------ gravity reduction
+
+
+class GravityReduceParams(BaseModel):
+    density: float = Field(2.67, gt=0.5, lt=4.0, description="Reduction (Bouguer and terrain) density, g/cm³")
+    atmospheric: bool = Field(True, description="Apply the atmospheric correction (Hinze et al. 2005)")
+    terrain_dem_id: str | None = Field(None, description="DEM dataset for the terrain correction (none: simple Bouguer only)")
+    tc_inner_radius: float = Field(1000.0, gt=0, le=20000, description="Terrain correction inner zone radius (m), DEM resolution")
+    tc_outer_radius: float = Field(5000.0, gt=0, le=20000, description="Terrain correction outer radius (m), block-averaged DEM")
+    tc_outer_cell: float | None = Field(None, gt=0, description="Outer-zone cell size (m); default 4 DEM cells")
+    output_name: str | None = None
+
+
+class GravityReduceOp(Operation):
+    id = "gravity.reduce"
+    title = "Gravity reduction (free-air, Bouguer, terrain)"
+    category = "Geophysics / Gravity"
+    description = ("Drift correction of relative readings (if registered as such), WGS 84 normal gravity, second-order free-air, "
+                   "atmospheric, Bouguer slab and optional prism terrain correction. Produces a new station layer with every term.")
+    inputs = [InputSpec("survey", "vector", "Registered gravity survey (stations)", ["Point"])]
+    Params = GravityReduceParams
+    output_kind = "vector"
+    references = [
+        "NIMA (2000). TR8350.2: Department of Defense World Geodetic System 1984, 3rd ed.",
+        "Hinze, W.J. et al. (2005). New standards for reducing gravity data: the North American gravity database. Geophysics 70(4), J25-J32.",
+        "Nagy, D. (1966). The gravitational attraction of a right rectangular prism. Geophysics 31(2), 362-371.",
+    ]
+    limitations = [
+        "Bouguer slab only: the spherical-cap (Bullard B) curvature term is not applied.",
+        "Terrain correction limited to the DEM extent and the outer radius (max 20 km); flat-Earth prisms, no curvature.",
+        "Earth tides are not modelled; linear drift between base readings only, no extrapolation.",
+        "With orthometric heights and no geoid undulation the free-air anomaly is the classical (geoidal) one.",
+    ]
+
+    def validate(self, inputs, params) -> list[str]:
+        ds = inputs["survey"]
+        g = (ds.metadata_ or {}).get("geophysics") or {}
+        if g.get("method") != "gravity":
+            raise OperationValidationError("Input must be registered as a gravity survey")
+        if g.get("channel_kind") not in ("observed_gravity", "relative_reading"):
+            raise OperationValidationError("The registered channel is already an anomaly; reduction needs observed gravity or relative readings")
+        if params.tc_outer_radius < params.tc_inner_radius:
+            raise OperationValidationError("Outer radius must be >= inner radius")
+        w = []
+        if params.terrain_dem_id is None:
+            w.append("No DEM: only the simple Bouguer anomaly is computed (no terrain correction).")
+        return w
+
+    def execute(self, ctx: ExecContext, params) -> list[Dataset]:
+        import pandas as pd
+        from sqlalchemy import text as sqltext
+
+        from ..geophysics import gravity as gr
+        from ..services.export import dataset_gdf
+        from ..services.importers import _finish_vector_derived
+
+        ds = ctx.inputs["survey"]
+        g = ds.metadata_["geophysics"]
+        gi = g["gravity"]
+        gdf = dataset_gdf(ctx.db, ds)
+        lat = dict(ctx.db.execute(sqltext("SELECT id, ST_Y(geom_wgs84) FROM features WHERE dataset_id = :d"), {"d": str(ds.id)}).all())
+        gdf["_lat"] = gdf["tf_fid"].map(lat).astype(float)
+
+        def num(col):
+            return pd.to_numeric(gdf[col], errors="coerce").to_numpy(dtype=float) if col else None
+
+        val = num(g["channel"])
+        elev = num(gi["elevation_field"])
+        notes: list[str] = []
+        info: dict = {}
+        if g["channel_kind"] == "relative_reading":
+            traw = gdf[gi["time_field"]]
+            t = pd.to_numeric(traw, errors="coerce")
+            if t.isna().all():
+                dt = pd.to_datetime(traw, errors="coerce", utc=True)
+                t = (dt - dt.min()).dt.total_seconds() / 3600.0
+                notes.append("Times parsed as date-times; drift rates are per hour.")
+            base = gdf[gi["base_field"]].astype(str).str.strip().str.lower().isin(["1", "true", "yes", "y", "t", "base"])
+            try:
+                gobs, info = gr.drift_correct(t.to_numpy(dtype=float), val, base.to_numpy(), gi["base_gravity_mgal"], gi.get("calibration_factor") or 1.0)
+            except gr.GravityError as exc:
+                raise OperationValidationError(str(exc)) from exc
+            if info["outside_base_span"]:
+                ctx.warnings.append(f"{info['outside_base_span']} reading(s) outside the time span of the base occupations: left blank (no extrapolation).")
+        else:
+            gobs = val
+        ctx.progress(0.15, "Normal gravity and corrections")
+        if gi["height_type"] == "orthometric" and gi.get("geoid_field"):
+            h = elev + num(gi["geoid_field"])
+            notes.append("Ellipsoidal height h = H + N used for normal gravity and corrections.")
+        else:
+            h = elev
+            if gi["height_type"] == "orthometric":
+                notes.append("Orthometric heights without geoid undulation: classical (geoidal) free-air anomaly.")
+        gamma = gr.normal_gravity(gdf["_lat"].to_numpy())
+        hc = gr.height_correction(gdf["_lat"].to_numpy(), h)
+        atm = gr.atmospheric_correction(h) if params.atmospheric else np.zeros_like(h)
+        faa = gobs - (gamma + hc) + atm
+        bc = gr.bouguer_slab(h, params.density)
+        sba = faa - bc
+        tc = None
+        if params.terrain_dem_id:
+            dem = ctx.db.get(Dataset, uuid.UUID(params.terrain_dem_id))
+            if dem is None or dem.kind != "raster" or dem.project_id != ctx.project.id:
+                raise OperationValidationError("Terrain DEM not found in this project")
+            with rasterio.open(abs_from_data(dem.storage_path)) as src:
+                dcrs = CRS.from_wkt(src.crs.to_wkt())
+                if not dcrs.is_projected:
+                    raise OperationValidationError("The terrain DEM must be in a projected CRS (metres)")
+                if abs(abs(src.transform.a) - abs(src.transform.e)) > 1e-6 * abs(src.transform.a):
+                    raise OperationValidationError("The terrain DEM must have square cells")
+                z = src.read(1, masked=True).astype("float64").filled(np.nan)
+                cell, x0, y1 = abs(src.transform.a), src.transform.c, src.transform.f
+            from ..services.crs_service import transformer
+
+            sx = np.array([p.x for p in gdf.geometry])
+            sy = np.array([p.y for p in gdf.geometry])
+            scrs = CRS.from_wkt(ds.crs_wkt)
+            if scrs != dcrs:
+                sx, sy = (np.asarray(a) for a in transformer(scrs, dcrs).transform(sx, sy))
+            ok = np.isfinite(elev)
+            tc = np.full(len(gdf), np.nan)
+            vals, tinfo = gr.terrain_correction(z, x0, y1, cell, sx[ok], sy[ok], elev[ok], params.density, params.tc_inner_radius,
+                                                params.tc_outer_radius, params.tc_outer_cell,
+                                                progress=lambda f: ctx.progress(0.2 + 0.7 * f, "Terrain correction"))
+            tc[ok] = vals
+            info["terrain"] = tinfo | {"dem_id": str(dem.id), "dem_name": dem.name}
+            # station elevation vs DEM (vertical datum / position check)
+            col = np.clip(((sx - x0) / cell).astype(int), 0, z.shape[1] - 1)
+            row = np.clip(((y1 - sy) / cell).astype(int), 0, z.shape[0] - 1)
+            mis = np.abs(z[row, col] - elev)
+            nbad = int(np.nansum(mis > 10))
+            info["terrain"]["station_dem_misfit_m"] = {"median": float(np.nanmedian(mis)), "max": float(np.nanmax(mis))}
+            if nbad:
+                ctx.warnings.append(f"{nbad} station(s) differ from the DEM by more than 10 m (position, DEM resolution or vertical datum): check before trusting the terrain correction.")
+            notes.append("Terrain correction uses station elevations as given against DEM heights (same vertical datum assumed).")
+            if tinfo["skipped_nodata_cells"]:
+                ctx.warnings.append(f"{tinfo['skipped_nodata_cells']} DEM NoData cell(s) inside the correction radius were skipped.")
+        cba = sba + tc if tc is not None else None
+        out = gdf.drop(columns=["tf_fid", "_lat"]).copy()
+        r3 = lambda a: np.round(a, 4)  # noqa: E731
+        out["g_obs_mgal"] = r3(gobs)
+        out["h_used_m"] = r3(h)
+        out["gamma_mgal"] = r3(gamma)
+        out["fa_corr_mgal"] = r3(-hc)
+        out["atm_corr_mgal"] = r3(atm)
+        out["faa_mgal"] = r3(faa)
+        out["bouguer_corr_mgal"] = r3(bc)
+        out["sba_mgal"] = r3(sba)
+        if tc is not None:
+            out["tc_mgal"] = r3(tc)
+            out["cba_mgal"] = r3(cba)
+        # repeat stations
+        if gi.get("station_field"):
+            st = out.assign(_g=gobs).groupby(gdf[gi["station_field"]].astype(str))["_g"]
+            rep = st.agg(["count", "std", lambda s: s.max() - s.min()])
+            rep = rep[rep["count"] > 1]
+            if len(rep):
+                info["repeats"] = {"n_stations": int(len(rep)), "max_range_mgal": round(float(rep.iloc[:, 2].max()), 4),
+                                   "mean_std_mgal": round(float(rep["std"].mean()), 4)}
+        reduction = {"density_g_cm3": params.density, "atmospheric": params.atmospheric, "normal_gravity": "WGS 84 Somigliana (TR8350.2)",
+                     "free_air": "second order, Hinze et al. 2005", "bouguer": "infinite slab (no Bullard B)",
+                     "height_type": gi["height_type"], "notes": notes, **info}
+        nd = Dataset(id=uuid.uuid4(), project_id=ctx.project.id, kind="vector", data_status="processed",
+                     name=params.output_name or f"{ds.name} — reduced (ρ {params.density:g})", source_format="derived")
+        meta = {"derived_from": str(ds.id),
+                "geophysics": {**{k: g.get(k) for k in ("method", "units", "line_field", "order_field", "survey")}, "gravity": gi,
+                               "channel": "cba_mgal" if tc is not None else "sba_mgal", "channel_kind": "bouguer_anomaly", "units": "mGal",
+                               "data_status": "processed", "field": None, "reduction": reduction,
+                               "quantity": "complete Bouguer anomaly" if tc is not None else "simple Bouguer anomaly"}}
+        nd = _finish_vector_derived(ctx.db, ctx.project, nd, out, CRS.from_wkt(ds.crs_wkt), "inherited", ctx.run_id, meta)
+        for n_ in notes:
+            ctx.warnings.append(n_)
+        return [nd]
+
+
+GEOPHYSICS_OPS = GEOPHYSICS_OPS + (GravityReduceOp,)

@@ -1,0 +1,10 @@
+{
+ "station": "BASE-1",
+ "x": 604900.0,
+ "y": 7795950.0,
+ "crs": "EPSG:31983",
+ "gravity_mgal": 978443.9362,
+ "calibration_factor": 1.00035,
+ "height_type": "ellipsoidal",
+ "note": "SYNTHETIC base-station value for the synthetic survey; not a real IGSN71 tie"
+}

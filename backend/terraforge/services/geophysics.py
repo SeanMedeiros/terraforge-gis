@@ -15,8 +15,8 @@ from ..geophysics import survey as sv
 from ..models import Dataset, utcnow
 from .provenance import record_completed_run
 
-IMPLEMENTED_METHODS = ("magnetics",)
-PLANNED_METHODS = ("gravity", "resistivity_ip", "electromagnetics", "seismic", "radiometrics")
+IMPLEMENTED_METHODS = ("magnetics", "gravity")
+PLANNED_METHODS = ("resistivity_ip", "electromagnetics", "seismic", "radiometrics")
 
 
 class SurveyInfo(BaseModel):
@@ -40,16 +40,35 @@ class FieldInfo(BaseModel):
     epoch: str | None = Field(None, max_length=32)
 
 
+class GravityInfo(BaseModel):
+    elevation_field: str = Field(..., description="Station elevation (m)")
+    height_type: Literal["ellipsoidal", "orthometric"] = Field(..., description="Elevations above the ellipsoid or above the geoid (sea level)")
+    geoid_field: str | None = Field(None, description="Geoid undulation N (m); with orthometric heights h = H + N")
+    station_field: str | None = Field(None, description="Station identifier (repeat readings are compared)")
+    time_field: str | None = Field(None, description="Reading time (decimal hours or ISO date-time) for drift correction")
+    base_field: str | None = Field(None, description="Flag (1/true/yes) marking base-station readings")
+    base_gravity_mgal: float | None = Field(None, gt=900000, lt=1000000, description="Absolute gravity at the base station (mGal)")
+    calibration_factor: float = Field(1.0, gt=0.5, lt=1.5, description="Meter calibration factor applied to relative readings")
+    datum: str | None = Field(None, max_length=128, description="Gravity datum / base tie, e.g. 'IGSN71 via base X'")
+
+
+MAG_KINDS = ("total_field", "anomaly")
+GRAV_KINDS = ("observed_gravity", "relative_reading", "free_air_anomaly", "bouguer_anomaly")
+
+
 class GeophysicsIn(BaseModel):
-    method: str = Field(..., description="Geophysical method; only 'magnetics' is implemented")
+    method: str = Field(..., description="Geophysical method: 'magnetics' or 'gravity'")
     channel: str = Field(..., description="Field holding the measured values")
-    channel_kind: Literal["total_field", "anomaly"] = Field(..., description="Total magnetic intensity or an anomaly (IGRF removed)")
+    channel_kind: Literal["total_field", "anomaly", "observed_gravity", "relative_reading", "free_air_anomaly", "bouguer_anomaly"] = Field(
+        ..., description="Magnetics: total field / anomaly. Gravity: observed (absolute) gravity, relative meter reading, or an anomaly")
     units: str = Field("nT", max_length=32)
     line_field: str | None = Field(None, description="Field with the line number (None: one line)")
     order_field: str | None = Field(None, description="Fiducial/time field for along-line order (None: storage order)")
     data_status: Literal["raw", "corrected", "processed"] = "raw"
     survey: SurveyInfo = Field(default_factory=SurveyInfo)
     field: FieldInfo | None = None
+    gravity: GravityInfo | None = None
+    reduction: dict | None = Field(None, description="Set by TerraForge on reduced gravity layers (read-only provenance)")
 
 
 class QCIn(BaseModel):
@@ -72,7 +91,7 @@ def _fields(ds: Dataset) -> dict[str, str]:
 def register(db: Session, ds: Dataset, body: GeophysicsIn) -> dict:
     if body.method not in IMPLEMENTED_METHODS:
         if body.method in PLANNED_METHODS:
-            raise GeophysicsError(f"Method '{body.method}' is planned but not implemented yet; only magnetics is available")
+            raise GeophysicsError(f"Method '{body.method}' is planned but not implemented yet; magnetics and gravity are available")
         raise GeophysicsError(f"Unknown method '{body.method}'")
     if ds.kind != "vector" or not (ds.geometry_type or "").endswith("Point"):
         raise GeophysicsError("A survey must be a point layer (stations or line samples)")
@@ -80,7 +99,22 @@ def register(db: Session, ds: Dataset, body: GeophysicsIn) -> dict:
     if crs is None or not crs.is_projected:
         raise GeophysicsError("Survey coordinates must be in a projected CRS (metres). Reproject the layer first (Processing ▸ Reproject vector layer).")
     f = _fields(ds)
-    for name, need_num in ((body.channel, True), (body.line_field, False), (body.order_field, True)):
+    checks = [(body.channel, True), (body.line_field, False), (body.order_field, True)]
+    if body.method == "magnetics":
+        if body.channel_kind not in MAG_KINDS:
+            raise GeophysicsError(f"Channel kind '{body.channel_kind}' is not a magnetic quantity")
+        body.gravity = None
+    else:
+        if body.channel_kind not in GRAV_KINDS:
+            raise GeophysicsError(f"Channel kind '{body.channel_kind}' is not a gravity quantity")
+        gi = body.gravity
+        if gi is None:
+            raise GeophysicsError("Gravity surveys need the gravity section (elevation field and height type)")
+        body.field = None
+        checks += [(gi.elevation_field, True), (gi.geoid_field, True), (gi.station_field, False), (gi.time_field, False), (gi.base_field, False)]
+        if body.channel_kind == "relative_reading" and not (gi.time_field and gi.base_field and gi.base_gravity_mgal):
+            raise GeophysicsError("Relative readings need a time field, a base-station flag field and the base-station gravity for the drift correction")
+    for name, need_num in checks:
         if name is None:
             continue
         if name not in f:
@@ -97,11 +131,17 @@ def register(db: Session, ds: Dataset, body: GeophysicsIn) -> dict:
     ds.metadata_ = meta
     ds.data_status = body.data_status
     warnings = []
-    if body.field is None:
+    if body.method == "gravity":
+        gi = body.gravity
+        if gi.height_type == "orthometric" and not gi.geoid_field:
+            warnings.append("Orthometric heights without geoid undulation: the free-air anomaly will be the classical (geoidal) one; the indirect effect is not applied.")
+        if body.channel_kind == "relative_reading":
+            warnings.append("Earth tides are not modelled: readings are assumed tide-corrected by the meter (or the tide is absorbed by the linear drift).")
+    elif body.field is None:
         warnings.append("No geomagnetic field direction given: reduction to the pole/equator will require it as a parameter.")
     elif abs(body.field.inclination) < 20:
         warnings.append(f"Low magnetic latitude (I = {body.field.inclination:g}°): reduction to the pole is unstable; consider RTE or the analytic signal.")
-    if body.channel_kind == "total_field" and body.data_status == "raw":
+    if body.method == "magnetics" and body.channel_kind == "total_field" and body.data_status == "raw":
         warnings.append("Raw total field: diurnal correction, levelling and IGRF removal are not performed by TerraForge (state them in 'processing_applied').")
     return {"geophysics": g, "warnings": warnings}
 
