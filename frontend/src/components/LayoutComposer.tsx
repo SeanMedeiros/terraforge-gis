@@ -1,6 +1,8 @@
-import { Download, FileImage, FileText, Loader2, RefreshCw, Trash2, X } from 'lucide-react';
+import { Download, FileImage, FileText, Loader2, Move, Plus, RefreshCw, RotateCcw, Trash2, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import type { LayoutDoc } from '../api/types';
+import type { LayoutAnnotation, LayoutDoc } from '../api/types';
+import { ELEMENT_LABEL, MIN_SIZE, annotationBox, clampRect, type ElementKey } from '../layout/compose';
+import type { Rect } from '../layout/geometry';
 import { niceScale } from '../layout/geometry';
 import { defaultSources, exportPdf, exportPng, exportSvg, renderLayout, type RenderResult } from '../layout/render';
 import { mapHolder } from '../map/mapHolder';
@@ -36,10 +38,10 @@ export function LayoutComposer({ payload, onClose }: { payload?: { layoutId?: st
   const [src, setSrc] = useState<string | null>(null);
   const set = (p: Partial<LayoutDoc>) => setL((x) => ({ ...x, ...p }));
 
-  const refresh = async () => {
+  const refresh = async (doc: LayoutDoc = L) => {
     setBusy('preview');
     try {
-      const r = await renderLayout(L, 110);
+      const r = await renderLayout(doc, 110);
       setPreview(r);
       if (imgUrl.current) URL.revokeObjectURL(imgUrl.current);
       imgUrl.current = URL.createObjectURL(new Blob([r.svg], { type: 'image/svg+xml' }));
@@ -61,6 +63,19 @@ export function LayoutComposer({ payload, onClose }: { payload?: { layoutId?: st
     } catch (e) { st.toast('error', `Export failed: ${(e as Error).message}`); } finally { setBusy(null); }
   };
 
+  /** Apply a layout change and re-render the preview (positions and annotations). */
+  const commit = (next: LayoutDoc) => { setL(next); void refresh(next); };
+  const [arrange, setArrange] = useState(true);
+  const visible: Record<ElementKey, boolean> = {
+    frame: true, title: true, legend: L.show.legend, info: true, northArrow: L.show.northArrow, scaleBar: L.show.scaleBar,
+  };
+  const addAnnotation = () => {
+    const pg = preview?.page ?? { w: 420, h: 297 };
+    const a: LayoutAnnotation = { id: newId(), text: 'New text', x: Math.round(pg.w / 2 - 15), y: Math.round(pg.h / 2), size: 10, bold: false, color: '#1d1d1d', rotate: 0 };
+    commit({ ...L, annotations: [...(L.annotations ?? []), a] });
+  };
+  const setAnn = (id: string, patch: Partial<LayoutAnnotation>) => setL((x) => ({ ...x, annotations: (x.annotations ?? []).map((a) => (a.id === id ? { ...a, ...patch } : a)) }));
+
   const save = () => { st.saveLayout(L); st.toast('success', `Layout "${L.name}" stored in the project (save the project to persist)`); };
 
   return (
@@ -69,7 +84,7 @@ export function LayoutComposer({ payload, onClose }: { payload?: { layoutId?: st
         <strong>Layout composer</strong>
         <input className="composer-name" value={L.name} onChange={(e) => set({ name: e.target.value })} />
         <span className="sb-spacer" />
-        <button className="btn" onClick={refresh} disabled={!!busy} data-testid="layout-refresh">{busy === 'preview' ? <Loader2 size={14} className="spin" /> : <RefreshCw size={14} />} Refresh preview</button>
+        <button className="btn" onClick={() => refresh()} disabled={!!busy} data-testid="layout-refresh">{busy === 'preview' ? <Loader2 size={14} className="spin" /> : <RefreshCw size={14} />} Refresh preview</button>
         <button className="btn" onClick={() => doExport('pdf')} disabled={!!busy} data-testid="export-pdf">{busy === 'pdf' ? <Loader2 size={14} className="spin" /> : <FileText size={14} />} PDF</button>
         <button className="btn" onClick={() => doExport('svg')} disabled={!!busy} data-testid="export-svg">{busy === 'svg' ? <Loader2 size={14} className="spin" /> : <Download size={14} />} SVG</button>
         <button className="btn" onClick={() => doExport('png')} disabled={!!busy} data-testid="export-png">{busy === 'png' ? <Loader2 size={14} className="spin" /> : <FileImage size={14} />} PNG</button>
@@ -105,6 +120,26 @@ export function LayoutComposer({ payload, onClose }: { payload?: { layoutId?: st
           </div>
           <Field label="Data sources" hint="Pre-filled from the visible layers"><textarea rows={3} value={L.sources} onChange={(e) => set({ sources: e.target.value })} /></Field>
           <Field label="Notes"><textarea rows={2} value={L.notes} onChange={(e) => set({ notes: e.target.value })} /></Field>
+          <h4>Arrangement</h4>
+          <div className="row gap wrap">
+            <label className="check small"><input type="checkbox" checked={arrange} onChange={(e) => setArrange(e.target.checked)} data-testid="layout-arrange" /> <Move size={13} /> move and resize elements on the page</label>
+            <button className="btn small" disabled={!L.items || !Object.keys(L.items).length} onClick={() => commit({ ...L, items: {} })} data-testid="layout-reset-positions"><RotateCcw size={13} /> Automatic arrangement</button>
+          </div>
+          <p className="muted small">Drag a box to move it and its corner to resize it (1 mm steps). Resizing the map frame changes the area shown; the scale stays 1:{L.scale}.</p>
+          <h4>Text annotations</h4>
+          {(L.annotations ?? []).map((a) => (
+            <div key={a.id} className="annot-row" data-testid={`annot-${a.id}`}>
+              <textarea rows={2} value={a.text} onChange={(e) => setAnn(a.id, { text: e.target.value })} data-testid="annot-text" />
+              <div className="row gap wrap small">
+                <label>pt <input type="number" min={4} max={72} value={a.size} onChange={(e) => setAnn(a.id, { size: Number(e.target.value) || 10 })} style={{ width: 52 }} /></label>
+                <label>rotation ° <input type="number" min={-180} max={180} value={a.rotate} onChange={(e) => setAnn(a.id, { rotate: Number(e.target.value) || 0 })} style={{ width: 56 }} /></label>
+                <label className="check"><input type="checkbox" checked={a.bold} onChange={(e) => setAnn(a.id, { bold: e.target.checked })} /> bold</label>
+                <input type="color" value={a.color} onChange={(e) => setAnn(a.id, { color: e.target.value })} />
+                <button className="icon-btn" title="Delete annotation" onClick={() => commit({ ...L, annotations: (L.annotations ?? []).filter((x) => x.id !== a.id) })}><Trash2 size={13} /></button>
+              </div>
+            </div>
+          ))}
+          <button className="btn small" onClick={addAnnotation} data-testid="annot-add"><Plus size={13} /> Add text</button>
           <h4>Elements</h4>
           <div className="checks small">
             {(['legend', 'northArrow', 'scaleBar', 'crsInfo'] as const).map((k) => (
@@ -135,9 +170,74 @@ export function LayoutComposer({ payload, onClose }: { payload?: { layoutId?: st
         </div>
         <div className="composer-preview">
           {busy === 'preview' && !src && <div className="muted"><Loader2 className="spin" size={18} /> Rendering…</div>}
-          {src && <img src={src} alt="Layout preview" data-testid="layout-preview" style={{ aspectRatio: `${preview?.page.w} / ${preview?.page.h}` }} />}
+          {src && preview && (
+            <div className="composer-page" style={{ aspectRatio: `${preview.page.w} / ${preview.page.h}` }}>
+              <img src={src} alt="Layout preview" data-testid="layout-preview" />
+              {arrange && (
+                <ArrangeOverlay page={preview.page} rects={preview.rects} visible={visible} annotations={L.annotations ?? []}
+                  onRect={(k, r) => commit({ ...L, items: { ...(L.items ?? {}), [k]: r } })}
+                  onAnnotation={(id, x, y) => commit({ ...L, annotations: (L.annotations ?? []).map((a) => (a.id === id ? { ...a, x, y } : a)) })} />
+              )}
+            </div>
+          )}
         </div>
       </div>
+    </div>
+  );
+}
+
+type Drag = { key: string; mode: 'move' | 'resize'; start: [number, number]; orig: Rect; cur: Rect } | null;
+
+/** Boxes over the preview, in page millimetres scaled to the preview's width. */
+function ArrangeOverlay({ page, rects, visible, annotations, onRect, onAnnotation }: {
+  page: { w: number; h: number }; rects: Record<ElementKey, Rect>; visible: Record<ElementKey, boolean>; annotations: LayoutAnnotation[];
+  onRect: (k: ElementKey, r: Rect) => void; onAnnotation: (id: string, x: number, y: number) => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [drag, setDrag] = useState<Drag>(null);
+  const k = () => (ref.current?.clientWidth ?? 1) / page.w; // px per mm
+  const begin = (e: React.PointerEvent, key: string, mode: 'move' | 'resize', orig: Rect) => {
+    e.preventDefault();
+    e.stopPropagation();
+    (e.target as Element).setPointerCapture(e.pointerId);
+    setDrag({ key, mode, start: [e.clientX, e.clientY], orig, cur: orig });
+  };
+  const move = (e: React.PointerEvent) => {
+    if (!drag) return;
+    const s = k();
+    const dx = Math.round((e.clientX - drag.start[0]) / s);
+    const dy = Math.round((e.clientY - drag.start[1]) / s);
+    const o = drag.orig;
+    const raw = drag.mode === 'move' ? { ...o, x: o.x + dx, y: o.y + dy } : { ...o, w: o.w + dx, h: o.h + dy };
+    const min = (MIN_SIZE as Record<string, [number, number]>)[drag.key] ?? [3, 3];
+    setDrag({ ...drag, cur: clampRect(raw, page, min) });
+  };
+  const end = () => {
+    if (!drag) return;
+    const r = { x: Math.round(drag.cur.x), y: Math.round(drag.cur.y), w: Math.round(drag.cur.w), h: Math.round(drag.cur.h) };
+    const moved = JSON.stringify(r) !== JSON.stringify(drag.orig);
+    if (moved) {
+      if (drag.key.startsWith('annot:')) onAnnotation(drag.key.slice(6), r.x, r.y);
+      else onRect(drag.key as ElementKey, r);
+    }
+    setDrag(null);
+  };
+  const box = (key: string, r: Rect, label: string, resizable: boolean) => {
+    const cur = drag?.key === key ? drag.cur : r;
+    const s = k();
+    return (
+      <div key={key} className={`arrange-box${drag?.key === key ? ' active' : ''}`} data-testid={`arrange-${key}`} title={label}
+        style={{ left: cur.x * s, top: cur.y * s, width: cur.w * s, height: cur.h * s }}
+        onPointerDown={(e) => begin(e, key, 'move', r)}>
+        <span className="arrange-label">{label}{drag?.key === key ? ` · ${Math.round(cur.x)}, ${Math.round(cur.y)} mm${resizable ? ` · ${Math.round(cur.w)}×${Math.round(cur.h)}` : ''}` : ''}</span>
+        {resizable && <span className="arrange-handle" data-testid={`arrange-${key}-resize`} onPointerDown={(e) => begin(e, key, 'resize', r)} />}
+      </div>
+    );
+  };
+  return (
+    <div ref={ref} className="arrange-overlay" onPointerMove={move} onPointerUp={end} onPointerCancel={end} data-testid="arrange-overlay">
+      {(Object.keys(rects) as ElementKey[]).filter((key) => visible[key]).map((key) => box(key, rects[key], ELEMENT_LABEL[key], true))}
+      {annotations.map((a) => box(`annot:${a.id}`, annotationBox(a), 'Text', false))}
     </div>
   );
 }

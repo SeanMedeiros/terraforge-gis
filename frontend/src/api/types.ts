@@ -260,7 +260,12 @@ export interface LayoutDoc {
   grid: { show: boolean; crs: string; interval: number | null };
   show: { legend: boolean; northArrow: boolean; scaleBar: boolean; crsInfo: boolean };
   exportDpi: number;
+  /** Positions chosen by the user (mm from the page's top-left); absent elements use the template's arrangement. */
+  items?: Partial<Record<'frame' | 'title' | 'legend' | 'info' | 'northArrow' | 'scaleBar', { x: number; y: number; w: number; h: number }>>;
+  annotations?: LayoutAnnotation[];
 }
+
+export interface LayoutAnnotation { id: string; text: string; x: number; y: number; size: number; bold: boolean; color: string; rotate: number }
 
 export interface ProjectStateDoc {
   layouts?: LayoutDoc[];

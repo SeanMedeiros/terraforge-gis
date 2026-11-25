@@ -41,13 +41,41 @@ If the requested DPI × frame size exceeds the GPU renderbuffer limit, the frame
 - Meridian convergence and point scale factor come from PROJ (`Proj.get_factors`). Tests: zero convergence and k₀ = 0.9996 on the UTM central meridian; |γ| ≈ Δλ·sin φ one degree off it.
 - Grid lines: points along each line are checked against an independent pyproj transformation to 1 mm.
 
+## Arrangement and annotations
+
+The template places the map frame, title, legend, information block, north arrow and scale bar automatically.
+
+**Moving and resizing elements** (*Arrangement*, on by default):
+- Each element is a box over the preview: drag it to move it, and drag its corner to resize it, in 1 mm steps.
+- Positions are stored as millimetres from the page's top-left corner. Boxes are kept on the page with a minimum
+  size.
+- *Automatic arrangement* discards all stored positions.
+
+**How each element fits its box**:
+
+| Element | Behaviour in its box |
+|---|---|
+| Map frame | Resizing changes the area shown; the **scale stays the one entered**. Verified: at 1:25 000 the 1000 m grid lines remain 40.0 mm apart after the frame is shrunk. |
+| Scale bar | Chooses the longest round length that fits the box. |
+| North arrow | Scales with the box height. |
+| Legend | Rows shrink down to 3.4 mm; entries that still do not fit are omitted with a printed notice and a composer warning. |
+| Title, information | Wrapped to the box width; a box too small for its text produces a warning. |
+
+**Text annotations** (*Add text*) are free texts with:
+- several lines;
+- size in typographic points;
+- bold, colour and rotation.
+
+They are dragged on the page like the other elements.
+
 ## Persistence
 
-Layouts are stored in the project document (`state.layouts`) with page settings, centre, scale, texts, grid options and element switches. They are saved with the project and reopened from the *Layout* menu.
+Layouts are stored in the project document (`state.layouts`) with page settings, centre, scale, texts, grid options,
+element switches, element positions (`items`) and annotations. They are saved with the project and reopened from the *Layout* menu.
 
 ## Limitations
 
-- Fixed templates: elements cannot yet be freely positioned or resized.
+- No alignment guides or snapping between elements (positions snap to 1 mm only).
 - Rotated map frames are not supported.
 - No overview/inset map. No multi-page atlas.
 - Attribute text labels on the map are not rendered (no glyph server). Dip and plunge values are.

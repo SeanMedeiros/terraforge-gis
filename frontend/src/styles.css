@@ -301,3 +301,15 @@ tr.selected td { background: #e5dbff; }
 .user-menu .menu-drop.right { left: auto; right: 0; }
 .menu-head { padding: 6px 10px 8px; font-size: 12px; border-bottom: 1px solid var(--line-2); margin-bottom: 4px; }
 .start-top { display: flex; align-items: center; justify-content: space-between; }
+
+/* ---------- layout composer: free arrangement */
+.composer-page { position: relative; width: 100%; max-width: 100%; margin: 16px 0; flex-shrink: 0; }
+.composer-page > img { position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; display: block; box-shadow: 0 1px 6px rgba(0,0,0,.18); background: #fff; }
+.arrange-overlay { position: absolute; inset: 0; }
+.arrange-box { position: absolute; border: 1px dashed rgba(29, 95, 140, .75); background: rgba(29, 95, 140, .04); cursor: move; touch-action: none; }
+.arrange-box:hover, .arrange-box.active { border-style: solid; background: rgba(29, 95, 140, .10); }
+.arrange-label { display: none; position: absolute; left: 0; top: -15px; z-index: 2; font-size: 10px; color: #1d5f8c; background: rgba(255,255,255,.85); padding: 0 3px; white-space: nowrap; pointer-events: none; }
+.arrange-box:hover .arrange-label, .arrange-box.active .arrange-label { display: block; }
+.arrange-handle { position: absolute; right: -5px; bottom: -5px; width: 10px; height: 10px; background: #1d5f8c; border: 1px solid #fff; cursor: nwse-resize; }
+.annot-row { border: 1px solid var(--line-2); border-radius: var(--radius); padding: 6px; margin-bottom: 6px; display: flex; flex-direction: column; gap: 4px; }
+.annot-row textarea { width: 100%; }

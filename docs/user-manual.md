@@ -136,8 +136,12 @@ Click points to select the features on the map, and export the plots as SVG and 
 1. Choose the page and the print scale. *Use map centre* centres the frame on the current view.
 2. Fill in the title, author, sources and notes.
 3. Choose the grid CRS and interval.
-4. *Refresh preview*, then export to **PDF**, **SVG** or **PNG**.
-5. *Store in project* keeps the layout; save the project to persist it.
+4. *Refresh preview*. With *Arrangement* on, every element is a box on the preview: drag it to move it and drag
+   its corner to resize it. The map frame keeps the chosen scale when resized: the area shown changes instead.
+   *Add text* places a free annotation (size in pt, bold, colour, rotation), which can be dragged too.
+   *Automatic arrangement* restores the template.
+5. Export to **PDF**, **SVG** or **PNG**.
+6. *Store in project* keeps the layout, including positions and annotations; save the project to persist it.
 
 The legend follows the visible layers and their current styles. See [map-layouts.md](map-layouts.md) for the accuracy notes and limitations.
 

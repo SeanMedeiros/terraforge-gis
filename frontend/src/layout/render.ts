@@ -4,20 +4,21 @@ import { api } from '../api/client';
 import type { LayoutDoc } from '../api/types';
 import { patternSwatchDataUrl } from '../map/geoSymbols';
 import { effectiveLayers, useStore } from '../store/store';
-import { composeSvg, setPatternFactory, type GridData } from './compose';
-import { mercatorScaleVariation, template } from './geometry';
+import { composeLayout, frameRect, setPatternFactory, type ElementKey, type GridData } from './compose';
+import { mercatorScaleVariation, template, type Rect } from './geometry';
 import { buildLegend } from './legend';
 import { printableStyle, renderMap } from './mapRender';
 
 setPatternFactory(patternSwatchDataUrl);
 
-export interface RenderResult { svg: string; warnings: string[]; effectiveDpi: number; page: { w: number; h: number } }
+export interface RenderResult { svg: string; warnings: string[]; effectiveDpi: number; page: { w: number; h: number }; rects: Record<ElementKey, Rect> }
 
 /** Render a layout to a self-contained SVG string (map frame embedded as a PNG at `dpi`). */
 export async function renderLayout(layout: LayoutDoc, dpi: number, format: 'png' | 'jpeg' = 'png'): Promise<RenderResult> {
   const st = useStore.getState();
   const t = template(layout.page.size, layout.page.orientation);
-  const map = await renderMap({ style: printableStyle(), widthMm: t.frame.w, heightMm: t.frame.h, dpi, center: layout.center, scale: layout.scale, format });
+  const fr = frameRect(layout, t);
+  const map = await renderMap({ style: printableStyle(), widthMm: fr.w, heightMm: fr.h, dpi, center: layout.center, scale: layout.scale, format });
   const warnings = [...map.warnings];
   try {
     let grid: GridData | null = null;
@@ -36,14 +37,15 @@ export async function renderLayout(layout: LayoutDoc, dpi: number, format: 'png'
     const used = visible.map((l) => (l.datasetId ? st.datasets[l.datasetId] : undefined)).filter(Boolean);
     const synthetic = used.some((d) => /synthetic/i.test(`${d!.name} ${d!.source_filename ?? ''}`)) || /synthetic/i.test(st.project?.name ?? '');
     const health = await api.health().catch(() => null);
-    const svg = composeSvg({
+    const comp = composeLayout({
       layout, t, mapImage: map.dataUrl, toFrameMm: map.toFrameMm, grid, legend,
       scaleVariation: mercatorScaleVariation(layout.center[1], map.latTop, map.latBottom),
       projectCrs: st.project?.crs ?? '',
       software: `Produced with TerraForge GIS ${health?.version ?? ''} on ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC · map frame ${map.effectiveDpi} dpi${format === 'jpeg' ? ' (JPEG q95)' : ''}`,
       synthetic, warnings,
     });
-    return { svg, warnings, effectiveDpi: map.effectiveDpi, page: t.page };
+    warnings.push(...comp.warnings);
+    return { svg: comp.svg, warnings, effectiveDpi: map.effectiveDpi, page: t.page, rects: comp.rects };
   } finally {
     map.dispose();
   }

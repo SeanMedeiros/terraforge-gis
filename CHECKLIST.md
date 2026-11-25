@@ -6,7 +6,7 @@ Legend:
 - 🟡 partial (limits noted).
 - ⬜ not started.
 
-Last update: 2026-11-25 (session 15: Kamb density contouring).
+Last update: 2026-11-25 (session 15: Kamb density contouring, free layout arrangement).
 
 ## Phase 0–1 — Environment & architecture
 | Item | Status | Notes |
@@ -93,7 +93,8 @@ Last update: 2026-11-25 (session 15: Kamb density contouring).
 | Synthetic-data notice, data sources, software/date footer | ✅ | |
 | Export SVG / PDF / PNG | ✅ | E2E downloads checked (%PDF, PNG signature) |
 | Layouts saved in the project | ✅ | E2E: reopened after reload |
-| Free element positioning, inset maps, atlas | ⬜ | |
+| Free element positioning: move/resize frame, title, legend, information, north arrow, scale bar (1 mm snap, kept on page); text annotations (pt, bold, colour, rotation); reset to template; stored in the project | ✅ | unit tests on rectangles/fit/overflow; E2E: legend dragged, frame shrunk with grid still 40.0 mm at 1:25 000, annotation exported and persisted |
+| Inset maps, atlas, alignment guides | ⬜ | |
 | Stratigraphic colour tables, overturned-bedding symbol | ⬜ | |
 
 ## Phase 4 — Drillholes (part 1) and cross-sections (part 2)

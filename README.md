@@ -61,6 +61,7 @@
 - **Map layouts**:
   - Print-scale map frame and a coordinate grid computed with PROJ (meridian convergence and scale factor printed).
   - Automatic legend that includes geological symbols and patterns; scale bar, north arrow, data sources, synthetic-data notice.
+  - Elements can be freely moved and resized on the page (the map frame keeps its scale), with free text annotations.
   - Export to PDF, SVG and PNG; layouts are saved with the project.
 - **Drillholes**:
   - Collar, survey and interval CSV import with column mapping. The dip convention and units must be stated explicitly.
@@ -168,7 +169,7 @@ Details: [docs/installation.md](docs/installation.md) · Development: [docs/deve
 | Suite | Command | Count |
 |---|---|---|
 | Backend (real PostGIS) | `cd backend && pytest` | 260 |
-| Frontend unit | `cd frontend && npm test` | 51 |
+| Frontend unit | `cd frontend && npm test` | 58 |
 | Browser end-to-end | `pytest e2e/` (server running; the multi-user test starts its own) | 17 workflows (GIS core, geology, layouts, drillholes, downhole logs, drillhole editing, cross-sections, magnetics, gravity, resistivity/IP, radiometrics, seismic, electromagnetics, 3-D model, point clouds, raster tools, multi-user accounts and sharing); fails on any CSP violation |
 
 The scientific tests check numbers, not just that code runs. Examples:

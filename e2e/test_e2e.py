@@ -347,6 +347,47 @@ def test_layout_composer_exports(page: Page):
     assert gaps and all(abs(g - 40.0) < 0.15 for g in gaps), gaps
     (OUT / "layout.svg").write_text(svg)
 
+    # Free arrangement: drag the legend, shrink the map frame, add an annotation
+    def frame_width(svg_text):
+        return float(re.search(r'<image x="[^"]+" y="[^"]+" width="([^"]+)"', svg_text).group(1))
+
+    def legend_x(svg_text):
+        return float(re.search(r'<g data-element="legend"><text x="([^"]+)"', svg_text).group(1))
+
+    w0, lx0 = frame_width(svg), legend_x(svg)
+    legend_box = page.get_by_test_id("arrange-legend").bounding_box()
+    page.mouse.move(legend_box["x"] + 20, legend_box["y"] + 20)
+    page.mouse.down()
+    page.mouse.move(legend_box["x"] - 60, legend_box["y"] + 40, steps=8)
+    page.mouse.up()
+    expect(page.get_by_test_id("layout-refresh")).to_be_enabled(timeout=60000)
+    handle = page.get_by_test_id("arrange-frame-resize").bounding_box()
+    page.mouse.move(handle["x"] + 5, handle["y"] + 5)
+    page.mouse.down()
+    page.mouse.move(handle["x"] - 80, handle["y"] - 30, steps=8)
+    page.mouse.up()
+    expect(page.get_by_test_id("layout-refresh")).to_be_enabled(timeout=60000)
+    page.get_by_test_id("annot-add").click()
+    page.get_by_test_id("annot-text").fill("Mapped area: SYNTHETIC block")
+    page.get_by_test_id("layout-refresh").click()
+    expect(page.get_by_test_id("layout-refresh")).to_be_enabled(timeout=60000)
+    shot(page, "l1b_layout_arranged")
+    with page.expect_download(timeout=120000) as d:
+        page.get_by_test_id("export-svg").click()
+    svg2 = Path(d.value.path()).read_text()
+    assert frame_width(svg2) < w0 - 10, (frame_width(svg2), w0)
+    assert legend_x(svg2) < lx0 - 5, (legend_x(svg2), lx0)
+    assert "Mapped area: SYNTHETIC block" in svg2 and 'data-annotation="' in svg2
+    xs = []
+    for pts in re.findall(r'<polyline[^>]*points="([^"]+)"', svg2):
+        coords = [tuple(map(float, p.split(","))) for p in pts.split()]
+        if abs(coords[0][0] - coords[-1][0]) < 2 and abs(coords[0][1] - coords[-1][1]) > 20:
+            xs.append(sum(c[0] for c in coords) / len(coords))
+    xs.sort()
+    gaps = [b - a for a, b in zip(xs, xs[1:])]
+    assert gaps and all(abs(g - 40.0) < 0.15 for g in gaps), gaps  # the scale is unchanged by the smaller frame
+    (OUT / "layout_arranged.svg").write_text(svg2)
+
     with page.expect_download(timeout=180000) as d:
         page.get_by_test_id("export-pdf").click()
     pdf = Path(d.value.path()).read_bytes()
@@ -368,6 +409,11 @@ def test_layout_composer_exports(page: Page):
     page.locator(".project-open", has_text=name).click()
     page.get_by_test_id("menu-layout").click()
     expect(page.locator(".menu-item", has_text="Layout 1")).to_be_visible()
+    import httpx
+
+    pid = next(p["id"] for p in httpx.get(f"{URL}/api/projects").json() if p["name"] == name)
+    stored = httpx.get(f"{URL}/api/projects/{pid}").json()["state"]["layouts"][0]
+    assert set(stored["items"]) >= {"legend", "frame"} and stored["annotations"][0]["text"] == "Mapped area: SYNTHETIC block"
 
 
 def test_drillholes_workflow(page: Page):
