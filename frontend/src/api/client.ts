@@ -3,6 +3,7 @@ import type {
   GeoSchema, QcReport, StereonetResult,
   CrsSearchItem, Dataset, FeaturePage, IdentifyResult, OperationDef, ProjectFull, ProjectStateDoc,
   ProjectSummary, Run, UploadResult, InspectItem, AuthStatus, AuthUser, MembersDoc, AuditRow, ProjectRole,
+  LasInspectFile, LasImportResult, BhCurve, BhEditResult, BhHistoryEntry,
   EmProfile, EmSounding, GmPreview, GmScene, GmSpec, ErtModel, ErtPseudo, GeoProfile, GeoQC, GeoSurveyMeta, SectionData, SectionDoc, SectionDisplay, SectionSettings, InterpFeature,
 } from './types';
 
@@ -139,6 +140,14 @@ export const api = {
   hole: (datasetId: string, holeId: string) => req<BhHoleDetail>('GET', `/api/datasets/${datasetId}/boreholes/holes/${encodeURIComponent(holeId)}`),
   bhValidation: (datasetId: string) => req<{ issues: BhIssue[]; counts: Record<string, number>; errors: number }>('GET', `/api/datasets/${datasetId}/boreholes/validation`),
   bhExportUrl: (datasetId: string) => `/api/datasets/${datasetId}/boreholes/export`,
+  bhEditHole: (datasetId: string, holeId: string, body: unknown) => req<BhEditResult>('PATCH', `/api/datasets/${datasetId}/boreholes/holes/${encodeURIComponent(holeId)}`, body),
+  bhCreateHole: (datasetId: string, body: unknown) => req<BhEditResult>('POST', `/api/datasets/${datasetId}/boreholes/holes`, body),
+  bhDeleteHole: (datasetId: string, holeId: string, reason: string, baseRevision: number) => req<BhEditResult>('DELETE', `/api/datasets/${datasetId}/boreholes/holes/${encodeURIComponent(holeId)}${q({ reason, base_revision: baseRevision })}`),
+  bhEdits: (datasetId: string, holeId?: string) => req<BhHistoryEntry[]>('GET', `/api/datasets/${datasetId}/boreholes/edits${q({ hole_id: holeId })}`),
+  bhLogsInspect: (datasetId: string, uploadId: string) => req<{ files: LasInspectFile[]; errors: { path: string; error: string }[]; holes: string[] }>('GET', `/api/datasets/${datasetId}/boreholes/logs/inspect${q({ upload_id: uploadId })}`),
+  bhLogsImport: (datasetId: string, uploadId: string, body: unknown) => req<LasImportResult>('POST', `/api/datasets/${datasetId}/boreholes/logs/import${q({ upload_id: uploadId })}`, body),
+  bhLogsDelete: (datasetId: string, logSet: string) => req<void>('DELETE', `/api/datasets/${datasetId}/boreholes/logs/${encodeURIComponent(logSet)}`),
+  holeLogs: (datasetId: string, holeId: string, step?: number) => req<BhCurve[]>('GET', `/api/datasets/${datasetId}/boreholes/holes/${encodeURIComponent(holeId)}/logs${q({ step })}`),
   sections: (projectId: string) => req<SectionDoc[]>('GET', `/api/projects/${projectId}/sections`),
   createSection: (projectId: string, body: { name: string; crs: string; line: number[][]; line_crs: string; width: number; settings: Partial<SectionSettings>; display: Partial<SectionDisplay> }) =>
     req<SectionDoc>('POST', `/api/projects/${projectId}/sections`, body),

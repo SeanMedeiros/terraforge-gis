@@ -84,7 +84,7 @@ export function ImportWizard({ onClose }: { onClose: () => void }) {
       footer={step === 'configure' ? (
         <>
           <button className="btn" onClick={() => { setStep('files'); setUp(null); }}>Back</button>
-          <button className="btn primary" disabled={busy || it?.kind === 'ert' || it?.kind === 'seismic'} onClick={runImport} data-testid="do-import">{busy ? <Loader2 className="spin" size={14} /> : null} Import</button>
+          <button className="btn primary" disabled={busy || it?.kind === 'ert' || it?.kind === 'seismic' || it?.kind === 'welllog'} onClick={runImport} data-testid="do-import">{busy ? <Loader2 className="spin" size={14} /> : null} Import</button>
         </>
       ) : step === 'done' ? <button className="btn primary" onClick={onClose} data-testid="import-close">Close</button> : undefined}>
       {step === 'files' && (
@@ -115,6 +115,13 @@ export function ImportWizard({ onClose }: { onClose: () => void }) {
                 <p><strong>Resistivity / IP data</strong> (unified data format): {it.n_electrodes} electrodes, {it.n_data} quadripoles{it.has_topography ? ', with topography' : ''}.</p>
                 <p className="small muted">These are not map features: the line must be georeferenced (start point and azimuth) and the conventions stated.</p>
                 <button className="btn primary" onClick={() => { st.openDialog('ert-import', { uploadId: up.upload_id, item: it }); }} data-testid="import-open-ert">Continue in the resistivity/IP import…</button>
+              </div>
+            )}
+            {it.kind === 'welllog' && (
+              <div className="box" data-testid="import-welllog-note">
+                <p><strong>Downhole log</strong> {it.file} (well {it.well || '—'}): {(it.curves ?? []).join(', ')}.</p>
+                <p className="small muted">Logs are not map layers: they are attached to the holes of a drillhole dataset, with an explicit depth unit and depth reference.</p>
+                <button className="btn primary" onClick={() => st.openDialog('las-import', null)} data-testid="import-open-las">Open the downhole-log import…</button>
               </div>
             )}
             {it.kind === 'pointcloud' && (

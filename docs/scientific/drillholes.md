@@ -91,12 +91,75 @@ The `borehole.desurvey` run records the method, the sample step and the dogleg t
 
 These are ordinary vector datasets: styling, filtering, attribute table, identify (with a link to the strip log), export and layouts all work on them.
 
+## Downhole logs (LAS 1.2 / 2.0)
+
+Wireline or slimline logs (gamma ray, resistivity, density, susceptibility …) are attached to holes of a drillhole
+dataset. Each curve is stored as measured depth from the collar (m) plus values, grouped in a named **log set**
+(one logging campaign). Reading uses lasio (MIT).
+
+| Rule | Behaviour |
+|---|---|
+| Depth index | Must be measured depth (`DEPT`, `DEPTH`, `MD` …). TVD/elevation-indexed files are refused: they cannot be placed along a deviated hole without knowing how they were computed. |
+| Depth unit | Taken from the index curve (`M`, `F`, `FT` …). A file without a recognisable unit must have one chosen explicitly; a stated unit is never reinterpreted (refused). |
+| Depth reference | LAS depths are measured from the logging datum. Stored MD = log depth − **depth offset**. The offset is a required input per file: 0 when the datum is the collar, otherwise the datum height above the collar, e.g. a rig floor. `DREF`/`EDF`/`EKB`/`EGL` header values are shown as hints and a contradiction is flagged, but they are never applied automatically. |
+| Missing data | Only the header `NULL` value (plus values the user lists) and ±inf. Sentinels such as -999 are not assumed. |
+| Order | Logs recorded upward are sorted; repeated depths are dropped (first kept); samples above the collar are dropped; samples below total depth are kept and reported. Every such action is a warning. |
+| Hole matching | `WELL`/`UWI` matched to hole ids exactly, then after removing separators and case (`SYN DH 04` → `SYN-DH-04`). Only a suggestion: the user confirms each file. |
+| Provenance | Originals stored unchanged with their SHA-256. The import is a processing run (`import.las_logs`) whose parameters record hole, depth unit and offset per file. |
+
+**Validation**:
+- **Contact alignment.** On the synthetic logs, curve contacts (mid-value crossings of GR or density) coincide with the
+  logged lithology contacts within 0.10 m, the sample step:
+
+  | Hole | Condition | Contacts checked | Largest misfit |
+  |---|---|---|---|
+  | SYN-DH-01 | metres | 3 | 0.06 m |
+  | SYN-DH-04 | depths in feet, logged upward | 5 | 0.10 m |
+  | SYN-DH-06 | rig-floor datum with offset 0.80 m | 4 | 0.10 m |
+
+  The same DH-06 file imported with offset 0 is wrong by 0.74–0.78 m, which the test detects.
+- **Null interval.** SYN-DH-03's RES null interval is read as exactly 60.0–62.5 m.
+
+**Display and export**:
+- The strip log shows each curve as a track (logarithmic automatically when the values span more than two decades;
+  switchable).
+- A cross-section can show one curve beside every projected hole. The curve is block-averaged to 1 m, every point
+  is placed along the desurveyed trace at its MD, and one scale is shared by all holes (1st–99th percentile;
+  logarithmic beyond two decades). The scale is stated in the legend.
+- The drillhole ZIP export contains, per log set:
+  - `<hole>.csv` and a canonical LAS 2.0 file (MD from collar in metres);
+  - the original files.
+
+## Editing after import
+
+Collars, surveys and interval tables can be corrected, holes added and holes deleted (*Edit hole…* in the strip log,
+*Add hole…* in the panel; `PATCH/POST/DELETE /api/datasets/{id}/boreholes/holes…`).
+
+- **Units**: values are entered in the dataset's canonical units (m, dip positive downward, the recorded azimuth
+  reference), which the editor states.
+- **Every save requires a reason.** It is stored in `bh_edits` with the complete before/after state of the changed
+  parts, the account and the revision, and recorded as a `borehole.edit` processing run.
+- **After a save**:
+  - the hole is desurveyed again (minimum curvature) and its validation issues are recomputed (QC findings are
+    allowed and reported as at import);
+  - its features in the collar, trace and interval layers are replaced in place, so layer ids and styles survive.
+- **Refused**: invalid from/to, duplicate survey stations and values outside physical ranges. An edit based on an
+  outdated revision is also refused (optimistic concurrency).
+- **Originals**: the source files are not modified and still verify. The dataset status becomes `corrected`, and
+  the export includes `edits.json`.
+- **Validated**: filling SYN-DH-05's 40–45 m gap removes its gap warning. Removing SYN-DH-03's duplicate assay
+  removes both overlap errors. Raising a collar by 2.35 m raises the whole trace by exactly 2.35 m.
+
 ## Limitations
 
-- Drillhole data are read-only after import: re-import to correct. Editing and versioning of drillhole tables are not implemented.
 - Magnetic declination is not applied to survey azimuths; the azimuth reference is only recorded.
-- No downhole geophysics (LAS) tracks yet. No composite or interval regularisation.
-- Cross-sections with projected drillholes are the next step (Phase 4, part 2).
+- No composite or interval regularisation.
+- **LAS**:
+  - LAS 3.0 and DLIS are not supported;
+  - only measured-depth logs can be imported;
+  - logs are not resampled on import (they are stored at their own sampling).
+- **Editing** works hole by hole: no bulk find-and-replace, and no reversion to an earlier revision other than
+  editing back. The history holds the values needed to do so.
 
 ## Sample data
 

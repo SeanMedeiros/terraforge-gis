@@ -208,6 +208,107 @@ def drillholes(out: Path, dem_path: Path, geology_path: Path) -> None:
     pd.DataFrame(assays).to_csv(out / "synthetic_dh_assay.csv", index=False)
 
 
+# Rock-property values used for the SYNTHETIC downhole logs (typical magnitudes, not measurements):
+# gamma ray (API), resistivity (ohm.m), density (g/cm3), magnetic susceptibility (1E-3 SI)
+_PETRO = {
+    "soil": (40, 50, 1.80, 0.1), "quartzite": (25, 3000, 2.65, 0.02), "quartz schist": (45, 1500, 2.68, 0.05),
+    "mica schist": (110, 400, 2.75, 0.3), "metabasalt": (20, 800, 2.95, 15.0), "chlorite schist": (35, 250, 2.85, 3.0),
+    "biotite granite": (180, 2500, 2.63, 0.5), "aplite": (220, 4000, 2.60, 0.1),
+}
+
+
+def drillhole_logs(out: Path) -> None:
+    """SYNTHETIC LAS 2.0 downhole logs for four of the synthetic drillholes.
+
+    Curves GR, RES, DEN and MAGSUS are computed from the synthetic lithology log with the rock properties in
+    ``_PETRO``. Sulphide-bearing intervals (assay Au > 0.5 ppm) get lower resistivity and higher density and
+    susceptibility. A Gaussian tool response (sigma 0.25 m) and noise are applied. Sample step 0.1 m, logged
+    from 1 m below the collar to 2 m above total depth.
+
+    Deliberate test conditions (also listed in synthetic_dh_logs_truth.json):
+    * SYN-DH-03: RES null (-999.25) from 60.0 to 62.5 m (simulated tool failure).
+    * SYN-DH-04: depths in FEET, logged upward (decreasing depth), WELL written as "SYN DH 04".
+    * SYN-DH-06: depth reference is the rig floor, 0.80 m above the collar (DREF = RF); the import must
+      state a depth offset of 0.80 m. WELL written as "SYN_DH_06".
+    """
+    import lasio
+
+    rng = np.random.default_rng(SEED + 31)
+    collars = pd.read_csv(out / "synthetic_dh_collar.csv").set_index("HOLE_ID")
+    lith = pd.read_csv(out / "synthetic_dh_lithology.csv")
+    assay = pd.read_csv(out / "synthetic_dh_assay.csv")
+    truth = {"note": "SYNTHETIC test conditions for the LAS logs", "files": {}}
+    specs = {
+        "SYN-DH-01": {"well": "SYN-DH-01", "unit": "m", "offset": 0.0, "upward": False},
+        "SYN-DH-03": {"well": "SYN-DH-03", "unit": "m", "offset": 0.0, "upward": False, "null_res": (60.0, 62.5)},
+        "SYN-DH-04": {"well": "SYN DH 04", "unit": "ft", "offset": 0.0, "upward": True},
+        "SYN-DH-06": {"well": "SYN_DH_06", "unit": "m", "offset": 0.80, "upward": False, "dref": "RF"},
+    }
+    for hid, sp in specs.items():
+        td = float(collars.loc[hid, "MAX_DEPTH"])
+        md = np.round(np.arange(1.0, td - 2.0 + 1e-9, 0.1), 3)
+        props = np.zeros((md.size, 4))
+        li = lith[lith.HOLE_ID == hid].sort_values("FROM")
+        last = "soil"
+        for k, m in enumerate(md):
+            row = li[(li.FROM <= m) & (li.TO > m)]
+            last = row.LITH.iloc[0] if len(row) else last  # unlogged gaps keep the previous rock
+            props[k] = _PETRO[last]
+        a = assay[(assay.HOLE_ID == hid) & (assay.Au_ppm > 0.5)]
+        for _, r in a.iterrows():
+            sel = (md >= r.FROM) & (md < r.TO)
+            props[sel, 1] *= 0.08
+            props[sel, 2] += 0.15
+            props[sel, 3] += 5.0
+        # tool response: Gaussian, sigma 0.25 m (resistivity smoothed in log space)
+        kern = np.exp(-0.5 * (np.arange(-10, 11) * 0.1 / 0.25) ** 2)
+        kern /= kern.sum()
+
+        def smooth(v):
+            pad = np.pad(v, 10, mode="edge")
+            return np.convolve(pad, kern, mode="same")[10:-10]
+
+        gr = smooth(props[:, 0]) * (1 + rng.normal(0, 0.05, md.size))
+        res = 10 ** (smooth(np.log10(props[:, 1])) + rng.normal(0, 0.02, md.size))
+        den = smooth(props[:, 2]) + rng.normal(0, 0.01, md.size)
+        ms = np.maximum(0.0, smooth(props[:, 3]) * (1 + rng.normal(0, 0.03, md.size)))
+        if "null_res" in sp:
+            f, t = sp["null_res"]
+            res[(md >= f) & (md <= t)] = np.nan
+        depth = md + sp["offset"]  # depth as recorded by the logging system
+        if sp["unit"] == "ft":
+            depth = depth / 0.3048
+        order = np.argsort(-depth) if sp["upward"] else np.arange(depth.size)
+        las = lasio.LASFile()
+        las.well["WELL"].value = sp["well"]
+        las.well["COMP"].value = "TerraForge GIS synthetic data"
+        las.well["SRVC"].value = "SYNTHETIC - not a real logging service"
+        las.well["FLD"].value = "Synthetic block, UTM 23S"
+        las.well["DATE"].value = "2026-11-25"
+        las.well["UWI"].value = hid if sp["well"] == hid else ""
+        las.well["NULL"].value = -999.25
+        if "dref" in sp:
+            las.params.append(lasio.HeaderItem("DREF", value=sp["dref"], descr="Depth reference: rig floor"))
+            las.params.append(lasio.HeaderItem("EDF", unit="M", value=round(float(collars.loc[hid, "RL"]) + sp["offset"], 2),
+                                               descr="Elevation of depth reference"))
+            las.params.append(lasio.HeaderItem("EGL", unit="M", value=float(collars.loc[hid, "RL"]), descr="Ground (collar) elevation"))
+        las.other = ("SYNTHETIC DATA generated by scripts/make_sample_data.py from the synthetic lithology log. "
+                     "These are NOT real measurements.")
+        du = "F" if sp["unit"] == "ft" else "M"
+        las.append_curve("DEPT", np.round(depth[order], 4), unit=du, descr="Measured depth")
+        las.append_curve("GR", np.round(gr[order], 2), unit="API", descr="Natural gamma ray")
+        las.append_curve("RES", np.round(np.where(np.isnan(res), -999.25, res)[order], 2), unit="OHMM", descr="Resistivity (focused)")
+        las.append_curve("DEN", np.round(den[order], 3), unit="G/C3", descr="Bulk density (gamma-gamma)")
+        las.append_curve("MAGSUS", np.round(ms[order], 3), unit="1E-3SI", descr="Magnetic susceptibility")
+        name = f"synthetic_log_{hid.lower().replace('-', '_')}.las"
+        with open(out / name, "w") as fh:
+            las.write(fh, version=2.0, wrap=False, STRT=float(depth[order][0]), STOP=float(depth[order][-1]),
+                      STEP=round(float(depth[order][1] - depth[order][0]), 6))
+        truth["files"][name] = {"hole_id": hid, "depth_unit": sp["unit"], "depth_offset_m": sp["offset"],
+                                "logged_upward": sp["upward"], "null_res_m": sp.get("null_res"), "samples": int(md.size)}
+    (out / "synthetic_dh_logs_truth.json").write_text(json.dumps(truth, indent=2))
+
+
 def wgs84_geojson(out: Path) -> None:
     gdf = gpd.GeoDataFrame(
         {"name": ["Synthetic outcrop A", "Synthetic outcrop B"], "data_origin": ["SYNTHETIC"] * 2},
@@ -758,6 +859,7 @@ def main() -> None:
     samples_csv(out / "synthetic_soil_samples_utm23s.csv")
     wgs84_geojson(out / "synthetic_outcrops_wgs84.geojson")
     drillholes(out, out / "synthetic_dem_utm23s.tif", g)
+    drillhole_logs(out)
     magnetics(out, out / "synthetic_dem_utm23s.tif", g)
     gravity(out, out / "synthetic_dem_utm23s.tif", g)
     resistivity(out, out / "synthetic_dem_utm23s.tif", g)
@@ -784,6 +886,10 @@ def write_readme(out: Path) -> None:
         "| synthetic_dh_collar.csv / _survey.csv / _lithology.csv / _assay.csv | 8 drillholes; collar RL from the synthetic DEM; "
         "**DIP in the 'negative downward' convention** (e.g. -60); depths in metres; deliberate QC issues: SYN-DH-03 one overlapping "
         "assay, SYN-DH-05 lithology gap 40-45 m |\n"
+        "| synthetic_log_syn_dh_01/03/04/06.las | LAS 2.0 downhole logs (GR API, RES ohm.m, DEN g/cm3, MAGSUS 1E-3 SI, 0.1 m) computed "
+        "from the synthetic lithology; sulphide zones (Au > 0.5 ppm) conductive and dense. Test conditions: DH-03 RES null 60-62.5 m; "
+        "DH-04 depths in FEET, logged upward, WELL 'SYN DH 04'; DH-06 depth reference = rig floor 0.80 m above the collar (DREF=RF), "
+        "WELL 'SYN_DH_06'. Truth in synthetic_dh_logs_truth.json |\n"
         "| synthetic_mag_survey_utm23s.csv | airborne magnetic survey computed from synthetic dipole sources: E-W lines every 200 m (LINE), "
         "fiducial (FID), X/Y (EPSG:31983), sensor elevation ALT (100 m drape), TMI (nT). Field I = -36.5°, D = -22.0°, F = 23 500 nT "
         "(nominal, not IGRF). Deliberate QC issues: spikes on L1050 FID 120, L1130 FID 300, L1260 FID 77; dummy -99999 on L1100 FID 200; "

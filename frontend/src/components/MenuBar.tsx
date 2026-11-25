@@ -73,6 +73,7 @@ export function MenuBar() {
     Drillholes: [
       { label: 'Import drillholes (collar / survey / intervals)…', action: () => st.openDialog('bh-import'), testId: 'menu-bh-import' },
       { label: 'Drillhole panel (holes, logs, validation)', action: () => st.togglePanel('boreholes', true), testId: 'menu-bh-panel' },
+      { label: 'Import downhole logs (LAS 1.2/2.0)…', disabled: !Object.values(st.datasets).some((d) => d.kind === 'boreholes'), reason: 'Import a drillhole dataset first', action: () => st.openDialog('las-import', null), testId: 'menu-las-import' },
       { sep: true, label: '' },
       { label: 'New cross-section (draw line on map)', action: () => { st.togglePanel('sections', true); st.setTool('section-line'); }, testId: 'menu-section-new' },
       { label: 'Cross-sections panel', action: () => st.togglePanel('sections', true), testId: 'menu-sections' },

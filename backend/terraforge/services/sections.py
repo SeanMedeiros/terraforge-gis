@@ -22,7 +22,7 @@ from rasterio.windows import Window
 from shapely import wkb
 from shapely.geometry import LineString, Point, mapping
 import shapely
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 from typing import Literal
 
@@ -30,12 +30,13 @@ from .. import __version__
 from ..geology import orientation as ori
 from ..geology import sections as sx
 from ..geology.drillholes import DesurveyError, desurvey
-from ..models import BoreholeCollar, BoreholeInterval, BoreholeSurvey, Dataset, Section
+from ..models import BoreholeCollar, BoreholeInterval, BoreholeLog, BoreholeSurvey, Dataset, Section
 from .crs_service import WGS84, CRSError, parse_crs, transformer
 from .storage import abs_from_data
 
 AZ_REFS = ("true_north", "grid_north", "magnetic_north")
 MAX_DEM_WINDOW_PX = 16_000_000
+LOG_STEP_M = 1.0  # downhole logs are block-averaged to 1 m for section display
 HOLE_STEP_M = 2.0
 
 
@@ -50,6 +51,8 @@ class SectionSettings(BaseModel):
         "true_north", description="Reference of structural azimuths for records without a per-record reference field")
     use_declination_field: bool = True
     profile_raster_ids: list[str] = Field(default_factory=list, max_length=6, description="Grids sampled along the line (e.g. magnetics) and drawn above the section")
+    log_curve: str | None = Field(None, max_length=64, description="Downhole log mnemonic drawn beside the drillholes (e.g. GR)")
+    log_set: str | None = Field(None, max_length=64, description="Restrict the log curve to one log set")
 
 
 class SectionDisplay(BaseModel):
@@ -530,7 +533,28 @@ def section_data(db: Session, sec: Section) -> dict:
                 val = r.properties.get(st.interval_field) if st.interval_field else None
                 hole["intervals"].append({"from": f, "to": r.depth_to, "value": val, "path": [[_r(a), _r(b)] for a, b in zip(li.d, pxyz[:, 2])],
                                           "offset_mean": _r(float(np.mean(li.offset))), "properties": r.properties})
+            if st.log_curve:
+                q = select(BoreholeLog).where(BoreholeLog.collar_id == c.id, BoreholeLog.mnemonic == st.log_curve)
+                if st.log_set:
+                    q = q.where(BoreholeLog.log_set == st.log_set)
+                lg = db.scalars(q.order_by(BoreholeLog.log_set)).first()
+                if lg is not None:
+                    from ..geology.welllogs import resample_regular
+
+                    lmd, lv = resample_regular(np.asarray(lg.depth, float), np.asarray(lg.value, float), LOG_STEP_M)
+                    ok = (lmd <= c.total_depth) & np.isfinite(lv)
+                    if ok.any():
+                        pxyz = dv.positions_at(lmd[ok])
+                        li = proj(pxyz)
+                        hole["log"] = {"mnemonic": lg.mnemonic, "unit": lg.unit, "log_set": lg.log_set, "step_m": LOG_STEP_M,
+                                       "points": [[_r(a), _r(b), _r(float(v), 5), _r(float(m))] for a, b, v, m in zip(li.d, pxyz[:, 2], lv[ok], lmd[ok])]}
+                        n_sets = db.scalar(select(func.count()).select_from(BoreholeLog).where(
+                            BoreholeLog.collar_id == c.id, BoreholeLog.mnemonic == st.log_curve)) or 0
+                        if n_sets > 1 and not st.log_set:
+                            warnings.append(f"{c.hole_id}: {st.log_curve} exists in {n_sets} log sets; showing {lg.log_set}.")
             out["boreholes"].append(hole)
+    if st.log_curve and out["boreholes"] and not any("log" in h for h in out["boreholes"]):
+        warnings.append(f"No drillhole in the corridor has a {st.log_curve} log.")
     if st.interval_table and st.borehole_dataset_ids and st.interval_table not in tables_seen:
         warnings.append(f"Interval table '{st.interval_table}' not present in the selected drillhole sets.")
     if dem is not None and out["boreholes"]:

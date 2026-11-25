@@ -354,7 +354,10 @@ def duplicate_project(project: Project = Depends(get_project), db: Session = Dep
 
 
 def _copy_boreholes(db: Session, old_id, new_id) -> None:
-    """Copy collars, surveys and intervals of a borehole dataset (new collar ids are remapped)."""
+    """Copy collars, surveys, intervals, log curves and the edit history of a borehole dataset (new collar ids)."""
+    db.execute(text("INSERT INTO bh_edits (dataset_id, hole_id, action, revision, reason, before, after, user_email, run_id, created_at) "
+                    "SELECT :n, hole_id, action, revision, reason, before, after, user_email, run_id, created_at FROM bh_edits "
+                    "WHERE dataset_id = :o ORDER BY id"), {"n": str(new_id), "o": str(old_id)})
     rows = db.execute(text("SELECT id FROM bh_collars WHERE dataset_id = :o ORDER BY id"), {"o": str(old_id)}).all()
     for (cid,) in rows:
         new_cid = db.execute(
@@ -368,6 +371,9 @@ def _copy_boreholes(db: Session, old_id, new_id) -> None:
                         "SELECT :n, depth, azimuth, dip, properties FROM bh_surveys WHERE collar_id = :c ORDER BY id"), {"n": new_cid, "c": cid})
         db.execute(text("INSERT INTO bh_intervals (collar_id, table_name, depth_from, depth_to, properties) "
                         "SELECT :n, table_name, depth_from, depth_to, properties FROM bh_intervals WHERE collar_id = :c ORDER BY id"), {"n": new_cid, "c": cid})
+        db.execute(text("INSERT INTO bh_logs (dataset_id, collar_id, log_set, mnemonic, unit, description, depth, value, source_file, run_id, properties, created_at) "
+                        "SELECT :d, :n, log_set, mnemonic, unit, description, depth, value, source_file, run_id, properties, created_at "
+                        "FROM bh_logs WHERE collar_id = :c ORDER BY id"), {"d": str(new_id), "n": new_cid, "c": cid})
 
 
 def project_sections(project: Project) -> list[Section]:

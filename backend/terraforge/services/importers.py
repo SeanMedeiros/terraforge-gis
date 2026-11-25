@@ -468,6 +468,9 @@ def import_from_upload(db: Session, project: Project, upload_id: str, req) -> Da
     if not path.is_file():
         raise ImportErrorTF("File not found in upload")
     kind = classify(path)
+    if kind == "welllog":
+        raise ImportErrorTF(f"{path.name} is a downhole log (LAS ASCII); import it into a drillhole dataset "
+                            "(Drillholes → Import downhole logs)")
     if kind == "pointcloud":
         from .pointcloud import import_pointcloud
 

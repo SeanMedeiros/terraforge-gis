@@ -1,0 +1,40 @@
+{
+  "note": "SYNTHETIC test conditions for the LAS logs",
+  "files": {
+    "synthetic_log_syn_dh_01.las": {
+      "hole_id": "SYN-DH-01",
+      "depth_unit": "m",
+      "depth_offset_m": 0.0,
+      "logged_upward": false,
+      "null_res_m": null,
+      "samples": 2371
+    },
+    "synthetic_log_syn_dh_03.las": {
+      "hole_id": "SYN-DH-03",
+      "depth_unit": "m",
+      "depth_offset_m": 0.0,
+      "logged_upward": false,
+      "null_res_m": [
+        60.0,
+        62.5
+      ],
+      "samples": 1771
+    },
+    "synthetic_log_syn_dh_04.las": {
+      "hole_id": "SYN-DH-04",
+      "depth_unit": "ft",
+      "depth_offset_m": 0.0,
+      "logged_upward": true,
+      "null_res_m": null,
+      "samples": 1971
+    },
+    "synthetic_log_syn_dh_06.las": {
+      "hole_id": "SYN-DH-06",
+      "depth_unit": "m",
+      "depth_offset_m": 0.8,
+      "logged_upward": false,
+      "null_res_m": null,
+      "samples": 2371
+    }
+  }
+}

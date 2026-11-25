@@ -117,3 +117,12 @@ Audit actions:
   `auth.password_change_failed`
 - `user.bootstrap_admin`, `user.created`, `user.updated`
 - `request.rejected_origin`
+
+## Downhole logs and drillhole edits (migrations 0008, 0009)
+
+| Table | Columns | Notes |
+|---|---|---|
+| `bh_logs` | id, dataset_id → datasets, collar_id → bh_collars (cascade), log_set, mnemonic, unit, description, depth float8[], value float8[], source_file, run_id, properties jsonb, created_at | `depth` = MD from collar in metres, increasing; `value` NaN = no data; unique (collar_id, log_set, mnemonic); check `cardinality(depth) = cardinality(value)` |
+| `bh_edits` | id, dataset_id → datasets, hole_id, action (create\|update\|delete), revision, reason, before jsonb, after jsonb, user_email, run_id, created_at | append-only; unique (dataset_id, hole_id, revision) gives optimistic concurrency |
+
+The LAS originals are stored in `datasets/<borehole dataset>/logs/<log set>/`.

@@ -2,11 +2,12 @@ import { Download, Drill, FileUp, Loader2, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api/client';
 import type { BhHoleDetail, BhHoleSummary, BhIssue, Dataset, InspectItem, UploadResult } from '../api/types';
-import { zoomToDataset } from '../store/projectActions';
+import { refreshDatasets, zoomToDataset } from '../store/projectActions';
 import { PALETTE, useStore } from '../store/store';
 import { dipHint, guessColumn, guessRole, tableNameFromFile, type TableRole } from '../utils/bhColumns';
 import { CrsPicker } from './CrsPicker';
 import { downloadSvg } from './StructuralPanel';
+import { curveTracks, useHoleCurves } from './WellLogs';
 import { Field, Modal, downloadUrl, fmtNum } from './ui';
 
 interface TableCfg { role: TableRole; table: string; map: Record<string, string>; fullCoverage: boolean; units: Record<string, string> }
@@ -235,7 +236,7 @@ export function BoreholesPanel() {
   const [holes, setHoles] = useState<BhHoleSummary[]>([]);
   const [tab, setTab] = useState<'holes' | 'qc'>('holes');
   const ds = sets.find((d) => d.id === sid) ?? sets[0];
-  useEffect(() => { if (ds) api.holes(ds.id).then(setHoles).catch((e) => st.toast('error', e.message)); }, [ds?.id]);
+  useEffect(() => { if (ds) api.holes(ds.id).then(setHoles).catch((e) => st.toast('error', e.message)); }, [ds?.id, ds?.metadata.edits]);
   const v = ds?.metadata.validation as { issues: BhIssue[]; counts: Record<string, number>; errors: number } | undefined;
   const open = (h: string) => ds && st.openDialog('bh-log', { datasetId: ds.id, holeId: h });
   const conv = ds?.metadata.conventions as Record<string, string> | undefined;
@@ -250,6 +251,7 @@ export function BoreholesPanel() {
               <Field label="Dataset"><select value={ds.id} onChange={(e) => setSid(e.target.value)}>{sets.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></Field>
               <button className="btn small" onClick={() => downloadUrl(api.bhExportUrl(ds.id))} title="Canonical tables (m, dip positive down) and desurveyed traces"><Download size={13} /> ZIP</button>
             </div>
+            {ds.data_status === 'corrected' && <div className="small warn-text" data-testid="bh-corrected">Corrected after import: {(ds.metadata.edits as { count: number } | undefined)?.count ?? 0} edit(s); originals unchanged.</div>}
             {conv && <div className="small muted">{ds.crs.code} · stored in {conv.stored_units}; source dip convention: {conv.dip_convention_source}; azimuth ref.: {conv.azimuth_reference}; {conv.desurvey?.replace('_', ' ')}</div>}
             <div className="tabs"><button className={`tab ${tab === 'holes' ? 'active' : ''}`} onClick={() => setTab('holes')}>Holes ({holes.length})</button>
               <button className={`tab ${tab === 'qc' ? 'active' : ''}`} onClick={() => setTab('qc')} data-testid="bh-qc-tab">Validation ({v?.errors ?? 0} errors)</button></div>
@@ -263,6 +265,19 @@ export function BoreholesPanel() {
                 ))}</tbody></table>
             )}
             {tab === 'qc' && v && <IssueTable issues={v.issues.filter((i) => i.level !== 'info')} onHole={open} />}
+            <div className="row gap wrap">
+              <button className="btn small" onClick={() => st.openDialog('las-import', { datasetId: ds.id })} data-testid="bh-las-import">Import downhole logs (LAS)…</button>
+              <button className="btn small" onClick={() => st.openDialog('bh-edit', { datasetId: ds.id, holeId: null })} data-testid="bh-add-hole">Add hole…</button>
+            </div>
+            {Object.entries((ds.metadata.logs ?? {}) as Record<string, { curves: string[]; files: { hole_id: string }[] }>).map(([name, ls]) => (
+              <div key={name} className="row gap small" data-testid={`bh-logset-${name}`}>
+                <span><strong>{name}</strong>: {ls.curves.join(', ')} · {ls.files.length} hole(s)</span>
+                <button className="btn small" onClick={async () => {
+                  if (!confirm(`Delete log set "${name}" (curves and stored LAS originals)?`)) return;
+                  try { await api.bhLogsDelete(ds.id, name); await refreshDatasets(); } catch (e) { st.toast('error', (e as Error).message); }
+                }}>Delete</button>
+              </div>
+            ))}
             <button className="btn small" onClick={() => {
               const der = ds.metadata.derived as { collars: string };
               const c = st.datasets[der.collars];
@@ -283,6 +298,8 @@ export function LogViewer({ payload, onClose }: { payload: { datasetId: string; 
   const [fieldSel, setFieldSel] = useState<Record<string, string>>({});
   const [logScale, setLogScale] = useState<Record<string, boolean>>({});
   const svgRef = useRef<SVGSVGElement>(null);
+  const curves = useHoleCurves(payload.datasetId, payload.holeId, true);
+  const [curveLog, setCurveLog] = useState<Record<number, boolean>>({});
   useEffect(() => {
     api.hole(payload.datasetId, payload.holeId).then((d) => {
       setH(d);
@@ -302,7 +319,8 @@ export function LogViewer({ payload, onClose }: { payload: { datasetId: string; 
   const top = 58;
   const H = top + td * pxm + 20;
   const tables = Object.keys(h.tables);
-  const W = 70 + (tables.length + 1) * (TRACK_W + 14);
+  const cw = curves.length * 124;
+  const W = 70 + (tables.length + 1) * (TRACK_W + 14) + cw;
   const y = (md: number) => top + md * pxm;
   const tick = td > 300 ? 50 : td > 120 ? 20 : 10;
   const tracks = tables.map((t, ti) => {
@@ -346,7 +364,8 @@ export function LogViewer({ payload, onClose }: { payload: { datasetId: string; 
       </g>
     );
   });
-  const sx0 = 70 + tables.length * (TRACK_W + 14);
+  const ct = curveTracks(curves, 70 + tables.length * (TRACK_W + 14), top, td, y, curveLog);
+  const sx0 = 70 + tables.length * (TRACK_W + 14) + ct.width;
   return (
     <Modal title={`Drillhole ${h.hole_id}`} onClose={onClose} width={Math.min(1200, W + 60)} testId="bh-log">
       <div className="row gap wrap small">
@@ -355,7 +374,13 @@ export function LogViewer({ payload, onClose }: { payload: { datasetId: string; 
           <label key={t} className="check">{t}: <select value={fieldSel[t]} onChange={(e) => setFieldSel({ ...fieldSel, [t]: e.target.value })}>{h.tables[t].fields.map((f) => <option key={f.name}>{f.name}</option>)}</select>
             <input type="checkbox" checked={!!logScale[t]} onChange={(e) => setLogScale({ ...logScale, [t]: e.target.checked })} /> log</label>
         ))}
+        {curves.map((c) => (
+          <label key={c.id} className="check">{c.mnemonic}: <input type="checkbox" checked={curveLog[c.id] ?? (c.min !== null && c.min > 0 && (c.max ?? 0) / c.min > 100)}
+            onChange={(e) => setCurveLog({ ...curveLog, [c.id]: e.target.checked })} /> log</label>
+        ))}
         <button className="btn small" onClick={() => downloadSvg(svgRef.current, `log_${h.hole_id}.svg`)}><Download size={13} /> SVG</button>
+        <button className="btn small" onClick={() => st.openDialog('bh-edit', { datasetId: payload.datasetId, holeId: h.hole_id })} data-testid="bh-edit-open">Edit hole…</button>
+        {!!h.revision && <span className="muted">corrected (revision {h.revision})</span>}
       </div>
       <div className="log-scroll">
         <svg ref={svgRef} width={W} height={H} fontFamily="Inter, Arial, sans-serif" data-testid="bh-log-svg">
@@ -367,6 +392,7 @@ export function LogViewer({ payload, onClose }: { payload: { datasetId: string; 
           ))}
           <line x1={62} x2={62} y1={top} y2={y(td)} stroke="#333" />
           {tracks}
+          {ct.els}
           <text x={sx0} y={32} fontSize={11} fontWeight={700}>survey</text>
           <text x={sx0} y={44} fontSize={9} fill="#555">azimuth / dip (+down)</text>
           {h.surveys.map((s, k) => <text key={k} x={sx0} y={y(s.depth) + 3} fontSize={8.5}>{`${fmtNum(s.azimuth, 1)}° / ${fmtNum(s.dip, 1)}°`}</text>)}

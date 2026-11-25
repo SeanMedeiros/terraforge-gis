@@ -4,6 +4,7 @@ import { Download, Eye, FileDown, Loader2, MousePointer2, PenLine, Pentagon, Ref
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api, ApiError } from '../api/client';
 import type { Dataset, InterpFeature, InterpRole, SectionData, SectionDisplay, SectionDoc, SectionSettings } from '../api/types';
+import { LOG_W, logOffset, logScaleOf, type LogScale } from '../layout/sectionLog';
 import { flattenLayers, PALETTE, useStore } from '../store/store';
 import { geodesicLength } from '../utils/geo';
 import {
@@ -147,6 +148,29 @@ function DataSelection({ value, onChange }: { value: SectionSettings; onChange: 
           </Field>
         </div>
       )}
+      {!!value.borehole_dataset_ids.length && (() => {
+        const sets: Record<string, string[]> = {};
+        for (const id of value.borehole_dataset_ids)
+          for (const [k, v] of Object.entries((datasets[id]?.metadata.logs ?? {}) as Record<string, { curves: string[] }>)) sets[k] = [...new Set([...(sets[k] ?? []), ...v.curves])];
+        const curves = [...new Set(Object.values(sets).flat())].sort();
+        if (!curves.length) return null;
+        return (
+          <div className="row gap">
+            <Field label="Downhole log beside the holes" hint="Block-averaged to 1 m and drawn as a curve beside each trace (one scale for all holes).">
+              <select value={value.log_curve ?? ''} onChange={(e) => onChange({ ...value, log_curve: e.target.value || null })} data-testid="section-log-curve">
+                <option value="">— none —</option>
+                {curves.map((c) => <option key={c} value={c}>{c}</option>)}
+              </select>
+            </Field>
+            <Field label="Log set">
+              <select value={value.log_set ?? ''} onChange={(e) => onChange({ ...value, log_set: e.target.value || null })} disabled={!value.log_curve}>
+                <option value="">any (first found)</option>
+                {Object.entries(sets).filter(([, c]) => !value.log_curve || c.includes(value.log_curve)).map(([k]) => <option key={k} value={k}>{k}</option>)}
+              </select>
+            </Field>
+          </div>
+        );
+      })()}
       <Field label="Structural azimuth reference (records without their own reference field)"
         hint="Azimuths are rotated to the section grid (meridian convergence) before apparent dips are computed. Magnetic azimuths use the declination field when present.">
         <select value={value.azimuth_reference_default} onChange={(e) => onChange({ ...value, azimuth_reference_default: e.target.value as SectionSettings['azimuth_reference_default'] })}>
@@ -612,6 +636,37 @@ interface SvgProps {
 }
 
 const FONT = 'Helvetica, Arial, sans-serif';
+const LOG_COLOR = '#e8590c';
+/** Curve drawn on the right-hand side of the trace (perpendicular to it on screen), filled towards the trace. */
+function LogWiggle({ pts, xOf, yOf, scale, hole }: { pts: [number, number, number, number][]; xOf: (d: number) => number; yOf: (z: number) => number; scale: LogScale; hole: string }) {
+  if (pts.length < 2) return null;
+  const P = pts.map((p) => [xOf(p[0]), yOf(p[1])]);
+  const curve: string[] = [];
+  const base: string[] = [];
+  P.forEach(([x, y], i) => {
+    const [xa, ya] = P[Math.max(0, i - 1)];
+    const [xb, yb] = P[Math.min(P.length - 1, i + 1)];
+    let tx = xb - xa;
+    let ty = yb - ya;
+    const n = Math.hypot(tx, ty) || 1;
+    tx /= n; ty /= n;
+    // normal pointing to the +x side of the downward trace
+    let nx = -ty;
+    let ny = tx;
+    if (nx < 0) { nx = -nx; ny = -ny; }
+    const o = logOffset(pts[i][2], scale);
+    curve.push(`${(x + nx * o).toFixed(1)},${(y + ny * o).toFixed(1)}`);
+    base.push(`${x.toFixed(1)},${y.toFixed(1)}`);
+  });
+  const area = `M${curve.join('L')}L${base.reverse().join('L')}Z`;
+  return (
+    <g data-testid={`sec-log-${hole}`}>
+      <path d={area} fill={LOG_COLOR} fillOpacity={0.18} stroke="none" />
+      <path d={`M${curve.join('L')}`} fill="none" stroke={LOG_COLOR} strokeWidth={1} />
+      <title>{`${hole}: ${scale.label}, ${pts.length} samples (1 m means)`}</title>
+    </g>
+  );
+}
 
 function SectionSvg(p: SvgProps) {
   const { data, doc, frame: f, ve } = p;
@@ -620,6 +675,7 @@ function SectionSvg(p: SvgProps) {
   const zt = ticks(f.z0, f.z1, 7);
   const topo = data.topography;
   const legendTop = f.y0 + f.h + MB;
+  const logScale = useMemo(() => logScaleOf(data), [data]);
   const vbH = Math.max(niceVert(f), 1) * f.sz;
   const rowsTop = legendTop + Math.max(34, vbH + 14) + 16;
   const legendRows: ReactNode[] = [];
@@ -633,6 +689,7 @@ function SectionSvg(p: SvgProps) {
     sw('s-fx', '#c92a2a', 'Map line crossing (apparent dip where known)', 'line'),
     sw('s-in', INTERP, 'Interpretation (not observed data)', 'dash'),
   ];
+  if (logScale) sym.push(sw('s-log', LOG_COLOR, `${logScale.label}: ${fmtNum(logScale.lo, 3)}–${fmtNum(logScale.hi, 3)}${logScale.log ? ' (log scale)' : ''}, ${LOG_W} px = full scale`, 'line'));
   const all = [...items, ...sym];
   const cols = 4;
   const colW = (VW - ML - MR) / cols;
@@ -723,6 +780,7 @@ function SectionSvg(p: SvgProps) {
               const out = !pt[3] || !a[3];
               return <line key={i} x1={xOf(a[0])} y1={yOf(a[1])} x2={xOf(pt[0])} y2={yOf(pt[1])} stroke="#1d2a33" strokeWidth={out ? 0.9 : 1.3} strokeDasharray={out ? '4 3' : undefined} />;
             })}
+            {h.log && logScale && <LogWiggle pts={h.log.points} xOf={xOf} yOf={yOf} scale={logScale} hole={h.hole_id} />}
             {h.intervals.map((iv, i) => (
               <path key={`iv${i}`} d={pathOf(f, iv.path)} fill="none" stroke={p.colors.get(String(iv.value ?? '')) ?? '#adb5bd'} strokeWidth={7} strokeLinecap="butt" opacity={0.9}>
                 <title>{`${h.hole_id} ${fmtNum(iv.from, 2)}–${fmtNum(iv.to, 2)} m: ${String(iv.value ?? '')} (offset ${fmtNum(iv.offset_mean, 1)} m)`}</title>

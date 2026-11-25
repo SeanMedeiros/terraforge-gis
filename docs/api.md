@@ -119,7 +119,22 @@ State-changing cookie requests must come from the same origin.
 - `GET /api/datasets/{id}/boreholes/holes`: hole summaries with issue counts.
 - `GET /api/datasets/{id}/boreholes/holes/{hole_id}`: collar, surveys, desurveyed trace, intervals, issues, conventions.
 - `GET /api/datasets/{id}/boreholes/validation`
-- `GET /api/datasets/{id}/boreholes/export`: ZIP of canonical tables.
+- `GET /api/datasets/{id}/boreholes/holes/{hole_id}` also returns `logs` (curve list) and `revision`.
+- `GET /api/datasets/{id}/boreholes/export`: ZIP of canonical tables, plus `logs/` (CSV, canonical LAS and the originals) and `edits.json`.
+- **Downhole logs**:
+  - `GET /api/datasets/{id}/boreholes/logs/inspect?upload_id=`: per LAS file, the header, curves, depth unit, depth-reference hint and suggested hole.
+  - `POST /api/datasets/{id}/boreholes/logs/import?upload_id=` with body
+    `{log_set, files[{path, hole_id, depth_offset_m, depth_unit?, curves?}], extra_nulls?, replace?}`.
+    `depth_offset_m` is required; stored MD = log depth − offset.
+  - `GET /api/datasets/{id}/boreholes/logs`: log sets and the curve catalogue. `DELETE /api/datasets/{id}/boreholes/logs/{log_set}`.
+  - `GET /api/datasets/{id}/boreholes/holes/{hole_id}/logs?mnemonics=GR,RES&step=`: curves (MD in m, `null` = no data).
+    `step` block-averages them.
+- **Editing** (editor role; canonical units m and dip positive down; `reason` is required):
+  - `PATCH /api/datasets/{id}/boreholes/holes/{hole_id}` with body `{reason, base_revision, collar?, surveys?, intervals?{table: [{from, to, properties}]}}`.
+    Answers 409 when `base_revision` is outdated.
+  - `POST /api/datasets/{id}/boreholes/holes` with body `{hole_id, reason, collar, surveys?, intervals?}`.
+  - `DELETE /api/datasets/{id}/boreholes/holes/{hole_id}?reason=&base_revision=`.
+  - `GET /api/datasets/{id}/boreholes/edits?hole_id=`: history with before/after states.
 
 ## Geophysics
 - `GET /api/geophysics/methods`: implemented and planned methods.

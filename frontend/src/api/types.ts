@@ -120,7 +120,8 @@ export interface JsonSchemaProp {
 }
 
 export interface InspectItem {
-  kind: 'vector' | 'raster' | 'table' | 'ert' | 'seismic' | 'pointcloud';
+  kind: 'vector' | 'raster' | 'table' | 'ert' | 'seismic' | 'pointcloud' | 'welllog';
+  well?: string; curves?: string[];
   point_count?: number; version?: string; point_format?: number; mins?: number[]; maxs?: number[]; system_identifier?: string;
   n_traces?: number; n_samples?: number; dt_ms?: number; has_cdp_xy?: boolean; has_source_xy?: boolean; textual_header?: string;
   n_electrodes?: number; n_data?: number; x_range?: [number, number]; has_topography?: boolean;
@@ -315,6 +316,28 @@ export interface BhHoleDetail {
   tables: Record<string, { fields: { name: string; type: string; unit?: string | null }[]; full_coverage: boolean; source_file: string }>;
   issues: BhIssue[];
   conventions: Record<string, string> | null;
+  logs?: { log_set: string; mnemonic: string; unit: string; description: string }[];
+  revision?: number;
+}
+
+export interface BhEditResult { hole_id: string; action: string; revision: number; run_id: string; issues: BhIssue[]; updated_layers: string[]; data_status: string }
+export interface BhHistoryEntry { id: number; hole_id: string; action: 'create' | 'update' | 'delete'; revision: number; reason: string; user: string; at: string; run_id: string | null; before: Record<string, unknown> | null; after: Record<string, unknown> | null }
+
+export interface LasCurveInfo { mnemonic: string; unit: string; description: string; api_code: string; n_valid: number; min: number | null; max: number | null }
+export interface LasInspectFile {
+  path: string; file: string; version: string; wrapped: boolean; well: Record<string, string>;
+  index: { mnemonic: string; unit: string }; depth_unit: 'm' | 'ft' | null; start: number | null; stop: number | null; step: number | null;
+  null: number | null; samples: number; curves: LasCurveInfo[]; params: Record<string, { value: string; unit: string; descr: string }>;
+  depth_reference_hint: { reference: string | null; datum_minus_ground_m?: number };
+  suggested_hole: string | null; match: string; hole_total_depth: number | null; other: string; warnings: string[];
+}
+export interface LasImportResult {
+  log_set: string; run_id: string;
+  files: { file: string; sha256: string; hole_id: string; depth_unit_source: string; depth_offset_m: number; samples: number; md_range_m: [number, number]; curves: string[]; warnings: string[] }[];
+}
+export interface BhCurve {
+  id: number; log_set: string; mnemonic: string; unit: string; description: string; source_file: string; depth_offset_m: number | null;
+  resampled_step_m: number | null; md: number[]; value: (number | null)[]; min: number | null; max: number | null;
 }
 
 /* ---------- cross-sections ---------- */
@@ -324,6 +347,7 @@ export interface SectionSettings {
   interval_table: string | null; interval_field: string | null; profile_step: number | null;
   azimuth_reference_default: 'true_north' | 'grid_north' | 'magnetic_north'; use_declination_field: boolean;
   profile_raster_ids?: string[];
+  log_curve?: string | null; log_set?: string | null;
 }
 
 export interface SectionDisplay { ve: number; z_min: number | null; z_max: number | null; [k: string]: unknown }
@@ -361,6 +385,8 @@ export interface SectionData {
     trace: [number, number, number, boolean][]; md: number[];
     min_abs_offset: number; max_abs_offset: number; fraction_in_corridor: number;
     intervals: { from: number; to: number; value: unknown; path: [number, number][]; offset_mean: number; properties: Record<string, unknown> }[];
+    /** downhole log, block-averaged: [d, z, value, md] */
+    log?: { mnemonic: string; unit: string; log_set: string; step_m: number; points: [number, number, number, number][] };
   }[];
   profiles?: { dataset_id: string; name: string; quantity: string | null; units: string | null; data_status: string; d: number[]; v: (number | null)[] }[];
   auto_z: [number, number]; interval_tables: string[]; warnings: string[]; assumptions: string[];

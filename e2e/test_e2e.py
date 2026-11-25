@@ -1114,3 +1114,117 @@ def test_raster_tools_workflow(page: Page):
     assert calc["metadata"]["calculator"]["variables"] == {"A": "DEM 25 m (synthetic)"}
     page.get_by_test_id("tb-save").click()
     expect(page.get_by_test_id("toast-success").last).to_contain_text("saved")
+
+
+def test_downhole_logs_workflow(page: Page):
+    """LAS downhole logs: explicit depth unit and reference, import, log tracks, curves beside holes in a section."""
+    import httpx
+
+    name = f"E2E LAS logs {int(time.time())}"
+    pid = _api_seed_section_project(name)
+    c = httpx.Client(base_url=URL, timeout=60)
+    ds = c.get(f"/api/projects/{pid}").json()["datasets"]
+    dem = next(d for d in ds if d["kind"] == "raster")["id"]
+    bh = next(d for d in ds if d["kind"] == "boreholes")["id"]
+    h4, h3 = (606300.0, 7795500.0), (605200.0, 7796800.0)
+    dx, dy = h3[0] - h4[0], h3[1] - h4[1]
+    c.post(f"/api/projects/{pid}/sections", json={
+        "name": "Logs A-A'", "crs": "EPSG:31983", "line_crs": "EPSG:31983", "width": 600,
+        "line": [[h4[0] - 0.8 * dx, h4[1] - 0.8 * dy], [h3[0] + 1.2 * dx, h3[1] + 1.2 * dy]],
+        "settings": {"dem_id": dem, "borehole_dataset_ids": [bh], "interval_table": "lithology", "interval_field": "LITH", "log_curve": "GR"},
+        "display": {"ve": 1}}).raise_for_status()
+
+    page.goto(URL)
+    page.locator(".project-open", has_text=name).click()
+    expect(page.get_by_test_id("project-title")).to_contain_text(name)
+    page.get_by_test_id("menu-drillholes").click()
+    page.get_by_test_id("menu-las-import").click()
+    page.get_by_test_id("las-file-input").set_input_files([str(SAMPLES / f"synthetic_log_syn_dh_{h}.las") for h in ("01", "03", "04", "06")])
+    expect(page.get_by_test_id("las-files")).to_be_visible(timeout=30000)
+    expect(page.get_by_test_id("las-unit-synthetic_log_syn_dh_04.las")).to_have_text("ft")
+    expect(page.get_by_test_id("las-hole-synthetic_log_syn_dh_04.las")).to_have_value("SYN-DH-04")  # 'SYN DH 04' matched
+    # the rig-floor datum is reported, never applied silently; the user takes the header value explicitly
+    expect(page.get_by_test_id("las-offset-synthetic_log_syn_dh_06.las")).to_have_value("0")
+    page.get_by_test_id("las-use-hint-synthetic_log_syn_dh_06.las").click()
+    expect(page.get_by_test_id("las-offset-synthetic_log_syn_dh_06.las")).to_have_value("0.8")
+    page.get_by_test_id("las-set").fill("WL-2026-synthetic")
+    shot(page, "l1_las_import")
+    page.get_by_test_id("las-do-import").click()
+    summary = page.get_by_test_id("las-summary")
+    expect(summary).to_contain_text("WL-2026-synthetic", timeout=60000)
+    expect(summary).to_contain_text("SYN-DH-06")
+    expect(summary).to_contain_text("ft / 0 m")
+    page.get_by_test_id("las-close").click()
+
+    page.get_by_test_id("menu-drillholes").click()
+    page.get_by_test_id("menu-bh-panel").click()
+    expect(page.get_by_test_id("bh-logset-WL-2026-synthetic")).to_contain_text("DEN, GR, MAGSUS, RES")
+    page.get_by_test_id("bh-hole-SYN-DH-06").click()
+    for mn in ("GR", "RES", "DEN", "MAGSUS"):
+        expect(page.get_by_test_id(f"bh-curve-{mn}")).to_be_visible(timeout=15000)
+    assert page.locator("[data-testid=bh-curve-GR] path").count() >= 1
+    expect(page.get_by_test_id("bh-log")).to_contain_text("(log)")  # resistivity spans > 2 decades: log scale
+    shot(page, "l2_log_tracks")
+    page.keyboard.press("Escape")
+
+    page.get_by_test_id("menu-drillholes").click()
+    page.get_by_test_id("menu-sections").click()
+    page.get_by_test_id("section-open-Logs A-A'").click()
+    expect(page.get_by_test_id("section-viewer")).to_be_visible(timeout=30000)
+    expect(page.get_by_test_id("sec-log-SYN-DH-04")).to_be_attached(timeout=30000)
+    expect(page.get_by_test_id("sec-log-SYN-DH-03")).to_be_attached()
+    expect(page.get_by_test_id("section-viewer")).to_contain_text("GR (API)")
+    shot(page, "l3_section_logs")
+    page.keyboard.press("Escape")
+
+
+def test_drillhole_editing_workflow(page: Page):
+    """Correct a collar and fill an unlogged gap; the hole is revalidated, layers updated, history kept."""
+    name = f"E2E drillhole edit {int(time.time())}"
+    _api_seed_section_project(name)
+    page.goto(URL)
+    page.locator(".project-open", has_text=name).click()
+    expect(page.get_by_test_id("project-title")).to_contain_text(name)
+    page.get_by_test_id("menu-drillholes").click()
+    page.get_by_test_id("menu-bh-panel").click()
+    page.get_by_test_id("bh-qc-tab").click()
+    expect(page.get_by_test_id("bh-panel")).to_contain_text("Gap 40-45 m")
+
+    page.locator("button.tab", has_text="Holes").click()
+    page.get_by_test_id("bh-hole-SYN-DH-05").click()
+    page.get_by_test_id("bh-edit-open").click()
+    ed = page.get_by_test_id("hole-editor")
+    expect(ed).to_contain_text("positive downward")
+    expect(page.get_by_test_id("he-collar-z")).not_to_have_value("", timeout=15000)
+    z0 = float(page.get_by_test_id("he-collar-z").input_value())
+    page.get_by_test_id("he-collar-z").fill(f"{z0 + 1.5:.2f}")
+    page.get_by_test_id("he-save").click()
+    expect(page.get_by_test_id("he-error")).to_contain_text("reason")  # a reason is mandatory
+    page.get_by_test_id("he-reason").fill("RL re-surveyed with DGPS")
+    page.get_by_test_id("he-save").click()
+    expect(page.get_by_test_id("he-result")).to_contain_text("Saved revision 1", timeout=30000)
+    expect(ed).to_contain_text("revision 1")
+
+    # fill the unlogged 40-45 m gap of the lithology log
+    ed.locator("button.tab", has_text="lithology").click()
+    tbl = page.get_by_test_id("he-iv-lithology")
+    n = tbl.locator("tbody tr").count()
+    page.get_by_test_id("he-iv-lithology-add").click()
+    page.get_by_test_id(f"he-iv-lithology-{n}-from").fill("40")
+    page.get_by_test_id(f"he-iv-lithology-{n}-to").fill("45")
+    page.get_by_test_id(f"he-iv-lithology-{n}-LITH").fill("quartzite")
+    page.get_by_test_id(f"he-iv-lithology-{n}-UNIT").fill("Pms")
+    page.get_by_test_id("he-reason").fill("Core box 40-45 m relogged")
+    page.get_by_test_id("he-save").click()
+    expect(page.get_by_test_id("he-result")).to_contain_text("Saved revision 2", timeout=30000)
+    expect(page.get_by_test_id("he-result")).not_to_contain_text("Gap")
+    ed.locator("button.tab", has_text="History").click()
+    hist = page.get_by_test_id("he-history")
+    expect(hist).to_contain_text("Core box 40-45 m relogged")
+    expect(hist).to_contain_text("RL re-surveyed with DGPS")
+    shot(page, "e1_hole_editor")
+    page.keyboard.press("Escape")
+
+    expect(page.get_by_test_id("bh-corrected")).to_contain_text("2 edit(s)")
+    page.get_by_test_id("bh-qc-tab").click()
+    expect(page.get_by_test_id("bh-panel")).not_to_contain_text("Gap 40-45 m")

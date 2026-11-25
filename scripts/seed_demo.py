@@ -94,6 +94,18 @@ def main() -> None:
     der = bh["metadata"]["derived"]
     print(f"Drillholes: {bh['metadata']['holes']} holes, {bh['metadata']['validation']['errors']} validation errors (deliberate)")
 
+    # Downhole logs (LAS). DH-06 was logged from a rig floor 0.80 m above the collar (DREF=RF in its header):
+    # the offset is stated here explicitly, exactly as a user must state it in the import dialog.
+    lup = c.post("/api/uploads", files=[("files", (p.name, p.read_bytes())) for p in
+                                        (SAMPLES / f"synthetic_log_syn_dh_{h}.las" for h in ("01", "03", "04", "06"))]).raise_for_status().json()
+    linsp = c.get(f"/api/datasets/{bh['id']}/boreholes/logs/inspect", params={"upload_id": lup["upload_id"]}).raise_for_status().json()
+    offsets = {"SYN-DH-06": 0.80}
+    lres = c.post(f"/api/datasets/{bh['id']}/boreholes/logs/import", params={"upload_id": lup["upload_id"]}, json={
+        "log_set": "WL-synthetic", "files": [{"path": f["path"], "hole_id": f["suggested_hole"],
+                                              "depth_offset_m": offsets.get(f["suggested_hole"], 0.0)} for f in linsp["files"]],
+    }).raise_for_status().json()
+    print(f"Downhole logs: {sum(len(f['curves']) for f in lres['files'])} curves in {len(lres['files'])} holes (log set WL-synthetic)")
+
     # Bind the geological attribute schemas (fields matched by name; reported, not assumed)
     for ds_, sid in ((struct, "builtin:structural_measurement"), (faults, "builtin:fault"), (units, "builtin:geological_unit")):
         r = c.put(f"/api/datasets/{ds_['id']}/geology", json={"schema_id": sid}).raise_for_status().json()
@@ -356,7 +368,7 @@ def main() -> None:
         "name": "A–A′", "crs": "EPSG:31983", "line_crs": "EPSG:31983", "line": line, "width": 600,
         "settings": {"dem_id": dem["id"], "layer_ids": [units["id"], faults["id"], struct["id"]], "borehole_dataset_ids": [bh["id"]],
                      "interval_table": "lithology", "interval_field": "LITH", "azimuth_reference_default": "true_north",
-                     "profile_raster_ids": [rtp_id, cba_id]},
+                     "profile_raster_ids": [rtp_id, cba_id], "log_curve": "GR"},
         "display": {"ve": 2}}).raise_for_status().json()
     data = c.get(f"/api/sections/{sec['id']}/data").raise_for_status().json()
     print(f"Section {sec['name']}: {data['length']:.0f} m, {len(data['boreholes'])} holes, {len(data['structures'])} measurements, "

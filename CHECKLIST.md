@@ -6,7 +6,7 @@ Legend:
 - 🟡 partial (limits noted).
 - ⬜ not started.
 
-Last update: 2026-11-25 (session 13: Phase 8 — production readiness).
+Last update: 2026-11-25 (session 14: downhole logs (LAS) and drillhole editing).
 
 ## Phase 0–1 — Environment & architecture
 | Item | Status | Notes |
@@ -108,7 +108,12 @@ Last update: 2026-11-25 (session 13: Phase 8 — production readiness).
 | Identify collar → open log | ✅ | E2E |
 | Canonical export (ZIP: tables, desurveyed traces, CRS, conventions) | ✅ | |
 | Project duplication copies drillhole tables | ✅ | |
-| Drillhole editing, LAS downhole geophysics, compositing | ⬜ | |
+| LAS 1.2/2.0 downhole logs (lasio, MIT): explicit depth unit and depth offset, header-NULL only, upward logs sorted, MD-only index, hole matching, originals + SHA-256, provenance run | ✅ | contacts align with lithology ≤ 0.10 m (m, ft, rig-floor offset); 0.8 m error detected without offset |
+| ASCII-log vs lidar `.las` told apart by content; general import wizard redirects logs | ✅ | |
+| Log tracks in the strip log (auto/forced log scale), curves beside holes in cross-sections (1 m means placed along the desurveyed trace, shared scale) | ✅ | section points verified on the trace; E2E |
+| Log export (CSV, canonical LAS 2.0, originals), duplication, deletion of log sets | ✅ | |
+| Drillhole editing: collar / survey / interval corrections, add and delete holes; reason required; history with before/after; optimistic concurrency; re-desurvey, revalidation and in-place update of derived layers; dataset → `corrected`; originals untouched | ✅ | API + E2E (gap fixed, collar raised exactly) |
+| Compositing / interval regularisation, LAS 3.0 / DLIS, bulk edits, revert-to-revision | ⬜ | |
 | Sections data model (line in a projected CRS, width, data selection, display, interpretation), migration 0005 | ✅ | |
 | Section line drawn on the map (polylines with bends), CRS chosen explicitly (projected, metres) | ✅ | API + E2E |
 | Chainage / signed offset projection, end exclusion, polyline sections | ✅ | checked against shapely on random points |

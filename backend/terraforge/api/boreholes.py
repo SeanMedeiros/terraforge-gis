@@ -6,18 +6,20 @@ import io
 import zipfile
 
 import pandas as pd
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..db import get_db
-from ..models import BoreholeCollar, BoreholeInterval, BoreholeSurvey, Dataset, Project
+from ..models import BoreholeCollar, BoreholeInterval, BoreholeLog, BoreholeSurvey, Dataset, Project
 from ..schemas import dataset_out
 from ..services.boreholes import BoreholeImportIn, hole_detail, import_boreholes
 from ..services.crs_service import CRSError
 from ..services.importers import ImportErrorTF
 from ..services.storage import StorageError
+from ..services import bhedit
+from ..services import welllogs as wl
 from .deps import get_dataset, get_project
 
 router = APIRouter(tags=["boreholes"])
@@ -68,6 +70,103 @@ def hole(hole_id: str, ds: Dataset = Depends(get_dataset), db: Session = Depends
     return d
 
 
+@router.patch("/api/datasets/{dataset_id}/boreholes/holes/{hole_id}")
+def edit_hole(hole_id: str, body: bhedit.HoleEditIn, ds: Dataset = Depends(get_dataset), db: Session = Depends(get_db)):
+    """Correct a hole (canonical units: m, dip positive down). Re-desurveys, revalidates and updates the map layers."""
+    _require(ds)
+    try:
+        return bhedit.edit_hole(db, ds.project, ds, hole_id, body)
+    except KeyError as exc:
+        db.rollback()
+        raise HTTPException(404, "Hole not found") from exc
+    except bhedit.ConflictError as exc:
+        db.rollback()
+        raise HTTPException(409, str(exc)) from exc
+    except bhedit.EditError as exc:
+        db.rollback()
+        raise HTTPException(422, str(exc)) from exc
+
+
+@router.post("/api/datasets/{dataset_id}/boreholes/holes", status_code=201)
+def create_hole(body: bhedit.HoleCreateIn, ds: Dataset = Depends(get_dataset), db: Session = Depends(get_db)):
+    _require(ds)
+    try:
+        return bhedit.create_hole(db, ds.project, ds, body)
+    except bhedit.ConflictError as exc:
+        db.rollback()
+        raise HTTPException(409, str(exc)) from exc
+    except bhedit.EditError as exc:
+        db.rollback()
+        raise HTTPException(422, str(exc)) from exc
+
+
+@router.delete("/api/datasets/{dataset_id}/boreholes/holes/{hole_id}")
+def delete_hole(hole_id: str, reason: str = Query(..., min_length=3, max_length=2000), base_revision: int = Query(..., ge=0),
+                ds: Dataset = Depends(get_dataset), db: Session = Depends(get_db)):
+    _require(ds)
+    try:
+        return bhedit.delete_hole(db, ds.project, ds, hole_id, reason, base_revision)
+    except KeyError as exc:
+        db.rollback()
+        raise HTTPException(404, "Hole not found") from exc
+    except bhedit.ConflictError as exc:
+        db.rollback()
+        raise HTTPException(409, str(exc)) from exc
+
+
+@router.get("/api/datasets/{dataset_id}/boreholes/edits")
+def edit_history(hole_id: str | None = None, limit: int = 200, ds: Dataset = Depends(get_dataset), db: Session = Depends(get_db)):
+    _require(ds)
+    return bhedit.history(db, ds, hole_id, limit)
+
+
+@router.get("/api/datasets/{dataset_id}/boreholes/logs/inspect")
+def logs_inspect(upload_id: str, ds: Dataset = Depends(get_dataset), db: Session = Depends(get_db)):
+    """Read the LAS files of an upload: header, curves, units, depth-reference hints and suggested holes."""
+    _require(ds)
+    try:
+        return wl.inspect_upload(db, ds, upload_id)
+    except (ImportErrorTF, StorageError) as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+@router.post("/api/datasets/{dataset_id}/boreholes/logs/import", status_code=201)
+def logs_import(upload_id: str, body: wl.LasImportIn, ds: Dataset = Depends(get_dataset), db: Session = Depends(get_db)):
+    _require(ds)
+    try:
+        return wl.import_logs(db, ds.project, ds, upload_id, body)
+    except (ImportErrorTF, StorageError) as exc:
+        db.rollback()
+        raise HTTPException(422, str(exc)) from exc
+
+
+@router.get("/api/datasets/{dataset_id}/boreholes/logs")
+def logs_catalog(ds: Dataset = Depends(get_dataset), db: Session = Depends(get_db)):
+    _require(ds)
+    return {"log_sets": (ds.metadata_ or {}).get("logs", {}), "curves": wl.curve_catalog(db, ds)}
+
+
+@router.delete("/api/datasets/{dataset_id}/boreholes/logs/{log_set}", status_code=204)
+def logs_delete(log_set: str, ds: Dataset = Depends(get_dataset), db: Session = Depends(get_db)):
+    _require(ds)
+    try:
+        wl.delete_log_set(db, ds.project, ds, log_set)
+    except KeyError as exc:
+        raise HTTPException(404, "Log set not found") from exc
+    return Response(status_code=204)
+
+
+@router.get("/api/datasets/{dataset_id}/boreholes/holes/{hole_id}/logs")
+def hole_logs(hole_id: str, mnemonics: str | None = None, step: float | None = Query(None, gt=0, le=50),
+              ds: Dataset = Depends(get_dataset), db: Session = Depends(get_db)):
+    """Curves of one hole (MD from collar in metres). ``step`` block-averages them onto a regular grid."""
+    _require(ds)
+    out = wl.hole_curves(db, ds, hole_id, [m for m in (mnemonics or "").split(",") if m] or None, step)
+    if out is None:
+        raise HTTPException(404, "Hole not found")
+    return out
+
+
 @router.get("/api/datasets/{dataset_id}/boreholes/validation")
 def validation(ds: Dataset = Depends(get_dataset)):
     _require(ds)
@@ -101,14 +200,62 @@ def export(ds: Dataset = Depends(get_dataset), db: Session = Depends(get_db)):
             iv = db.scalars(select(BoreholeInterval).where(BoreholeInterval.collar_id.in_(list(by_id)), BoreholeInterval.table_name == t)
                             .order_by(BoreholeInterval.collar_id, BoreholeInterval.depth_from)).all()
             zf.writestr(f"{t}.csv", pd.DataFrame([{"hole_id": by_id[r.collar_id].hole_id, "from_m": r.depth_from, "to_m": r.depth_to, **r.properties} for r in iv]).to_csv(index=False))
+        _export_logs(zf, db, ds, by_id)
+        hist = bhedit.history(db, ds, None, 2000)
+        if hist:
+            import json as _json
+
+            zf.writestr("edits.json", _json.dumps(hist, indent=1, default=str))
         conv = (ds.metadata_ or {}).get("conventions", {})
         zf.writestr("README.txt", "TerraForge GIS drillhole export\n"
                     f"Dataset: {ds.name}\nCRS: {ds.crs_name} ({'EPSG:' + str(ds.crs_epsg) if ds.crs_epsg else 'WKT in crs.wkt'})\n"
                     "Depths in metres. Dip = degrees below horizontal, positive downward.\n"
+                    "edits.json: history of corrections made after import (before/after, reason, account); "
+                    "the original files are in the dataset's source folder, unchanged.\n"
+                    "logs/<set>/<hole>.csv and .las: downhole curves, depth = measured depth from the collar in metres "
+                    "(depth unit and offset already applied); logs/<set>/original/: the LAS files as imported.\n"
                     f"Source conventions: {conv}\nDesurvey: minimum curvature.\n")
         zf.writestr("crs.wkt", ds.crs_wkt or "")
     safe = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in ds.name)
     return Response(buf.getvalue(), media_type="application/zip", headers={"Content-Disposition": f'attachment; filename="{safe}_drillholes.zip"'})
+
+
+def _export_logs(zf: zipfile.ZipFile, db: Session, ds: Dataset, by_id: dict) -> None:
+    import lasio
+    import numpy as np
+
+    from ..services.importers import _dataset_dir
+    from ..services.storage import resolve_inside
+
+    rows = db.scalars(select(BoreholeLog).where(BoreholeLog.dataset_id == ds.id).order_by(BoreholeLog.log_set, BoreholeLog.collar_id, BoreholeLog.mnemonic)).all()
+    groups: dict[tuple[str, int], list[BoreholeLog]] = {}
+    for r in rows:
+        groups.setdefault((r.log_set, r.collar_id), []).append(r)
+    for (log_set, cid), curves in groups.items():
+        hole = by_id[cid].hole_id
+        md = np.asarray(curves[0].depth, float)
+        same = all(len(c.depth) == md.size and np.allclose(c.depth, md) for c in curves)
+        if not same:  # curves of different files in one set: write one CSV per curve
+            for c in curves:
+                zf.writestr(f"logs/{log_set}/{hole}_{c.mnemonic}.csv", pd.DataFrame({"md_m": c.depth, c.mnemonic: c.value}).to_csv(index=False))
+            continue
+        df = pd.DataFrame({"md_m": md, **{c.mnemonic: c.value for c in curves}})
+        zf.writestr(f"logs/{log_set}/{hole}.csv", df.to_csv(index=False))
+        las = lasio.LASFile()
+        las.well["WELL"].value = hole
+        las.well["NULL"].value = -999.25
+        las.other = (f"Exported by TerraForge GIS from log set {log_set}. DEPT = measured depth from the collar (m); "
+                     f"source file {curves[0].source_file}, depth offset {curves[0].properties.get('depth_offset_m')} m applied.")
+        las.append_curve("DEPT", md, unit="M", descr="Measured depth from collar")
+        for c in curves:
+            las.append_curve(c.mnemonic, np.nan_to_num(np.asarray(c.value, float), nan=-999.25), unit=c.unit, descr=c.description)
+        buf = io.StringIO()
+        las.write(buf, version=2.0, wrap=False)
+        zf.writestr(f"logs/{log_set}/{hole}.las", buf.getvalue())
+    base = resolve_inside(_dataset_dir(ds.id), "logs")
+    if base.exists():
+        for p in base.rglob("*.las"):
+            zf.write(p, f"logs/{p.parent.name}/original/{p.name}")
 
 
 __all__ = ["router", "dataset_out"]

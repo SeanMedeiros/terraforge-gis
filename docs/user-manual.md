@@ -149,7 +149,22 @@ The legend follows the visible layers and their current styles. See [map-layouts
    - overlaps and gaps marked on the tracks;
    - SVG export.
 6. *Identify* on a collar or interval segment offers a link to the hole's log.
-7. *ZIP* exports the canonical tables (metres, dip positive downward) and the desurveyed traces.
+7. *ZIP* exports the canonical tables (metres, dip positive downward) and the desurveyed traces. It also includes
+   the downhole logs and the edit history.
+8. **Downhole logs (LAS)**: *Drillholes ▸ Import downhole logs*, or *Import downhole logs (LAS)…* in the panel.
+   Choose the LAS files, then for each one:
+   - confirm the hole (a name match is suggested);
+   - check the depth unit (it is chosen only if the file states none);
+   - enter the **depth offset**: 0 when depths are measured from the collar, otherwise the height of the logging
+     datum above the collar. When the header names a different datum (e.g. `DREF = RF` with `EDF − EGL = 0.8 m`),
+     the dialog shows it and offers a button to use it; it is never applied silently.
+
+   Curves then appear as tracks in the strip log. In *Cross-section ▸ Section & data*, *Downhole log beside the
+   holes* draws one curve along every projected hole.
+9. **Corrections**: *Edit hole…* in the strip log opens the hole in tabs (collar, survey, one per interval table,
+   history). Change values in metres and dip positive downward, give a reason and save. The hole is desurveyed and
+   validated again, and the map layers update. *Add hole…* in the panel creates a hole; *Delete hole…* removes one.
+   The history keeps who changed what and why, and the original files remain unchanged.
 
 See [scientific/drillholes.md](scientific/drillholes.md).
 

@@ -30,7 +30,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
-from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .db import Base
@@ -211,6 +211,49 @@ class BoreholeInterval(Base):
     depth_from: Mapped[float] = mapped_column(Float)
     depth_to: Mapped[float] = mapped_column(Float)
     properties: Mapped[dict] = mapped_column(JSONB, default=dict)
+
+
+class BoreholeEdit(Base):
+    """Append-only history of drillhole edits: complete before/after state of the changed parts of one hole."""
+
+    __tablename__ = "bh_edits"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    dataset_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("datasets.id", ondelete="CASCADE"), index=True)
+    hole_id: Mapped[str] = mapped_column(String(128), index=True)
+    action: Mapped[str] = mapped_column(String(16))  # create | update | delete
+    revision: Mapped[int] = mapped_column(Integer)  # revision of the hole after this edit (1 = first edit)
+    reason: Mapped[str] = mapped_column(Text)
+    before: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    after: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    user_email: Mapped[str] = mapped_column(String(320))
+    run_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class BoreholeLog(Base):
+    """One downhole log curve (e.g. gamma ray) of one hole, imported from a LAS file.
+
+    ``depth`` is measured depth from the collar in metres (after unit conversion and the stated depth offset),
+    increasing; ``value`` has the same length, NaN = no data. Curves from one import share ``log_set``.
+    """
+
+    __tablename__ = "bh_logs"
+    __table_args__ = (UniqueConstraint("collar_id", "log_set", "mnemonic", name="uq_bh_log_curve"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    dataset_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("datasets.id", ondelete="CASCADE"), index=True)
+    collar_id: Mapped[int] = mapped_column(ForeignKey("bh_collars.id", ondelete="CASCADE"), index=True)
+    log_set: Mapped[str] = mapped_column(String(64))
+    mnemonic: Mapped[str] = mapped_column(String(64))
+    unit: Mapped[str] = mapped_column(String(64), default="")
+    description: Mapped[str] = mapped_column(String(255), default="")
+    depth: Mapped[list] = mapped_column(ARRAY(Float))
+    value: Mapped[list] = mapped_column(ARRAY(Float))
+    source_file: Mapped[str] = mapped_column(String(255))
+    run_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    properties: Mapped[dict] = mapped_column(JSONB, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
 class Section(Base):

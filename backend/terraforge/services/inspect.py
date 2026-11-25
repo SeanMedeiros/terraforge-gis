@@ -109,6 +109,18 @@ def json_safe(v: Any) -> Any:
     return v
 
 
+def _is_ascii_log(path: Path) -> bool:
+    try:
+        with open(path, "rb") as f:
+            head = f.read(4096)
+    except OSError:
+        return False
+    if head[:4] == b"LASF":
+        return False
+    text = head.decode("latin-1").lstrip()
+    return text.startswith("~") or "\n~V" in text or "\n~v" in text
+
+
 def classify(path: Path) -> str:
     ext = path.suffix.lower()
     if ext in RASTER_EXT:
@@ -120,6 +132,10 @@ def classify(path: Path) -> str:
     if ext in SEGY_EXT:
         return "seismic"
     if ext in POINTCLOUD_EXT:
+        # ".las" is both the ASPRS lidar format (binary, signature "LASF") and the CWLS log ASCII standard
+        # for downhole logs (text starting with a "~V" section). Decide by content, not by extension.
+        if ext == ".las" and _is_ascii_log(path):
+            return "welllog"
         return "pointcloud"
     if ext == ".json":
         # GeoJSON vs. arbitrary JSON: rely on GDAL to decide
@@ -265,6 +281,13 @@ def inspect_path(path: Path, layer: str | None = None) -> dict:
             from .pointcloud import inspect_pointcloud
 
             res = inspect_pointcloud(path)
+        elif kind == "welllog":
+            from ..geology.welllogs import inspect_las
+
+            s = inspect_las(path)
+            res = {"kind": "welllog", "driver": f"LAS {s.version} (downhole log)", "well": s.well.get("WELL", ""),
+                   "curves": [c.mnemonic for c in s.curves], "depth_unit": s.depth_unit, "samples": s.n_samples,
+                   "note": "Downhole log: add it to a drillhole dataset with Drillholes → Import downhole logs (LAS)."}
         else:
             res = inspect_vector(path, layer)
     except (InspectionError, StorageError):

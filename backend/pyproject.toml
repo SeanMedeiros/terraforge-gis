@@ -21,6 +21,7 @@ dependencies = [
   "scikit-image>=0.22",
   "laspy==2.7.0",
   "lazrs==0.9.0",
+  "lasio==0.34",
   "pandas>=2.1",
   "shapely>=2.0",
   "pyproj>=3.6",

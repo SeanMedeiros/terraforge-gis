@@ -33,3 +33,12 @@ Behaviour on import:
 | LAZ | classified copies of point clouds (all dimensions and VLRs kept) and the original LAS/LAZ |
 
 Every vector export includes a `tf_fid` column (TerraForge feature id) so that features can be traced back.
+
+## Downhole logs: LAS 1.2 / 2.0 (CWLS log ASCII standard)
+
+Read with lasio; wrapped files are supported. The index must be measured depth, in metres or feet. Depth reference,
+null values and hole assignment are handled as described in [scientific/drillholes.md](scientific/drillholes.md#downhole-logs-las-12--20).
+
+The `.las` extension is shared with the binary ASPRS lidar format; files are told apart by content (`LASF`
+signature vs. a `~V` section). LAS 3.0 and DLIS are not supported. Export writes canonical LAS 2.0 (DEPT = MD from
+the collar in metres, NULL −999.25).

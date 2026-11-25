@@ -21,11 +21,11 @@ import numpy as np
 import pandas as pd
 from pydantic import BaseModel, Field
 from shapely.geometry import LineString, Point
-from sqlalchemy import insert, select
+from sqlalchemy import func, insert, select
 from sqlalchemy.orm import Session
 
 from ..geology.drillholes import DesurveyError, check_intervals, convert_dip, desurvey
-from ..models import BoreholeCollar, BoreholeInterval, BoreholeSurvey, Dataset, Project
+from ..models import BoreholeCollar, BoreholeEdit, BoreholeInterval, BoreholeLog, BoreholeSurvey, Dataset, Project
 from .crs_service import parse_crs
 from .geometry import to_wgs84_2d, wkb_wgs84
 from .importers import ImportErrorTF, _dataset_dir, _finish_vector_derived
@@ -300,6 +300,32 @@ def _segment_line(dv, f: float, t: float, step: float = 2.0) -> LineString:
     return LineString([tuple(p) for p in xyz])
 
 
+# ---- per-hole records of the derived map layers (shared by import and editing, so both produce identical layers)
+def collar_record(h: str, cd: dict, dv) -> tuple[dict, Point]:
+    end = dv.at(cd["td"])[0] if dv is not None else None
+    rec = {"hole_id": h, "elevation": cd["z"], "total_depth": cd["td"], "n_surveys": len(cd["surveys"]),
+           "desurveyed": dv is not None, **{k: v for k, v in cd["props"].items() if k not in ("hole_id",)},
+           "eoh_x": None if end is None else float(end[0]), "eoh_y": None if end is None else float(end[1]),
+           "eoh_z": None if end is None else float(end[2])}
+    return rec, Point(cd["x"], cd["y"], cd["z"])
+
+
+def trace_record(h: str, td: float, dv, step: float) -> tuple[dict, LineString]:
+    _mds, xyz = dv.trace(step)
+    return {"hole_id": h, "total_depth": td, "method": METHOD}, LineString([tuple(p) for p in xyz])
+
+
+def interval_record(h: str, f: float, t: float, p: dict, dv, td: float) -> tuple[dict, LineString] | None:
+    if not (math.isfinite(f) and math.isfinite(t)) or t <= f:
+        return None
+    t_eff = min(t, td)
+    if t_eff <= f:
+        return None
+    mid = dv.at((f + t_eff) / 2)[0]
+    rec = {"hole_id": h, "depth_from": f, "depth_to": t, **p, "mid_x": float(mid[0]), "mid_y": float(mid[1]), "mid_z": float(mid[2])}
+    return rec, _segment_line(dv, f, t_eff)
+
+
 def _derived_layers(db, project, ds, crs, collars, traces, rows_by_table, collar_ids, req) -> dict:
     run = record_completed_run(
         db, project_id=project.id, operation="borehole.desurvey", operation_version=METHOD_VERSION,
@@ -310,22 +336,18 @@ def _derived_layers(db, project, ds, crs, collars, traces, rows_by_table, collar
     out: dict = {}
     recs, geoms = [], []
     for h, cd in collars.items():
-        dv = traces.get(h)
-        end = dv.at(cd["td"])[0] if dv is not None else None
-        recs.append({"hole_id": h, "elevation": cd["z"], "total_depth": cd["td"], "n_surveys": len(cd["surveys"]),
-                     "desurveyed": dv is not None, **{k: v for k, v in cd["props"].items() if k not in ("hole_id",)},
-                     "eoh_x": None if end is None else float(end[0]), "eoh_y": None if end is None else float(end[1]),
-                     "eoh_z": None if end is None else float(end[2])})
-        geoms.append(Point(cd["x"], cd["y"], cd["z"]))
+        r, g = collar_record(h, cd, traces.get(h))
+        recs.append(r)
+        geoms.append(g)
     gdf = gpd.GeoDataFrame(recs, geometry=geoms, crs=crs)
     col = Dataset(id=uuid.uuid4(), project_id=project.id, kind="vector", data_status="raw", name=f"{ds.name} — collars", source_format="derived")
     col = _finish_vector_derived(db, project, col, gdf, crs, "inherited", run.id, {"borehole_dataset": str(ds.id), "role": "collars"})
     out["collars"] = str(col.id)
     tr_recs, tr_geoms = [], []
     for h, dv in traces.items():
-        mds, xyz = dv.trace(req.trace_step)
-        tr_recs.append({"hole_id": h, "total_depth": collars[h]["td"], "method": METHOD})
-        tr_geoms.append(LineString([tuple(p) for p in xyz]))
+        r, g = trace_record(h, collars[h]["td"], dv, req.trace_step)
+        tr_recs.append(r)
+        tr_geoms.append(g)
     if tr_geoms:
         tg = gpd.GeoDataFrame(tr_recs, geometry=tr_geoms, crs=crs)
         trd = Dataset(id=uuid.uuid4(), project_id=project.id, kind="vector", data_status="processed", name=f"{ds.name} — traces", source_format="derived")
@@ -336,14 +358,12 @@ def _derived_layers(db, project, ds, crs, collars, traces, rows_by_table, collar
         recs, geoms = [], []
         for h, f, t, p in rows:
             dv = traces.get(h)
-            if dv is None or not (math.isfinite(f) and math.isfinite(t)) or t <= f:
+            if dv is None:
                 continue
-            t_eff = min(t, collars[h]["td"])
-            if t_eff <= f:
-                continue
-            mid = dv.at((f + t_eff) / 2)[0]
-            recs.append({"hole_id": h, "depth_from": f, "depth_to": t, **p, "mid_x": float(mid[0]), "mid_y": float(mid[1]), "mid_z": float(mid[2])})
-            geoms.append(_segment_line(dv, f, t_eff))
+            rec = interval_record(h, f, t, p, dv, collars[h]["td"])
+            if rec is not None:
+                recs.append(rec[0])
+                geoms.append(rec[1])
         if not geoms:
             continue
         ig = gpd.GeoDataFrame(recs, geometry=geoms, crs=crs)
@@ -365,12 +385,17 @@ def hole_detail(db: Session, ds: Dataset, hole_id: str) -> dict | None:
     for r in iv:
         intervals.setdefault(r.table_name, []).append({"from": r.depth_from, "to": r.depth_to, "properties": r.properties})
     issues = [i for i in (ds.metadata_ or {}).get("validation", {}).get("issues", []) if i.get("hole_id") == hole_id]
+    logs = db.execute(select(BoreholeLog.log_set, BoreholeLog.mnemonic, BoreholeLog.unit, BoreholeLog.description)
+                      .where(BoreholeLog.collar_id == c.id).order_by(BoreholeLog.log_set, BoreholeLog.mnemonic)).all()
     return {
         "hole_id": c.hole_id, "collar": {"x": c.x, "y": c.y, "z": c.z, "total_depth": c.total_depth, "azimuth": c.azimuth, "dip": c.dip, "properties": c.properties},
         "surveys": [{"depth": s.depth, "azimuth": s.azimuth, "dip": s.dip} for s in sv],
         "trace": (c.desurvey or {}).get("trace"), "method": (c.desurvey or {}).get("method"),
         "intervals": intervals, "tables": (ds.metadata_ or {}).get("tables", {}), "issues": issues,
         "conventions": (ds.metadata_ or {}).get("conventions"),
+        "logs": [{"log_set": r.log_set, "mnemonic": r.mnemonic, "unit": r.unit, "description": r.description} for r in logs],
+        "revision": db.scalar(select(func.coalesce(func.max(BoreholeEdit.revision), 0)).where(
+            BoreholeEdit.dataset_id == ds.id, BoreholeEdit.hole_id == hole_id)) or 0,
     }
 
 
