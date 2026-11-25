@@ -158,12 +158,23 @@ Last update: 2026-11-24 (session 8: Phase 5 — resistivity / IP).
 | Linear IP inversion (η ≥ 0) | ✅ | fault-zone η 0.094 vs 0.08 |
 | Model viewer (ρ with coverage fading, η, misfit, convergence), SVG and model CSV export | ☑️ | E2E |
 | L1/blocky regularisation, DOI by two reference models, 3-D / time-lapse inversion | ⬜ | |
-| EM, radiometrics, seismic (SEG-Y) | ⬜ | **next**: radiometrics + SEG-Y seismic display |
+| Radiometrics registration (K/eU/eTh fields, per-channel units %/ppm/cps, stated corrections), per-channel QC | ✅ | |
+| Per-channel gridding; QC exclusion strictly from the gridded channel's own QC | ✅ | refusal tested |
+| IAEA (2003) dose rate and masked ratios (`radiometrics.derived`), grid ratios | ✅ | coefficients and masking tested |
+| Ternary K–eTh–eU RGBA composite (percentile stretch, transparent NoData) | ✅ | granite bright / quartzite dark; alpha tile test |
+| Radiometrics UI (registration, channel QC/grid, products) and demo | ☑️ | E2E |
+| Spectral processing (NASVD, stripping, height attenuation, cps→concentration) | ⬜ | out of scope; documented |
+| SEG-Y import (segyio): CDP/source/manual positions with coordinate scalar, stated CRS and domain, line layer, original preserved | ✅ | scalar −100 sample |
+| Zero-phase Butterworth band-pass, RMS AGC, clip, amplitude spectrum | ✅ | 3 Hz swell removed; 1/t equalised |
+| Section viewer (display filters, CDP/distance/time axes, spectrum, headers, SVG) | ☑️ | E2E |
+| `seismic.filter` → new SEG-Y with copied headers and processing history | ✅ | round trip tested |
+| Horizon picking, 3-D volumes, time–depth conversion, well ties | ⬜ | |
+| Electromagnetics | ⬜ | **next** in Phase 5 |
 
 ## Later phases
 | Phase | Status |
 |---|---|
-| 5 Geophysics — other methods | ⬜ **next** (radiometrics, SEG-Y seismic, EM) |
+| 5 Geophysics — electromagnetics | ⬜ **next** |
 | 6 3D modelling (GemPy adapter) | ⬜ |
 | 7 Advanced processing, point clouds (PDAL) | ⬜ |
 | 8 Production readiness (auth, backups, packaging) | ⬜ |

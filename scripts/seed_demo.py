@@ -113,7 +113,10 @@ def main() -> None:
     print(f"Magnetics QC: {qc['counts']}")
 
     def job(op, inputs, params):
-        r = c.post(f"/api/projects/{pid}/jobs", json={"operation": op, "inputs": inputs, "parameters": params}).raise_for_status().json()
+        rr = c.post(f"/api/projects/{pid}/jobs", json={"operation": op, "inputs": inputs, "parameters": params})
+        if rr.status_code >= 400:
+            sys.exit(f"{op} rejected: {rr.text}")
+        r = rr.json()
         for _ in range(1200):
             jj = c.get(f"/api/jobs/{r['id']}").json()
             if jj["status"] in ("succeeded", "failed"):
@@ -157,6 +160,28 @@ def main() -> None:
     eqc = c.post(f"/api/datasets/{ert_ds['id']}/ert/qc", json={}).raise_for_status().json()
     ert_model_id = job("resistivity.invert", {"survey": ert_ds["id"]}, {"max_iter": 12, "output_name": "ERT/IP line — inverted model (synthetic)"})
     print(f"ERT: QC flagged {eqc['n_flagged']}, inverted model {ert_model_id}")
+
+    # Radiometrics (SYNTHETIC airborne gamma-ray, already corrected concentrations): register, grids, ternary, dose rate/ratios
+    rad = imp(upload(SAMPLES / "synthetic_radiometrics_utm23s.csv"), name="Gamma-ray survey (synthetic)",
+              x_field="X", y_field="Y", assign_crs="EPSG:31983")
+    c.put(f"/api/datasets/{rad['id']}/geophysics", json={
+        "method": "radiometrics", "channel": "K_PCT", "channel_kind": "concentration", "units": "%", "line_field": "LINE", "order_field": "FID",
+        "data_status": "corrected", "survey": {"name": "Synthetic airborne gamma-ray survey", "platform": "airborne", "line_spacing_m": 100, "sensor_height_m": 60},
+        "radiometrics": {"k_field": "K_PCT", "u_field": "EU_PPM", "th_field": "ETH_PPM", "k_units": "%", "u_units": "ppm", "th_units": "ppm",
+                         "corrections_applied": "synthetic concentrations (no spectral processing simulated)"},
+    }).raise_for_status()
+    rgrid = {ch: job("geophysics.grid", {"survey": rad["id"]}, {"channel": ch, "cell_size": 50, "method": "cubic", "blank_distance": 200, "exclude_flagged": False,
+                                                                 "output_name": f"{ch} grid 50 m (synthetic)"}) for ch in ("K_PCT", "ETH_PPM", "EU_PPM")}
+    tern_id = job("radiometrics.ternary", {"k": rgrid["K_PCT"], "th": rgrid["ETH_PPM"], "u": rgrid["EU_PPM"]}, {"output_name": "Ternary K–eTh–eU (synthetic)"})
+    rad_der = job("radiometrics.derived", {"survey": rad["id"]}, {})
+    print(f"Radiometrics: grids {list(rgrid)}, ternary {tern_id}, derived {rad_der}")
+
+    # Seismic (SYNTHETIC post-stack line along A–A′; CDP X/Y in the trace headers)
+    up_s = upload(SAMPLES / "synthetic_seismic_line_utm23s.sgy")
+    seis = c.post(f"/api/projects/{pid}/seismic/import", params={"upload_id": up_s["upload_id"]}, json={
+        "name": "Seismic line A–A′ (synthetic)", "path": up_s["items"][0]["path"], "crs": "EPSG:31983", "coordinates": "cdp", "domain": "time"}).raise_for_status().json()
+    seis_f = job("seismic.filter", {"line": seis["id"]}, {"low": 8, "high": 60, "agc_ms": 250, "output_name": "Seismic line A–A′ — 8–60 Hz, AGC 250 ms (synthetic)"})
+    print(f"Seismic: {seis['metadata']['seismic']['n_traces']} traces, filtered copy {seis_f}")
 
     uniq = c.get(f"/api/datasets/{units['id']}/unique-values", params={"field": "unit_code"}).json()
     feats = c.get(f"/api/datasets/{units['id']}/features", params={"limit": 100}).json()["features"]
@@ -203,6 +228,9 @@ def main() -> None:
                 categories=[{"value": u["value"], "color": color.get(u["value"], "#cccccc"), "label": u["value"]} for u in uniq]),
         ]},
         {"id": uid(), "type": "group", "name": "Geophysics", "visible": True, "expanded": True, "children": [
+            vec({"id": seis["metadata"]["seismic"]["line_layer"]}, "Seismic line A–A′", stroke="#0b7285", strokeWidth=2.2),
+            {"id": uid(), "type": "layer", "kind": "raster", "datasetId": tern_id, "name": "Radiometric ternary K–eTh–eU", "visible": False, "opacity": 0.9,
+             "rasterStyle": {"mode": "rgb", "bands": [1, 2, 3], "cmap": "gray", "vmin": [0, 0, 0], "vmax": [255, 255, 255], "resampling": "bilinear"}},
             vec({"id": ert_ds["metadata"]["ert"]["electrodes_layer"]}, "ERT electrodes", pointRadius=3, fill="#7048e8", stroke="#ffffff", strokeWidth=1),
             vec(mag, "Aeromag samples (TMI)", pointRadius=1.5, fill="#495057", stroke="#495057", strokeWidth=0, visible_=False),
             {"id": uid(), "type": "layer", "kind": "raster", "datasetId": rtp_id, "name": "TMI reduced to pole", "visible": False, "opacity": 0.85,

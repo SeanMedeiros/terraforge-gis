@@ -16,7 +16,7 @@ from pathlib import Path
 import numpy as np
 import rasterio
 from PIL import Image
-from rasterio.enums import Resampling
+from rasterio.enums import ColorInterp, Resampling
 from rasterio.transform import from_bounds
 from rasterio.vrt import WarpedVRT
 from rasterio.warp import transform_bounds
@@ -87,6 +87,7 @@ def render_raster_tile(
     tb = tile_bounds_3857(z, x, y)
     with rasterio.open(path) as base:
         src_crs = base.crs
+        alpha_band = next((i + 1 for i, ci in enumerate(base.colorinterp) if ci == ColorInterp.alpha), None)
         sb = transform_bounds(base.crs, "EPSG:3857", *base.bounds, densify_pts=21)
     if tb[0] >= sb[2] or tb[2] <= sb[0] or tb[1] >= sb[3] or tb[3] <= sb[1]:
         return empty_png()
@@ -99,6 +100,9 @@ def render_raster_tile(
             data = vrt.read(bands).astype("float64")
             # read_masks honours both band nodata and areas outside the source
             mask = vrt.read_masks(bands[0]) > 0
+            if alpha_band is not None and alpha_band not in bands:
+                # an explicit alpha band (e.g. RGBA composites) defines transparency; regions outside it read as 0
+                mask &= vrt.read(alpha_band) > 127
     data_finite = np.isfinite(data).all(axis=0)
     mask &= data_finite
     if not mask.any():

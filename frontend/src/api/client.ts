@@ -141,6 +141,11 @@ export const api = {
   ertQc: (datasetId: string, body: Record<string, unknown>) => req<Record<string, any>>('POST', `/api/datasets/${datasetId}/ert/qc`, body),
   ertPseudo: (datasetId: string) => req<ErtPseudo>('GET', `/api/datasets/${datasetId}/ert/pseudosection`),
   ertModel: (datasetId: string) => req<ErtModel>('GET', `/api/datasets/${datasetId}/ert/model`),
+  importSeismic: (projectId: string, uploadId: string, body: Record<string, unknown>) => req<Dataset>('POST', `/api/projects/${projectId}/seismic/import?upload_id=${uploadId}`, body),
+  seismicAxes: (datasetId: string) => req<{ distance_m: number[]; cdp: number[]; dt_ms: number; n_samples: number; domain: 'time' | 'depth' }>('GET', `/api/datasets/${datasetId}/seismic/axes`),
+  seismicSpectrum: (datasetId: string, p: Record<string, string | number | null | undefined>) => req<{ frequency_hz: number[]; amplitude_db: number[] }>('GET', `/api/datasets/${datasetId}/seismic/spectrum${q(p)}`),
+  seismicImageUrl: (datasetId: string, p: Record<string, string | number | null | undefined>) => `/api/datasets/${datasetId}/seismic/image.png${q(p)}`,
+  seismicSegyUrl: (datasetId: string) => `/api/datasets/${datasetId}/seismic/download.sgy`,
   ertModelCsvUrl: (datasetId: string) => `/api/datasets/${datasetId}/ert/model.csv`,
   colormaps: () => req<{ name: string; colors: string[] }[]>('GET', '/api/tiles/colormaps'),
 };

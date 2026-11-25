@@ -17,7 +17,7 @@ export interface Dataset {
   id: string;
   project_id: string;
   name: string;
-  kind: 'vector' | 'raster' | 'boreholes' | 'ert' | 'ert_model';
+  kind: 'vector' | 'raster' | 'boreholes' | 'ert' | 'ert_model' | 'seismic';
   data_status: 'raw' | 'corrected' | 'processed' | 'interpreted';
   source_filename: string | null;
   source_format: string | null;
@@ -111,7 +111,8 @@ export interface JsonSchemaProp {
 }
 
 export interface InspectItem {
-  kind: 'vector' | 'raster' | 'table' | 'ert';
+  kind: 'vector' | 'raster' | 'table' | 'ert' | 'seismic';
+  n_traces?: number; n_samples?: number; dt_ms?: number; has_cdp_xy?: boolean; has_source_xy?: boolean; textual_header?: string;
   n_electrodes?: number; n_data?: number; x_range?: [number, number]; has_topography?: boolean;
   file: string;
   path: string;
@@ -364,9 +365,11 @@ export interface GravityInfo {
 }
 
 export interface GeoSurveyMeta {
-  method: 'magnetics' | 'gravity'; channel: string;
-  channel_kind: 'total_field' | 'anomaly' | 'observed_gravity' | 'relative_reading' | 'free_air_anomaly' | 'bouguer_anomaly'; units: string;
-  gravity?: GravityInfo | null; reduction?: Record<string, any> | null; quantity?: string;
+  method: 'magnetics' | 'gravity' | 'radiometrics'; channel: string;
+  channel_kind: 'total_field' | 'anomaly' | 'observed_gravity' | 'relative_reading' | 'free_air_anomaly' | 'bouguer_anomaly' | 'concentration' | 'count_rate' | 'dose_rate'; units: string;
+  gravity?: GravityInfo | null;
+  radiometrics?: { k_field: string; u_field: string; th_field: string; tc_field: string | null; k_units: '%' | 'cps'; u_units: 'ppm' | 'cps'; th_units: 'ppm' | 'cps'; tc_units: string | null; corrections_applied: string | null } | null;
+  qc_by_channel?: Record<string, { run_id: string; flagged_ids: number[]; counts: Record<string, number> }>; reduction?: Record<string, any> | null; quantity?: string;
   line_field: string | null; order_field: string | null; data_status: 'raw' | 'corrected' | 'processed';
   survey: { name?: string | null; platform: string; instrument?: string | null; acquisition_date?: string | null; sensor_height_m?: number | null;
     line_spacing_m?: number | null; line_direction_deg?: number | null; contractor?: string | null; processing_applied?: string | null; notes?: string | null };

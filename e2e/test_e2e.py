@@ -747,3 +747,109 @@ def test_resistivity_ip_workflow(page: Page):
     assert {"import.ert", "ert.qc", "resistivity.invert"} & {r["operation"] for r in lin["runs"]} >= {"resistivity.invert"}
     page.get_by_test_id("tb-save").click()
     expect(page.get_by_test_id("toast-success").last).to_contain_text("saved")
+
+
+def test_radiometrics_workflow(page: Page):
+    """Phase 5d: register a K/eU/eTh survey, per-channel QC and gridding, dose rate/ratios and a ternary K–eTh–eU image."""
+    import httpx
+
+    name = f"E2E radiometrics {int(time.time())}"
+    c = httpx.Client(base_url=URL, timeout=120)
+    pid = c.post("/api/projects", json={"name": name, "crs": "EPSG:31983"}).raise_for_status().json()["id"]
+    f = SAMPLES / "synthetic_radiometrics_utm23s.csv"
+    u = c.post("/api/uploads", files=[("files", (f.name, f.read_bytes()))]).raise_for_status().json()
+    c.post(f"/api/projects/{pid}/datasets/import", params={"upload_id": u["upload_id"]},
+           json={"path": u["items"][0]["path"], "x_field": "X", "y_field": "Y", "assign_crs": "EPSG:31983", "name": "Gamma-ray (synthetic)"}).raise_for_status()
+
+    page.goto(URL)
+    page.locator(".project-open", has_text=name).click()
+    expect(page.get_by_test_id("project-title")).to_contain_text(name)
+    page.get_by_test_id("menu-geophysics").click()
+    page.get_by_test_id("menu-geo-panel").click()
+    expect(page.get_by_test_id("geo-method")).to_have_value("radiometrics")  # K/eU/eTh columns recognised, shown for confirmation
+    expect(page.get_by_test_id("rad-k")).to_have_value("K_PCT")
+    expect(page.get_by_test_id("rad-u")).to_have_value("EU_PPM")
+    expect(page.get_by_test_id("rad-th")).to_have_value("ETH_PPM")
+    page.get_by_test_id("geo-spacing").fill("100")
+    page.get_by_test_id("geo-register-btn").click()
+    expect(page.get_by_test_id("geo-meta")).to_be_visible(timeout=15000)
+
+    page.get_by_test_id("geo-qc-channel").select_option("EU_PPM")
+    page.get_by_test_id("geo-run-qc").click()
+    expect(page.get_by_test_id("geo-qc")).to_be_visible(timeout=30000)
+
+    for ch in ("K_PCT", "ETH_PPM", "EU_PPM"):
+        page.get_by_test_id("geo-grid-channel").select_option(ch)
+        page.get_by_test_id("geo-grid").click()
+        expect(page.get_by_test_id("layer-tree")).to_contain_text(f"{ch} grid", timeout=60000)
+    expect(page.get_by_test_id("rad-tk")).not_to_have_value("", timeout=15000)  # grids matched to channels
+    expect(page.get_by_test_id("rad-tth")).not_to_have_value("")
+    expect(page.get_by_test_id("rad-tu")).not_to_have_value("")
+    page.get_by_test_id("rad-ternary").click()
+    expect(page.get_by_test_id("layer-tree")).to_contain_text("Ternary K–eTh–eU", timeout=60000)
+    page.get_by_test_id("rad-derived").click()
+    expect(page.get_by_test_id("layer-tree")).to_contain_text("dose rate and ratios", timeout=60000)
+    shot(page, "r1_ternary")
+
+    ds = c.get(f"/api/projects/{pid}/datasets").json()
+    grids = {d["metadata"]["geophysics"]["channel"]: d for d in ds if d["kind"] == "raster" and (d["metadata"].get("geophysics") or {}).get("channel")}
+    assert grids["K_PCT"]["metadata"]["geophysics"]["units"] == "%" and grids["EU_PPM"]["metadata"]["geophysics"]["units"] == "ppm"
+    tern = next(d for d in ds if "ternary" in d["name"].lower())
+    assert tern["metadata"]["count"] == 4 and {"red_K", "blue_eU"} <= set(tern["metadata"]["ternary"])
+    derived = next(d for d in ds if d["kind"] == "vector" and "dose" in d["name"].lower())
+    props = c.get(f"/api/datasets/{derived['id']}/features", params={"limit": 5}).json()["features"][0]["properties"]
+    k, u_, th = props["K_PCT"], props["EU_PPM"], props["ETH_PPM"]
+    assert abs(props["dose_ngy_h"] - (13.078 * k + 5.675 * u_ + 2.494 * th)) < 0.01  # IAEA (2003) coefficients
+    page.get_by_test_id("tb-save").click()
+    expect(page.get_by_test_id("toast-success").last).to_contain_text("saved")
+
+
+def test_seismic_workflow(page: Page):
+    """Phase 5e: import a SEG-Y line (CDP X/Y with scalar), display with band-pass/AGC, spectrum, headers, filter to a new SEG-Y."""
+    import httpx
+
+    name = f"E2E seismic {int(time.time())}"
+    c = httpx.Client(base_url=URL, timeout=120)
+    pid = c.post("/api/projects", json={"name": name, "crs": "EPSG:31983"}).raise_for_status().json()["id"]
+    page.goto(URL)
+    page.locator(".project-open", has_text=name).click()
+    expect(page.get_by_test_id("project-title")).to_contain_text(name)
+    page.get_by_test_id("menu-geophysics").click()
+    page.get_by_test_id("menu-seis-import").click()
+    page.get_by_test_id("seis-file").set_input_files(str(SAMPLES / "synthetic_seismic_line_utm23s.sgy"))
+    expect(page.get_by_test_id("seis-inspect")).to_contain_text("409 traces", timeout=30000)
+    expect(page.get_by_test_id("seis-coords")).to_have_value("cdp")
+    page.get_by_test_id("seis-name").fill("Seismic line A (synthetic)")
+    page.get_by_test_id("seis-crs").fill("EPSG:31983")
+    page.get_by_test_id("seis-import-btn").click()
+    expect(page.get_by_test_id("seis-summary")).to_contain_text("409 traces × 751 samples", timeout=30000)
+    expect(page.get_by_test_id("layer-tree")).to_contain_text("Seismic line A")
+
+    page.get_by_test_id("seis-open-view").click()
+    expect(page.get_by_test_id("seis-image")).to_be_attached(timeout=30000)
+    expect(page.get_by_test_id("seis-svg")).to_contain_text("SYNTHETIC DATA")
+    page.get_by_test_id("seis-d-low").fill("8")
+    page.get_by_test_id("seis-d-high").fill("60")
+    page.get_by_test_id("seis-d-agc").fill("250")
+    page.get_by_test_id("seis-apply").click()
+    expect(page.get_by_test_id("seis-svg")).to_contain_text("band-pass 8–60 Hz · AGC 250 ms")
+    shot(page, "s1_seismic_section")
+    page.get_by_test_id("seis-tab-spectrum").click()
+    expect(page.get_by_test_id("seis-spectrum")).to_contain_text("with display filter", timeout=30000)
+    page.get_by_test_id("seis-tab-header").click()
+    expect(page.get_by_test_id("seis-headers")).to_contain_text("-100")  # coordinate scalar reported, not hidden
+    page.locator("[data-testid=seis-viewer] button[aria-label=Close]").click()
+
+    page.get_by_test_id("seis-f-agc").fill("250")
+    page.get_by_test_id("seis-filter").click()
+    expect(page.get_by_test_id("seis-dataset").locator("option")).to_have_count(2, timeout=60000)
+    ds = c.get(f"/api/projects/{pid}/datasets").json()
+    lines = [d for d in ds if d["kind"] == "seismic"]
+    out = next(d for d in lines if d["metadata"]["seismic"]["processing"])
+    p = out["metadata"]["seismic"]["processing"][-1]["parameters"]
+    assert p["low"] == 8 and p["high"] == 60 and p["agc_ms"] == 250
+    with page.expect_download() as dl:
+        page.get_by_test_id("seis-download").click()
+    assert Path(dl.value.path()).stat().st_size > 409 * 240
+    page.get_by_test_id("tb-save").click()
+    expect(page.get_by_test_id("toast-success").last).to_contain_text("saved")

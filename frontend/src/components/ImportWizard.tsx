@@ -79,7 +79,7 @@ export function ImportWizard({ onClose }: { onClose: () => void }) {
       footer={step === 'configure' ? (
         <>
           <button className="btn" onClick={() => { setStep('files'); setUp(null); }}>Back</button>
-          <button className="btn primary" disabled={busy || it?.kind === 'ert'} onClick={runImport} data-testid="do-import">{busy ? <Loader2 className="spin" size={14} /> : null} Import</button>
+          <button className="btn primary" disabled={busy || it?.kind === 'ert' || it?.kind === 'seismic'} onClick={runImport} data-testid="do-import">{busy ? <Loader2 className="spin" size={14} /> : null} Import</button>
         </>
       ) : step === 'done' ? <button className="btn primary" onClick={onClose} data-testid="import-close">Close</button> : undefined}>
       {step === 'files' && (
@@ -110,6 +110,13 @@ export function ImportWizard({ onClose }: { onClose: () => void }) {
                 <p><strong>Resistivity / IP data</strong> (unified data format): {it.n_electrodes} electrodes, {it.n_data} quadripoles{it.has_topography ? ', with topography' : ''}.</p>
                 <p className="small muted">These are not map features: the line must be georeferenced (start point and azimuth) and the conventions stated.</p>
                 <button className="btn primary" onClick={() => { st.openDialog('ert-import', { uploadId: up.upload_id, item: it }); }} data-testid="import-open-ert">Continue in the resistivity/IP import…</button>
+              </div>
+            )}
+            {it.kind === 'seismic' && (
+              <div className="box" data-testid="import-seis-note">
+                <p><strong>SEG-Y seismic</strong>: {it.n_traces} traces × {it.n_samples} samples, Δt {it.dt_ms}.</p>
+                <p className="small muted">Trace positions come from the trace headers (with the coordinate scalar) or from manual georeferencing; the CRS must be stated.</p>
+                <button className="btn primary" onClick={() => { st.openDialog('seis-import', { uploadId: up.upload_id, item: it }); }} data-testid="import-open-seis">Continue in the SEG-Y import…</button>
               </div>
             )}
             {it.kind === 'vector' && it.layers && it.layers.length > 1 && (

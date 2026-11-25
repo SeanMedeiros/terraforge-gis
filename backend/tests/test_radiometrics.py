@@ -51,6 +51,10 @@ def test_radiometrics_workflow_recovers_units(client, project):
     assert qk["parameters"]["channel"] == "K_PCT" and qu["parameters"]["channel"] == "EU_PPM"
     meta = client.get(f"/api/datasets/{ds['id']}/geophysics").json()
     assert set(meta["qc_by_channel"]) == {"K_PCT", "EU_PPM"}
+    # flags are per channel: eTh has no QC of its own, so excluding flags there is refused rather than borrowing eU/K flags
+    r = client.post(f"/api/projects/{project['id']}/jobs", json={"operation": "geophysics.grid", "inputs": {"survey": ds["id"]},
+                                                                "parameters": {"channel": "ETH_PPM", "cell_size": 50, "exclude_flagged": True}})
+    assert r.status_code == 422 and "ETH_PPM" in r.text
     # dose rate and ratios
     j = job(client, project, "radiometrics.derived", {"survey": ds["id"]}, {})
     der = client.get(f"/api/datasets/{j['output_dataset_ids'][0]}").json()
@@ -87,3 +91,32 @@ def test_radiometrics_workflow_recovers_units(client, project):
     # ratio grid eU/eTh with masking
     rj = job(client, project, "radiometrics.grid_ratio", {"numerator": grids["EU_PPM"], "denominator": grids["ETH_PPM"]}, {"min_denominator": 2})
     assert client.get(f"/api/datasets/{rj['output_dataset_ids'][0]}").json()["metadata"]["geophysics"]["units"] == "ratio"
+
+
+def test_rgba_tile_respects_alpha_band(tmp_path):
+    """Ternary composites carry an alpha band: blank cells and the area outside the grid must render transparent, not black."""
+    import io
+
+    import numpy as np
+    import rasterio
+    from PIL import Image
+    from rasterio.enums import ColorInterp
+    from rasterio.transform import from_origin
+
+    from terraforge.services.tiles import render_raster_tile
+
+    rgba = np.full((4, 64, 64), 200, dtype=np.uint8)
+    rgba[3, :, :32] = 0  # left half blank
+    p = tmp_path / "t.tif"
+    # ~640 m square near 0,0 in Web Mercator
+    with rasterio.open(p, "w", driver="GTiff", width=64, height=64, count=4, dtype="uint8", crs="EPSG:3857",
+                       transform=from_origin(0, 640, 10, 10), photometric="RGB", alpha="YES") as dst:
+        dst.write(rgba)
+        dst.colorinterp = [ColorInterp.red, ColorInterp.green, ColorInterp.blue, ColorInterp.alpha]
+    # z=15 tile containing the raster's NE corner region (tile x 16384, y 16383 spans 0..1223 m E, 0..1223 m N)
+    png = render_raster_tile(p, 15, 16384, 16383, bands=[1, 2, 3], vmin=[0, 0, 0], vmax=[255, 255, 255])
+    a = np.asarray(Image.open(io.BytesIO(png)))[..., 3]
+    opaque = a > 0
+    assert 0.05 < opaque.mean() < 0.2  # only the right half of a 640 m square inside a 1223 m tile is opaque
+    cols = np.where(opaque.any(axis=0))[0]
+    assert cols.min() > 40  # left (alpha = 0) half stays transparent

@@ -54,6 +54,18 @@ def _write_grid(ctx: ExecContext, z: np.ndarray, transform, crs_wkt: str, name: 
 # ------------------------------------------------------------------ gridding
 
 
+
+
+def _qc_for_channel(g: dict, channel: str | None) -> dict | None:
+    """QC record for exactly this channel. Flags from another channel (e.g. eU spikes) are never applied to a different one
+    (e.g. a K grid). Surveys registered before per-channel QC existed fall back to the single record, which was always
+    computed on the registered channel."""
+    by = g.get("qc_by_channel")
+    if by:
+        return by.get(channel)
+    q = g.get("qc")
+    return q if q and channel in (None, g.get("channel")) else None
+
 class GridParams(BaseModel):
     cell_size: float = Field(..., gt=0, description="Grid cell size (m). Rule of thumb: 1/4 to 1/5 of the line spacing")
     method: Literal["linear", "cubic"] = Field("cubic", description="Delaunay linear or Clough-Tocher cubic (no extrapolation)")
@@ -84,8 +96,9 @@ class GridOp(Operation):
         if not g:
             raise OperationValidationError("Register the layer as a geophysical survey first (Geophysics panel)")
         w = []
-        if params.exclude_flagged and not g.get("qc"):
-            raise OperationValidationError("exclude_flagged requires a QC run; run QC or set exclude_flagged = false")
+        if params.exclude_flagged and _qc_for_channel(g, params.channel or g.get("channel")) is None:
+            raise OperationValidationError(f"exclude_flagged requires a QC run on channel {params.channel or g.get('channel')}; "
+                                           "run QC on that channel or set exclude_flagged = false")
         ls = (g.get("survey") or {}).get("line_spacing_m")
         if ls and params.cell_size > ls / 2:
             w.append(f"Cell size {params.cell_size:g} m is more than half the line spacing ({ls:g} m).")
@@ -103,7 +116,7 @@ class GridOp(Operation):
         g = a["meta"]
         n_flag = 0
         if params.exclude_flagged:
-            qrec = (g.get("qc_by_channel") or {}).get(a["channel"]) or (g.get("qc") or {})
+            qrec = _qc_for_channel(g, a["channel"]) or {}
             flagged = np.isin(a["ids"], np.array(qrec.get("flagged_ids", []), dtype=np.int64))
             n_flag = int((keep & flagged).sum())
             keep &= ~flagged
@@ -114,7 +127,7 @@ class GridOp(Operation):
         except sv.SurveyError as exc:
             raise OperationValidationError(str(exc)) from exc
         if n_flag:
-            ctx.warnings.append(f"{n_flag} QC-flagged sample(s) excluded (QC run {(g.get('qc') or {}).get('run_id')}).")
+            ctx.warnings.append(f"{n_flag} QC-flagged sample(s) excluded (QC run {qrec.get('run_id')} on {a['channel']}).")
         ctx.progress(0.8, "Writing grid")
         units = g.get("units")
         ri = g.get("radiometrics") or {}
@@ -813,7 +826,7 @@ class TernaryOp(Operation):
         d = _dataset_dir(out_id)
         tmp = d / "work.tif"
         with rasterio.open(tmp, "w", driver="GTiff", width=rgba.shape[2], height=rgba.shape[1], count=4, dtype="uint8", crs=crs_wkt,
-                           transform=tr, photometric="RGB", compress="DEFLATE", tiled=True, blockxsize=256, blockysize=256) as dst:
+                           transform=tr, photometric="RGB", alpha="YES", compress="DEFLATE", tiled=True, blockxsize=256, blockysize=256) as dst:
             dst.write(rgba)
             dst.colorinterp = [rasterio.enums.ColorInterp.red, rasterio.enums.ColorInterp.green, rasterio.enums.ColorInterp.blue, rasterio.enums.ColorInterp.alpha]
             for i, n in enumerate(("K (red)", "eTh (green)", "eU (blue)", "alpha"), 1):

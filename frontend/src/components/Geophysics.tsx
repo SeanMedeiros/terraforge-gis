@@ -30,6 +30,8 @@ function initialForm(d: Dataset): RegForm {
   if (m) { const { qc: _q, registered_at: _r, ...rest } = m; return rest; }
   const isGrav = numericFields(d).some((n) => /^(reading|grav|g_?obs|dial)/i.test(n));
   if (isGrav) return gravityDefaults(d);
+  const nn = numericFields(d);
+  if (pick(nn, /^k(_|$)/i, /^k_?pct/i, /potass/i) && pick(nn, /^e?th/i) && pick(nn, /^e?u(_|$)/i, /^eu/i)) return radioDefaults(d);
   const nums = numericFields(d);
   const names = allFields(d);
   return {
@@ -51,6 +53,40 @@ function gravityDefaults(d: Dataset): RegForm {
       station_field: pick(names, /^station/i, /^stn/i, /^est/i), time_field: pick(names, /^time/i, /date/i, /hora/i), base_field: pick(names, /^base/i),
       base_gravity_mgal: null, calibration_factor: 1, datum: null },
   };
+}
+
+function radioDefaults(d: Dataset): RegForm {
+  const nums = numericFields(d);
+  const names = allFields(d);
+  const k = pick(nums, /^k_?pct/i, /^k(_|$)/i, /potass/i) ?? nums[0] ?? '';
+  return {
+    method: 'radiometrics', channel: k, channel_kind: 'concentration', units: '%', line_field: pick(names, /^line/i), order_field: pick(nums, /^fid/i, /^time/i),
+    data_status: 'corrected', survey: { platform: 'airborne' }, field: null, gravity: null,
+    radiometrics: { k_field: k, u_field: pick(nums, /^eu/i, /^u(_|$)/i) ?? '', th_field: pick(nums, /^eth/i, /^th(_|$)/i) ?? '', tc_field: pick(nums, /^tc/i, /^dose/i, /total/i),
+      k_units: '%', u_units: 'ppm', th_units: 'ppm', tc_units: null, corrections_applied: null },
+  };
+}
+
+function RadioFields({ f, setF, ds }: { f: RegForm; setF: (f: RegForm) => void; ds: Dataset }) {
+  const r = f.radiometrics!;
+  const nums = numericFields(ds);
+  const set = (p: Partial<typeof r>) => setF({ ...f, radiometrics: { ...r, ...p } });
+  const sel = (v: string, on: (x: string) => void, id: string) => <select value={v} onChange={(e) => on(e.target.value)} data-testid={id}><option value="">—</option>{nums.map((n) => <option key={n}>{n}</option>)}</select>;
+  return (
+    <div className="box" data-testid="geo-radio">
+      <div className="row gap">
+        <Field label="K field">{sel(r.k_field, (x) => set({ k_field: x }), 'rad-k')}</Field>
+        <Field label="eU field">{sel(r.u_field, (x) => set({ u_field: x }), 'rad-u')}</Field>
+        <Field label="eTh field">{sel(r.th_field, (x) => set({ th_field: x }), 'rad-th')}</Field>
+      </div>
+      <div className="row gap">
+        <Field label="K units"><select value={r.k_units} onChange={(e) => set({ k_units: e.target.value as '%' | 'cps' })}><option>%</option><option>cps</option></select></Field>
+        <Field label="eU units"><select value={r.u_units} onChange={(e) => set({ u_units: e.target.value as 'ppm' | 'cps' })}><option>ppm</option><option>cps</option></select></Field>
+        <Field label="eTh units"><select value={r.th_units} onChange={(e) => set({ th_units: e.target.value as 'ppm' | 'cps' })}><option>ppm</option><option>cps</option></select></Field>
+      </div>
+      <Field label="Corrections applied by the source" hint="TerraForge does not process spectra (background, stripping, height attenuation)."><input value={r.corrections_applied ?? ''} onChange={(e) => set({ corrections_applied: e.target.value || null })} placeholder="IAEA-TECDOC-1363 processing by contractor…" /></Field>
+    </div>
+  );
 }
 
 /* ------------------------------------------------------------------ registration */
@@ -79,10 +115,10 @@ function RegisterForm({ ds, onDone }: { ds: Dataset; onDone: (d: Dataset) => voi
     <div className="box" data-testid="geo-register">
       <div className="row gap">
         <Field label="Method">
-          <select value={f.method} onChange={(e) => setF(e.target.value === 'gravity' ? gravityDefaults(ds) : { ...initialFormMag(ds) })} data-testid="geo-method">
+          <select value={f.method} onChange={(e) => setF(e.target.value === 'gravity' ? gravityDefaults(ds) : e.target.value === 'radiometrics' ? radioDefaults(ds) : { ...initialFormMag(ds) })} data-testid="geo-method">
             <option value="magnetics">Magnetics</option>
             <option value="gravity">Gravity</option><option disabled>Resistivity / IP — planned</option>
-            <option disabled>Electromagnetics — planned</option><option disabled>Radiometrics — planned</option><option disabled>Seismic — planned</option>
+            <option value="radiometrics">Radiometrics</option><option disabled>Electromagnetics — planned</option>
           </select>
         </Field>
         <Field label="Status of the values">
@@ -96,12 +132,15 @@ function RegisterForm({ ds, onDone }: { ds: Dataset; onDone: (d: Dataset) => voi
         <Field label="Quantity"><select value={f.channel_kind} onChange={(e) => setF({ ...f, channel_kind: e.target.value as RegForm['channel_kind'] })} data-testid="geo-kind">
           {f.method === 'magnetics'
             ? <><option value="total_field">Total field (TMI)</option><option value="anomaly">Anomaly (IGRF removed)</option></>
-            : <><option value="relative_reading">Relative meter reading (drift + base tie)</option><option value="observed_gravity">Observed (absolute) gravity, mGal</option></>}
+            : f.method === 'gravity'
+              ? <><option value="relative_reading">Relative meter reading (drift + base tie)</option><option value="observed_gravity">Observed (absolute) gravity, mGal</option></>
+              : <><option value="concentration">Concentration (K %, eU/eTh ppm)</option><option value="count_rate">Count rate (cps)</option><option value="dose_rate">Dose rate</option></>}
         </select></Field>
         <Field label="Units"><input value={f.units} onChange={(e) => setF({ ...f, units: e.target.value })} style={{ width: 60 }} /></Field>
       </div>
       {f.method === 'gravity' && f.gravity && <GravityFields f={f} setF={setF} ds={ds} />}
-      {f.method === 'magnetics' && <div className="row gap">
+      {f.method === 'radiometrics' && f.radiometrics && <RadioFields f={f} setF={setF} ds={ds} />}
+      {f.method !== 'gravity' && <div className="row gap">
         <Field label="Line field"><select value={f.line_field ?? ''} onChange={(e) => setF({ ...f, line_field: e.target.value || null })} data-testid="geo-line"><option value="">— single line —</option>{names.map((n) => <option key={n}>{n}</option>)}</select></Field>
         <Field label="Order (fiducial/time)"><select value={f.order_field ?? ''} onChange={(e) => setF({ ...f, order_field: e.target.value || null })}><option value="">— storage order —</option>{nums.map((n) => <option key={n}>{n}</option>)}</select></Field>
       </div>}
@@ -213,6 +252,47 @@ function ReductionSummary({ m }: { m: GeoSurveyMeta }) {
   );
 }
 
+function radioChannels(m: GeoSurveyMeta, ds?: Dataset): string[] {
+  const r = m.radiometrics;
+  const base = r ? [r.k_field, r.u_field, r.th_field, r.tc_field].filter((x): x is string => !!x) : [m.channel];
+  const extra = ds ? numericFields(ds).filter((n) => ['dose_ngy_h', 'u_th', 'u_k', 'th_k'].includes(n)) : [];
+  return [...new Set([m.channel, ...base, ...extra])];
+}
+
+function RadioProducts({ ds, meta }: { ds: Dataset; meta: GeoSurveyMeta }) {
+  const st = useStore();
+  const grids = Object.values(st.datasets).filter((d) => d.kind === 'raster' && (d.metadata.geophysics as GeoSurveyMeta | undefined)?.method === 'radiometrics' && (d.metadata.geophysics as any)?.channel);
+  const r = meta.radiometrics!;
+  const find = (field: string) => grids.find((g) => (g.metadata.geophysics as any).channel === field)?.id ?? '';
+  const [t, setT] = useState({ k: find(r.k_field), th: find(r.th_field), u: find(r.u_field) });
+  useEffect(() => { setT({ k: find(r.k_field), th: find(r.th_field), u: find(r.u_field) }); }, [grids.length]);
+  const submit = async (op: string, inputs: Record<string, string>, params: Record<string, unknown>, msg: string) => {
+    if (!st.project) return;
+    try {
+      const v = await api.validateJob(st.project.id, op, inputs, params);
+      if (!v.valid) { st.toast('error', v.errors.join('; ')); return; }
+      for (const w of v.warnings) st.toast('warning', w);
+      trackJob((await api.submitJob(st.project.id, op, inputs, params)).id);
+      st.toast('info', msg);
+    } catch (e) { st.toast('error', (e as Error).message); }
+  };
+  const opt = <><option value="">—</option>{grids.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</>;
+  return (
+    <div data-testid="rad-products">
+      <h4>Radiometric products</h4>
+      {(r.k_units === '%' && r.u_units === 'ppm' && r.th_units === 'ppm')
+        ? <button className="btn" onClick={() => submit('radiometrics.derived', { survey: ds.id }, {}, 'Dose rate and ratios queued')} data-testid="rad-derived">Dose rate and ratios (IAEA 2003)</button>
+        : <p className="small muted">Dose rate and ratios need K in % and eU/eTh in ppm.</p>}
+      <div className="row gap wrap">
+        <Field label="Red = K grid"><select value={t.k} onChange={(e) => setT({ ...t, k: e.target.value })} data-testid="rad-tk">{opt}</select></Field>
+        <Field label="Green = eTh grid"><select value={t.th} onChange={(e) => setT({ ...t, th: e.target.value })} data-testid="rad-tth">{opt}</select></Field>
+        <Field label="Blue = eU grid"><select value={t.u} onChange={(e) => setT({ ...t, u: e.target.value })} data-testid="rad-tu">{opt}</select></Field>
+      </div>
+      <button className="btn" disabled={!(t.k && t.th && t.u)} onClick={() => submit('radiometrics.ternary', t, {}, 'Ternary image queued')} data-testid="rad-ternary">Ternary K–eTh–eU image</button>
+    </div>
+  );
+}
+
 /* ------------------------------------------------------------------ panel */
 
 export function GeophysicsPanel() {
@@ -225,6 +305,9 @@ export function GeophysicsPanel() {
   const [qcp, setQcp] = useState({ spike_k: 8, spike_floor: 0, gap_factor: 3, vmin: '', vmax: '', dummies: '-99999, -9999, 1e30, -1e30' });
   const [busy, setBusy] = useState(false);
   const qc = meta?.qc;
+  const [qcChannel, setQcChannel] = useState<string | null>(null);
+  const [gridChannel, setGridChannel] = useState<string | null>(null);
+  useEffect(() => { setQcChannel(null); setGridChannel(null); }, [ds?.id]);
   const spacing = meta?.survey.line_spacing_m ?? null;
   const [grid, setGrid] = useState<{ cell: number; method: 'cubic' | 'linear'; blank: string; exclude: boolean }>({ cell: spacing ? spacing / 4 : 25, method: 'cubic', blank: spacing ? String(spacing * 1.25) : '', exclude: true });
   useEffect(() => {
@@ -236,7 +319,7 @@ export function GeophysicsPanel() {
     if (!ds) return;
     setBusy(true);
     try {
-      const body: Record<string, unknown> = { spike_k: qcp.spike_k, spike_floor: qcp.spike_floor, gap_factor: qcp.gap_factor,
+      const body: Record<string, unknown> = { spike_k: qcp.spike_k, spike_floor: qcp.spike_floor, gap_factor: qcp.gap_factor, channel: qcChannel ?? undefined,
         dummies: qcp.dummies.split(/[,;\s]+/).filter(Boolean).map(Number).filter(Number.isFinite) };
       if (qcp.vmin !== '') body.vmin = Number(qcp.vmin);
       if (qcp.vmax !== '') body.vmax = Number(qcp.vmax);
@@ -256,7 +339,7 @@ export function GeophysicsPanel() {
     if (!ds || !st.project) return;
     setBusy(true);
     try {
-      const params: Record<string, unknown> = { cell_size: grid.cell, method: grid.method, exclude_flagged: grid.exclude };
+      const params: Record<string, unknown> = { cell_size: grid.cell, method: grid.method, exclude_flagged: grid.exclude && (meta?.qc_by_channel ? !!meta.qc_by_channel[gridChannel ?? meta.channel] : !!qc), channel: gridChannel ?? undefined };
       if (grid.blank !== '') params.blank_distance = Number(grid.blank);
       const v = await api.validateJob(st.project.id, 'geophysics.grid', { survey: ds.id }, params);
       if (!v.valid) { st.toast('error', v.errors.join('; ')); return; }
@@ -293,8 +376,9 @@ export function GeophysicsPanel() {
             {meta && !edit && meta.reduction && <ReductionSummary m={meta} />}
             {meta && !edit && (
               <>
-                {meta.method === 'magnetics' && <>
+                {(meta.method === 'magnetics' || meta.method === 'radiometrics') && <>
                 <h4>Quality control</h4>
+                {meta.method === 'radiometrics' && <Field label="Channel"><select value={qcChannel ?? meta.channel} onChange={(e) => setQcChannel(e.target.value)} data-testid="geo-qc-channel">{radioChannels(meta).map((c) => <option key={c}>{c}</option>)}</select></Field>}
                 <div className="row gap wrap">
                   <Field label="Spike k (robust z)"><input type="number" value={qcp.spike_k} onChange={(e) => setQcp({ ...qcp, spike_k: +e.target.value })} style={{ width: 60 }} /></Field>
                   <Field label="Spike floor"><input type="number" value={qcp.spike_floor} onChange={(e) => setQcp({ ...qcp, spike_floor: +e.target.value })} style={{ width: 60 }} /></Field>
@@ -326,15 +410,22 @@ export function GeophysicsPanel() {
                   </div>
                 )}
                 </>}
-                {(meta.method === 'magnetics' || meta.channel_kind === 'bouguer_anomaly' || meta.channel_kind === 'free_air_anomaly') && <>
+                {(meta.method === 'magnetics' || meta.method === 'radiometrics' || meta.channel_kind === 'bouguer_anomaly' || meta.channel_kind === 'free_air_anomaly') && <>
                 <h4><Grid3x3 size={13} /> Gridding</h4>
+                {meta.method === 'radiometrics' && <Field label="Channel"><select value={gridChannel ?? meta.channel} onChange={(e) => setGridChannel(e.target.value)} data-testid="geo-grid-channel">{radioChannels(meta, ds).map((c) => <option key={c}>{c}</option>)}</select></Field>}
                 <div className="row gap wrap">
                   <Field label="Cell (m)"><input type="number" value={grid.cell} onChange={(e) => setGrid({ ...grid, cell: +e.target.value })} style={{ width: 70 }} data-testid="geo-cell" /></Field>
                   <Field label="Method"><select value={grid.method} onChange={(e) => setGrid({ ...grid, method: e.target.value as 'cubic' | 'linear' })}><option value="cubic">Clough-Tocher cubic</option><option value="linear">Delaunay linear</option></select></Field>
                   <Field label="Blank beyond (m)"><input type="number" value={grid.blank} onChange={(e) => setGrid({ ...grid, blank: e.target.value })} style={{ width: 70 }} /></Field>
                 </div>
-                <label className="check small"><input type="checkbox" checked={grid.exclude} onChange={(e) => setGrid({ ...grid, exclude: e.target.checked })} /> Exclude QC-flagged records</label>
-                <button className="btn primary" onClick={runGrid} disabled={busy} data-testid="geo-grid"><Grid3x3 size={13} /> Grid {meta.channel}</button>
+                {(() => {
+                  const ch = gridChannel ?? meta.channel;
+                  const hasQc = meta.qc_by_channel ? !!meta.qc_by_channel[ch] : !!qc && ch === meta.channel;
+                  return <label className="check small" title={hasQc ? '' : `No QC run on ${ch}: flags from other channels are never applied`}>
+                    <input type="checkbox" checked={grid.exclude && hasQc} disabled={!hasQc} onChange={(e) => setGrid({ ...grid, exclude: e.target.checked })} data-testid="geo-grid-exclude" /> Exclude QC-flagged records{hasQc ? ` (${ch})` : ' — no QC on this channel'}</label>;
+                })()}
+                <button className="btn primary" onClick={runGrid} disabled={busy} data-testid="geo-grid"><Grid3x3 size={13} /> Grid {gridChannel ?? meta.channel}</button>
+                {meta.method === 'radiometrics' && <RadioProducts ds={ds} meta={meta} />}
                 </>}
                 <p className="small muted">Potential-field operators (upward/downward continuation, derivatives, analytic signal, RTP/RTE, regional–residual) are in <a href="#" onClick={(e) => { e.preventDefault(); st.togglePanel('processing', true); }}>Processing ▸ Geophysics</a>; the grid inherits the field direction and units.</p>
               </>

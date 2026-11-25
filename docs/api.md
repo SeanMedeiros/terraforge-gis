@@ -124,6 +124,26 @@ The live, complete OpenAPI documentation is served at **`/api/docs`** (Swagger U
 - `GET /api/datasets/{id}/ert/model`: core-mesh resistivity, chargeability and coverage, plus observed/predicted ρa and settings.
 - `GET /api/datasets/{id}/ert/model.csv`: cell centres with along-line x, elevation, easting/northing, ρ, η and coverage.
 
+## Radiometrics
+- Registration: `PUT /api/datasets/{id}/geophysics` with `method = radiometrics`, `channel_kind ∈ {concentration, count_rate, dose_rate}` and a `radiometrics` block:
+  `{k_field, u_field, th_field, tc_field?, k_units %|cps, u_units ppm|cps, th_units ppm|cps, tc_units?, corrections_applied?}`.
+- `POST /api/datasets/{id}/geophysics/qc` accepts `channel`; results are stored in `qc_by_channel`.
+- `geophysics.grid` accepts `channel`. `exclude_flagged` needs a QC run on that channel.
+- Processing:
+  - `radiometrics.derived` (`{min_k, min_th}`) → point layer with `dose_ngy_h, u_th, u_k, th_k`;
+  - `radiometrics.ternary` (inputs `k, th, u`; `{p_low, p_high}`) → RGBA COG, limits in `metadata.ternary`;
+  - `radiometrics.grid_ratio` (inputs `numerator, denominator`; `{min_denominator}`).
+
+## Seismic
+- `POST /api/projects/{id}/seismic/import?upload_id=`
+  - Body: `{name, path, crs, coordinates: cdp|source|manual, line_start?, azimuth?, trace_spacing?, domain: time|depth}`.
+  - Creates a `seismic` dataset (original SEG-Y preserved) and a LineString layer of trace positions.
+- `GET /api/datasets/{id}/seismic/image.png?low&high&agc_ms&clip_pct&cmap&max_width&max_height`: display rendering (non-destructive).
+- `GET /api/datasets/{id}/seismic/axes`: distance along line and CDP per trace; sample interval; domain.
+- `GET /api/datasets/{id}/seismic/spectrum` (same display parameters): mean amplitude spectrum in dB.
+- `GET /api/datasets/{id}/seismic/download.sgy`: the stored SEG-Y.
+- Processing `seismic.filter` (input `line`; `{low, high, agc_ms, output_name}`) writes a new SEG-Y (headers copied, IEEE float).
+
 ## Cross-sections
 - `GET /api/projects/{id}/sections`: list (with `line_wgs84`, `corridor_wgs84` for the map overlay).
 - `POST /api/projects/{id}/sections`

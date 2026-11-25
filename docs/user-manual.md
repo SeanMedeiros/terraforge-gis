@@ -250,3 +250,29 @@ See [scientific/gravity.md](scientific/gravity.md).
 6. Export SVG and the model as CSV (with easting/northing).
 
 See [scientific/resistivity-ip.md](scientific/resistivity-ip.md).
+
+## 18. Radiometrics
+
+1. Import the point data (CSV with K, eU, eTh columns) through *Add data*, declaring its CRS.
+2. *Geophysics ▸ Geophysics panel*. The method is pre-selected as **Radiometrics** when K/eU/eTh columns are recognised: check the fields and the **units of each channel** (% / ppm / cps), the line and fiducial fields, and state which corrections the source applied. TerraForge works with corrected window data; it does not process spectra.
+3. **QC** runs on the channel you choose; flags are kept per channel.
+4. **Grid** each channel with the same cell size. *Exclude QC-flagged records* is available only for a channel that has its own QC run.
+5. **Radiometric products**:
+   - *Dose rate and ratios* (IAEA 2003 coefficients) creates a new point layer with `dose_ngy_h`, `u_th`, `u_k` and `th_k`. Ratios are blank where K < 0.25 % or eTh < 2 ppm.
+   - *Ternary K–eTh–eU* combines the three grids (red, green, blue) with a 2–98 % stretch per channel; NoData is transparent.
+   - Grid ratios are available in the processing toolbox (`radiometrics.grid_ratio`).
+
+See [scientific/radiometrics.md](scientific/radiometrics.md).
+
+## 19. Seismic (SEG-Y)
+
+1. *Geophysics ▸ Import 2-D seismic line (SEG-Y)* (or drop a `.sgy` into *Add data*). The file is inspected: number of traces and samples, sample interval, whether CDP or source coordinates exist, and the textual header.
+2. Choose where the trace positions come from (CDP X/Y, source X/Y, or manual start point + azimuth + spacing), **state the CRS** and the vertical domain (time or depth). The coordinate scalar is applied automatically and reported. A line layer is added to the map.
+3. In the *Seismic panel*, **Open section**:
+   - band-pass corners, AGC window, clip percentile and colours apply to the display only;
+   - the *Spectrum* tab compares the stored and filtered spectra;
+   - the *Headers* tab shows the textual header, format and scalars;
+   - export the section as SVG.
+4. To keep a processed version, use *Band-pass / AGC → new SEG-Y*. A new line is written (headers copied, float samples) and recorded in the processing history; the original is untouched. *SEG-Y* downloads the file.
+
+See [scientific/seismic.md](scientific/seismic.md).
