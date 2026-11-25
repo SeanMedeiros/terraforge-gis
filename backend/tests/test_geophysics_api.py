@@ -41,7 +41,7 @@ def test_register_qc_profile_and_grid_sample_survey(client, project):
     bad = client.put(f"/api/datasets/{ds['id']}/geophysics", json=REG | {"channel": "NOPE"})
     assert bad.status_code == 422
     bad = client.put(f"/api/datasets/{ds['id']}/geophysics", json=REG | {"method": "seismic"})
-    assert bad.status_code == 422 and "not implemented" in bad.text
+    assert bad.status_code == 422 and "not a point-survey method" in bad.text
     r = client.put(f"/api/datasets/{ds['id']}/geophysics", json=REG)
     assert r.status_code == 200, r.text
     assert r.json()["data_status"] == "corrected"

@@ -169,13 +169,17 @@ Last update: 2026-11-24 (session 8: Phase 5 — resistivity / IP).
 | Section viewer (display filters, CDP/distance/time axes, spectrum, headers, SVG) | ☑️ | E2E |
 | `seismic.filter` → new SEG-Y with copied headers and processing history | ✅ | round trip tested |
 | Horizon picking, 3-D volumes, time–depth conversion, well ties | ⬜ | |
-| Electromagnetics | ⬜ | **next** in Phase 5 |
+| EM registration: FDEM channels (f, HCP/VCP, separation, I/Q, units, quadrature sign), TDEM gates (times, normalised units, loop, ramp), height, system-description JSON | ✅ | refusals tested |
+| HCP half-space response: Key (2009) Hankel filter and W&H closed form (series at small γr) | ✅ | agree to 1e-8 |
+| FDEM σa: exact half-space (rising branch, sensor height) and McNeill LIN with induction number | ✅ | synthetic σ recovered (median 1.000); LIN bias −(16/15)B verified |
+| TDEM central-loop response (3·P(5/2, x²)); late-time and exact late-branch ρa | ✅ | matches SimPEG 1-D to 1e-4; exact recovery 1e-8 |
+| EM profiles/soundings viewer, per-channel QC, log10 gridding, demo | ☑️ | E2E |
+| 1-D EM inversion, AEM system geometry/waveforms, susceptibility, VCP half-space | ⬜ | |
 
 ## Later phases
 | Phase | Status |
 |---|---|
-| 5 Geophysics — electromagnetics | ⬜ **next** |
-| 6 3D modelling (GemPy adapter) | ⬜ |
+| 6 3D modelling (GemPy adapter) | ⬜ **next** |
 | 7 Advanced processing, point clouds (PDAL) | ⬜ |
 | 8 Production readiness (auth, backups, packaging) | ⬜ |
 

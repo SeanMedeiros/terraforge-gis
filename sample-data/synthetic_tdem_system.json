@@ -1,0 +1,91 @@
+{
+  "data_origin": "SYNTHETIC",
+  "configuration": "central_loop",
+  "tx_loop_side_m": 50.0,
+  "waveform": "step-off (ideal)",
+  "units": "pV/(A\u00b7m\u2074)",
+  "gates": [
+    {
+      "field": "G01",
+      "time_s": 1e-05
+    },
+    {
+      "field": "G02",
+      "time_s": 1.32162e-05
+    },
+    {
+      "field": "G03",
+      "time_s": 1.74668e-05
+    },
+    {
+      "field": "G04",
+      "time_s": 2.30845e-05
+    },
+    {
+      "field": "G05",
+      "time_s": 3.0509e-05
+    },
+    {
+      "field": "G06",
+      "time_s": 4.03213e-05
+    },
+    {
+      "field": "G07",
+      "time_s": 5.32894e-05
+    },
+    {
+      "field": "G08",
+      "time_s": 7.04284e-05
+    },
+    {
+      "field": "G09",
+      "time_s": 9.30796e-05
+    },
+    {
+      "field": "G10",
+      "time_s": 0.000123016
+    },
+    {
+      "field": "G11",
+      "time_s": 0.00016258
+    },
+    {
+      "field": "G12",
+      "time_s": 0.00021487
+    },
+    {
+      "field": "G13",
+      "time_s": 0.000283976
+    },
+    {
+      "field": "G14",
+      "time_s": 0.000375309
+    },
+    {
+      "field": "G15",
+      "time_s": 0.000496016
+    },
+    {
+      "field": "G16",
+      "time_s": 0.000655545
+    },
+    {
+      "field": "G17",
+      "time_s": 0.000866382
+    },
+    {
+      "field": "G18",
+      "time_s": 0.00114503
+    },
+    {
+      "field": "G19",
+      "time_s": 0.00151329
+    },
+    {
+      "field": "G20",
+      "time_s": 0.002
+    }
+  ],
+  "forward_model": "SimPEG Simulation1DLayered, circular loop of equal area",
+  "noise": "3 % + 0.001 pV/(A\u00b7m\u2074)"
+}

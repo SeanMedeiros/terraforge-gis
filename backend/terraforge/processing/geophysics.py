@@ -72,7 +72,29 @@ class GridParams(BaseModel):
     blank_distance: float | None = Field(None, gt=0, description="NoData beyond this distance from the nearest sample (m); default: none (convex hull only)")
     channel: str | None = Field(None, description="Channel to grid (default: the registered channel)")
     exclude_flagged: bool = Field(True, description="Leave out records flagged by the last QC run")
+    transform: Literal["none", "log10"] = Field("none", description="log10: interpolate log10(value) and back-transform (positive "
+                                                                     "quantities spanning decades: resistivity, conductivity, EM decays)")
     output_name: str | None = None
+
+
+def _channel_units(g: dict, channel: str, default):
+    ri = g.get("radiometrics") or {}
+    if ri:
+        return {ri.get("k_field"): ri.get("k_units"), ri.get("u_field"): ri.get("u_units"), ri.get("th_field"): ri.get("th_units"),
+                ri.get("tc_field"): ri.get("tc_units")}.get(channel, default)
+    ei = g.get("em") or {}
+    if ei:
+        for c in ei.get("fdem_channels") or []:
+            if channel in (c.get("inphase_field"), c.get("quadrature_field")):
+                return c.get("units")
+            if channel == c.get("sigma_field"):
+                return "mS/m"
+        for gt in ei.get("tdem_gates") or []:
+            if channel == gt.get("field"):
+                return ei.get("tdem_units") or g.get("units")
+        if ei.get("height_field") == channel:
+            return "m"
+    return default
 
 
 class GridOp(Operation):
@@ -114,6 +136,13 @@ class GridOp(Operation):
             raise OperationValidationError(str(exc)) from exc
         keep = np.isfinite(a["v"]) & np.isfinite(a["x"]) & np.isfinite(a["y"])
         g = a["meta"]
+        vals = a["v"]
+        if params.transform == "log10":
+            n_np = int(np.sum(keep & ~(vals > 0)))
+            if n_np:
+                ctx.warnings.append(f"log10 gridding: {n_np} non-positive value(s) left out.")
+            keep &= vals > 0
+            vals = np.log10(np.where(vals > 0, vals, np.nan))
         n_flag = 0
         if params.exclude_flagged:
             qrec = _qc_for_channel(g, a["channel"]) or {}
@@ -123,17 +152,15 @@ class GridOp(Operation):
         ctx.progress(0.1, f"Gridding {int(keep.sum())} samples")
         try:
             spec = sv.grid_spec(a["x"][keep], a["y"][keep], params.cell_size)
-            z = sv.grid_points(a["x"][keep], a["y"][keep], a["v"][keep], spec, params.method, params.blank_distance)
+            z = sv.grid_points(a["x"][keep], a["y"][keep], vals[keep], spec, params.method, params.blank_distance)
+            if params.transform == "log10":
+                z = np.power(10.0, z)
         except sv.SurveyError as exc:
             raise OperationValidationError(str(exc)) from exc
         if n_flag:
             ctx.warnings.append(f"{n_flag} QC-flagged sample(s) excluded (QC run {qrec.get('run_id')} on {a['channel']}).")
         ctx.progress(0.8, "Writing grid")
-        units = g.get("units")
-        ri = g.get("radiometrics") or {}
-        if ri:
-            units = {ri.get("k_field"): ri.get("k_units"), ri.get("u_field"): ri.get("u_units"), ri.get("th_field"): ri.get("th_units"),
-                     ri.get("tc_field"): ri.get("tc_units")}.get(a["channel"], units)
+        units = _channel_units(g, a["channel"], g.get("units"))
         meta = {k: g.get(k) for k in ("method", "channel_kind", "field", "survey", "radiometrics")} | {"units": units,
             "channel": a["channel"], "quantity": a["channel"], "gridding": params.model_dump() | {"n_samples": int(keep.sum())}}
         out = _write_grid(ctx, z, from_origin(spec.x0, spec.y1, spec.dx, spec.dx), ds.crs_wkt,

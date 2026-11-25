@@ -276,3 +276,19 @@ See [scientific/radiometrics.md](scientific/radiometrics.md).
 4. To keep a processed version, use *Band-pass / AGC → new SEG-Y*. A new line is written (headers copied, float samples) and recorded in the processing history; the original is untouched. *SEG-Y* downloads the file.
 
 See [scientific/seismic.md](scientific/seismic.md).
+
+## 20. Electromagnetics (FDEM / TDEM)
+
+1. Import the point table (Layer ▸ Add data, declaring its CRS). The table needs one row per station or sample, with in-phase/quadrature columns (FDEM) or one column per gate (TDEM).
+2. In the *Geophysics panel*, choose **Electromagnetics**. Then either load a **system description** (JSON) or fill the form:
+   - FDEM: frequency, coil (HCP/VCP), separation, in-phase/quadrature fields and units, and the quadrature sign;
+   - TDEM: gate fields and centre times (in ms), units of dBz/dt per moment, configuration, loop size and turn-off ramp.
+
+   State the sensor height (field or constant). Nothing is guessed: check every value before saving.
+3. Products:
+   - FDEM **σa — exact half-space (HCP)**, or **σa — low induction number**. Both write a new layer with σa (mS/m) and the induction number B for each channel.
+   - TDEM **ρa — late time**, or **ρa — exact half-space** (central loop). Both write a new layer with ρa (Ω·m) for each gate.
+4. **Profiles and soundings**: channels along a line (log scales for σa, ρa and decays). Click a station to see its sounding curve; export as SVG.
+5. Grid a channel; *Interpolate log10(value)* is preselected for σa and ρa.
+
+Apparent values describe a homogeneous half-space; they are not a layered model. See [scientific/electromagnetics.md](scientific/electromagnetics.md).

@@ -1,0 +1,29 @@
+{
+  "data_origin": "SYNTHETIC",
+  "coil": "HCP",
+  "height_m": 0.0,
+  "units": "ppm",
+  "quadrature_sign": 1,
+  "channels": [
+    {
+      "frequency_hz": 6400.0,
+      "separation_m": 10.0,
+      "inphase_field": "I_10M_PPM",
+      "quadrature_field": "Q_10M_PPM"
+    },
+    {
+      "frequency_hz": 1600.0,
+      "separation_m": 20.0,
+      "inphase_field": "I_20M_PPM",
+      "quadrature_field": "Q_20M_PPM"
+    },
+    {
+      "frequency_hz": 400.0,
+      "separation_m": 40.0,
+      "inphase_field": "I_40M_PPM",
+      "quadrature_field": "Q_40M_PPM"
+    }
+  ],
+  "noise": "0.5 % + 20 ppm (Gaussian)",
+  "model": "homogeneous half-space per station (see synthetic_fdem_truth.csv)"
+}

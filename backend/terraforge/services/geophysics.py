@@ -15,8 +15,8 @@ from ..geophysics import survey as sv
 from ..models import Dataset, utcnow
 from .provenance import record_completed_run
 
-IMPLEMENTED_METHODS = ("magnetics", "gravity", "radiometrics")
-PLANNED_METHODS = ( "electromagnetics", "seismic", "radiometrics")
+IMPLEMENTED_METHODS = ("magnetics", "gravity", "radiometrics", "electromagnetics")
+PLANNED_METHODS = ("seismic",)  # seismic lines are SEG-Y datasets (Geophysics ▸ Import SEG-Y), not point surveys
 
 
 class SurveyInfo(BaseModel):
@@ -64,16 +64,53 @@ class RadiometricsInfo(BaseModel):
     corrections_applied: str | None = Field(None, max_length=2000, description="e.g. 'IAEA-TECDOC-1363 full processing by contractor'")
 
 
+class FdemChannel(BaseModel):
+    label: str | None = Field(None, max_length=64, description="Display name, e.g. 'HCP 9800 Hz'")
+    frequency_hz: float = Field(..., gt=0, le=1e7)
+    coil: Literal["HCP", "VCP"] = Field(..., description="HCP: horizontal coplanar (vertical dipoles); VCP: vertical coplanar (horizontal dipoles)")
+    separation_m: float = Field(..., gt=0, le=1000)
+    inphase_field: str | None = None
+    quadrature_field: str | None = None
+    units: Literal["ppm", "ppt", "percent", "fraction"] = Field("ppm", description="Secondary/primary field ratio units")
+
+
+class TdemGate(BaseModel):
+    field: str
+    time_s: float = Field(..., gt=0, lt=10, description="Gate centre time after the end of the current turn-off (s)")
+
+
+class EMInfo(BaseModel):
+    system: Literal["fdem", "tdem"]
+    # FDEM
+    fdem_channels: list[FdemChannel] = Field(default_factory=list, max_length=64)
+    quadrature_sign: Literal[1, -1] = Field(1, description="+1 if a conductor gives positive quadrature in the file (most instruments)")
+    # TDEM
+    tdem_gates: list[TdemGate] = Field(default_factory=list, max_length=200)
+    tdem_units: Literal["V/(A·m⁴)", "µV/(A·m⁴)", "nV/(A·m⁴)", "pV/(A·m⁴)"] = Field(
+        "nV/(A·m⁴)", description="dBz/dt normalised by transmitter moment and receiver area")
+    configuration: Literal["central_loop", "coincident_loop", "offset_loop", "airborne", "other"] = "central_loop"
+    tx_loop_side_m: float | None = Field(None, gt=0, le=2000)
+    tx_loop_radius_m: float | None = Field(None, gt=0, le=2000)
+    tx_loop_area_m2: float | None = Field(None, gt=0, le=4e6)
+    turn_off_ramp_s: float | None = Field(None, ge=0, lt=0.1, description="Linear turn-off ramp duration; gates earlier than 5× ramp are marked")
+    # both
+    height_field: str | None = Field(None, description="Sensor height above ground per sample (m), e.g. corrected altimeter")
+    height_m: float | None = Field(None, ge=0, le=500, description="Constant sensor height above ground (m) when no height field")
+    station_field: str | None = None
+    instrument_notes: str | None = Field(None, max_length=2000)
+
+
 MAG_KINDS = ("total_field", "anomaly")
+EM_KINDS = ("em_response", "apparent_conductivity", "apparent_resistivity")
 RAD_KINDS = ("concentration", "count_rate", "dose_rate")
 GRAV_KINDS = ("observed_gravity", "relative_reading", "free_air_anomaly", "bouguer_anomaly")
 
 
 class GeophysicsIn(BaseModel):
-    method: str = Field(..., description="Geophysical method: 'magnetics' or 'gravity'")
+    method: str = Field(..., description="Geophysical method: magnetics, gravity, radiometrics or electromagnetics")
     channel: str = Field(..., description="Field holding the measured values")
     channel_kind: Literal["total_field", "anomaly", "observed_gravity", "relative_reading", "free_air_anomaly", "bouguer_anomaly",
-                          "concentration", "count_rate", "dose_rate"] = Field(
+                          "concentration", "count_rate", "dose_rate", "em_response", "apparent_conductivity", "apparent_resistivity"] = Field(
         ..., description="Magnetics: total field / anomaly. Gravity: observed gravity, relative reading or an anomaly. Radiometrics: concentration, count rate or dose rate")
     units: str = Field("nT", max_length=32)
     line_field: str | None = Field(None, description="Field with the line number (None: one line)")
@@ -83,6 +120,7 @@ class GeophysicsIn(BaseModel):
     field: FieldInfo | None = None
     gravity: GravityInfo | None = None
     radiometrics: RadiometricsInfo | None = None
+    em: EMInfo | None = None
     reduction: dict | None = Field(None, description="Set by TerraForge on reduced gravity layers (read-only provenance)")
 
 
@@ -107,7 +145,7 @@ def _fields(ds: Dataset) -> dict[str, str]:
 def register(db: Session, ds: Dataset, body: GeophysicsIn) -> dict:
     if body.method not in IMPLEMENTED_METHODS:
         if body.method in PLANNED_METHODS:
-            raise GeophysicsError(f"Method '{body.method}' is planned but not implemented yet; magnetics and gravity are available")
+            raise GeophysicsError(f"Method '{body.method}' is not a point-survey method here (seismic: use Geophysics ▸ Import SEG-Y)")
         raise GeophysicsError(f"Unknown method '{body.method}'")
     if ds.kind != "vector" or not (ds.geometry_type or "").endswith("Point"):
         raise GeophysicsError("A survey must be a point layer (stations or line samples)")
@@ -121,9 +159,35 @@ def register(db: Session, ds: Dataset, body: GeophysicsIn) -> dict:
             raise GeophysicsError(f"Channel kind '{body.channel_kind}' is not a magnetic quantity")
         body.gravity = None
         body.radiometrics = None
+        body.em = None
+    elif body.method == "electromagnetics":
+        if body.channel_kind not in EM_KINDS:
+            raise GeophysicsError(f"Channel kind '{body.channel_kind}' is not an electromagnetic quantity")
+        ei = body.em
+        if ei is None:
+            raise GeophysicsError("Electromagnetic surveys need the EM section (system and channels or gates)")
+        body.field = body.gravity = body.radiometrics = None
+        if ei.system == "fdem":
+            if not ei.fdem_channels:
+                raise GeophysicsError("FDEM: give at least one channel (frequency, coil, separation, in-phase/quadrature fields)")
+            for c in ei.fdem_channels:
+                if not (c.inphase_field or c.quadrature_field):
+                    raise GeophysicsError(f"FDEM channel {c.frequency_hz:g} Hz has neither an in-phase nor a quadrature field")
+                checks += [(c.inphase_field, True), (c.quadrature_field, True)]
+            ei.tdem_gates = []
+        else:
+            if not ei.tdem_gates:
+                raise GeophysicsError("TDEM: give the gate fields and their centre times")
+            ts = [g_.time_s for g_ in ei.tdem_gates]
+            if any(b <= a for a, b in zip(ts, ts[1:])):
+                raise GeophysicsError("TDEM gate times must increase strictly")
+            checks += [(g_.field, True) for g_ in ei.tdem_gates]
+            ei.fdem_channels = []
+        checks += [(ei.height_field, True), (ei.station_field, False)]
     elif body.method == "radiometrics":
         if body.channel_kind not in RAD_KINDS:
             raise GeophysicsError(f"Channel kind '{body.channel_kind}' is not a radiometric quantity")
+        body.em = None
         ri = body.radiometrics
         if ri is None:
             raise GeophysicsError("Radiometric surveys need the K, eU and eTh fields")
@@ -132,6 +196,7 @@ def register(db: Session, ds: Dataset, body: GeophysicsIn) -> dict:
         checks += [(ri.k_field, True), (ri.u_field, True), (ri.th_field, True), (ri.tc_field, True)]
     else:
         body.radiometrics = None
+        body.em = None
         if body.channel_kind not in GRAV_KINDS:
             raise GeophysicsError(f"Channel kind '{body.channel_kind}' is not a gravity quantity")
         gi = body.gravity
@@ -164,6 +229,20 @@ def register(db: Session, ds: Dataset, body: GeophysicsIn) -> dict:
             warnings.append("Orthometric heights without geoid undulation: the free-air anomaly will be the classical (geoidal) one; the indirect effect is not applied.")
         if body.channel_kind == "relative_reading":
             warnings.append("Earth tides are not modelled: readings are assumed tide-corrected by the meter (or the tide is absorbed by the linear drift).")
+    elif body.method == "electromagnetics":
+        ei = body.em
+        if ei.system == "fdem":
+            if any(c.coil == "VCP" for c in ei.fdem_channels):
+                warnings.append("VCP channels: only the low-induction-number apparent conductivity (ground, h = 0) is available; the half-space solution is implemented for HCP.")
+            if body.survey.platform in ("airborne", "drone") and not (ei.height_field or ei.height_m is not None):
+                warnings.append("Airborne FDEM without sensor height: half-space apparent conductivity needs a height field or constant height.")
+        else:
+            if ei.configuration != "central_loop":
+                warnings.append(f"Configuration '{ei.configuration}': apparent resistivity is implemented for the central-loop configuration only; data can be viewed and gridded.")
+            if not (ei.tx_loop_side_m or ei.tx_loop_radius_m or ei.tx_loop_area_m2):
+                warnings.append("Transmitter loop size not given: the exact half-space apparent resistivity needs it (late-time ρa does not).")
+            if ei.turn_off_ramp_s is None:
+                warnings.append("Turn-off ramp not given: a step-off is assumed; early gates may be biased.")
     elif body.method == "radiometrics":
         ri = body.radiometrics
         if body.data_status == "raw":

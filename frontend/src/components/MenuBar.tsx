@@ -87,7 +87,7 @@ export function MenuBar() {
     ],
     Geophysics: [
       { label: 'Import survey points / stations (CSV/XYZ)…', action: () => st.openDialog('import'), testId: 'menu-geo-import' },
-      { label: 'Geophysics panel (magnetics, gravity, radiometrics: metadata, QC, reduction, gridding)', action: () => st.togglePanel('geophysics', true), testId: 'menu-geo-panel' },
+      { label: 'Geophysics panel (magnetics, gravity, radiometrics, electromagnetics: metadata, QC, products, gridding)', action: () => st.togglePanel('geophysics', true), testId: 'menu-geo-panel' },
       { label: 'Potential-field operators (processing toolbox)', action: () => st.togglePanel('processing', true) },
       { sep: true, label: '' },
       { label: 'Import resistivity / IP line (.ohm/.dat)…', action: () => st.openDialog('ert-import', null), testId: 'menu-ert-import' },
@@ -95,8 +95,6 @@ export function MenuBar() {
       { sep: true, label: '' },
       { label: 'Import 2-D seismic line (SEG-Y)…', action: () => st.openDialog('seis-import', null), testId: 'menu-seis-import' },
       { label: 'Seismic panel (section display, spectrum, band-pass/AGC)', action: () => st.togglePanel('seismic', true), testId: 'menu-seis-panel' },
-      { sep: true, label: '' },
-      { label: 'Electromagnetics', disabled: true, reason: 'Planned: not implemented yet' },
     ],
     Processing: [
       { label: 'Toolbox', action: () => st.togglePanel('processing', true) },

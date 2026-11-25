@@ -11,6 +11,7 @@ import { LayoutComposer } from './components/LayoutComposer';
 import { BoreholeImportWizard, BoreholesPanel, LogViewer } from './components/Boreholes';
 import { GeophysicsPanel, ProfileViewer } from './components/Geophysics';
 import { ErtImportDialog, ErtPanel, ErtViewer } from './components/ERT';
+import { EmViewer } from './components/EM';
 import { SeismicImportDialog, SeismicPanel, SeismicViewer } from './components/Seismic';
 import { NewSectionDialog, SectionsPanel, SectionViewer, loadSections } from './components/Sections';
 import { LayerPanel } from './components/LayerPanel';
@@ -62,6 +63,7 @@ function DialogHost() {
     case 'seis-import': return <SeismicImportDialog payload={p} onClose={close} />;
     case 'seis-view': return <SeismicViewer payload={p} onClose={close} />;
     case 'geo-profile': return <ProfileViewer payload={p} onClose={close} />;
+    case 'em-view': return <EmViewer payload={p} onClose={close} />;
     case 'section-new': return <NewSectionDialog payload={p} onClose={close} />;
     case 'section-view': return <SectionViewer payload={p} onClose={close} />;
     default: return null;

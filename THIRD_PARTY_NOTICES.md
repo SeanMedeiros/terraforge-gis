@@ -30,7 +30,7 @@ TerraForge GIS uses the following major open-source components. The complete, ve
 | SimPEG | MIT | SimPEG developers (Cockett et al., 2015) |
 | discretize, pymatsolver, geoana | MIT | SimPEG developers |
 | segyio | LGPL-3.0-or-later | Equinor ASA (dynamically linked library; source at github.com/equinor/segyio) |
-| libdlf | BSD-3-Clause | Dieter Werthmüller and contributors |
+| libdlf | BSD-3-Clause (code); filter coefficients CC BY 4.0 — TerraForge uses Key (2009) 201-point J0 filter, © 2009 Kerry Key, for FDEM half-space responses | Dieter Werthmüller and contributors |
 | Pillow | MIT-CMU | Jeffrey A. Clark and contributors |
 | PostgreSQL | PostgreSQL License | PostgreSQL Global Development Group |
 | PostGIS (separate service) | GPL-2.0-or-later | PostGIS PSC and contributors |

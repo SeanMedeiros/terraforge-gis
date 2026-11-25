@@ -134,6 +134,19 @@ The live, complete OpenAPI documentation is served at **`/api/docs`** (Swagger U
   - `radiometrics.ternary` (inputs `k, th, u`; `{p_low, p_high}`) → RGBA COG, limits in `metadata.ternary`;
   - `radiometrics.grid_ratio` (inputs `numerator, denominator`; `{min_denominator}`).
 
+## Electromagnetics
+- Registration: `PUT /api/datasets/{id}/geophysics` with `method = electromagnetics` and `channel_kind ∈ {em_response, apparent_conductivity, apparent_resistivity}`. The `em` block contains:
+  - `system: fdem | tdem`;
+  - `fdem_channels[{frequency_hz, coil: HCP|VCP, separation_m, inphase_field, quadrature_field, units: ppm|ppt|percent|fraction}]` and `quadrature_sign`;
+  - `tdem_gates[{field, time_s}]` and `tdem_units: V|µV|nV|pV/(A·m⁴)`;
+  - `configuration`, `tx_loop_side_m|radius_m|area_m2`, `turn_off_ramp_s`, `height_field|height_m`, `station_field`.
+- `GET /api/datasets/{id}/em/profile?line=`: distance along the line, and the values of every channel (frequency or time, component, units).
+- `GET /api/datasets/{id}/em/sounding?fid=`: every channel at one station.
+- Processing:
+  - `em.fdem_apparent_conductivity` (`{method: halfspace|lin}`) → point layer with `sa_<coil>_<f>hz_<s>m` (mS/m) and `b_…` (induction number);
+  - `em.tdem_apparent_resistivity` (`{method: late_time|halfspace}`, central loop) → point layer with `rhoa_gNN` (Ω·m).
+- `geophysics.grid` accepts `transform: none|log10`.
+
 ## Seismic
 - `POST /api/projects/{id}/seismic/import?upload_id=`
   - Body: `{name, path, crs, coordinates: cdp|source|manual, line_start?, azimuth?, trace_spacing?, domain: time|depth}`.

@@ -364,9 +364,25 @@ export interface GravityInfo {
   time_field: string | null; base_field: string | null; base_gravity_mgal: number | null; calibration_factor: number; datum: string | null;
 }
 
+export interface FdemChannel { label?: string | null; frequency_hz: number; coil: 'HCP' | 'VCP'; separation_m: number; inphase_field?: string | null; quadrature_field?: string | null; units: 'ppm' | 'ppt' | 'percent' | 'fraction'; sigma_field?: string }
+export interface TdemGate { field: string; time_s: number; source_field?: string }
+export interface EmInfo {
+  system: 'fdem' | 'tdem'; fdem_channels: FdemChannel[]; quadrature_sign: 1 | -1; tdem_gates: TdemGate[];
+  tdem_units: 'V/(A·m⁴)' | 'µV/(A·m⁴)' | 'nV/(A·m⁴)' | 'pV/(A·m⁴)' | null;
+  configuration: 'central_loop' | 'coincident_loop' | 'offset_loop' | 'airborne' | 'other';
+  tx_loop_side_m?: number | null; tx_loop_radius_m?: number | null; tx_loop_area_m2?: number | null; turn_off_ramp_s?: number | null;
+  height_field?: string | null; height_m?: number | null; station_field?: string | null; instrument_notes?: string | null; derived_kind?: string;
+}
+export interface EmChannelData { field: string; component: 'inphase' | 'quadrature' | 'sigma_a' | 'dbdt' | 'rho_a'; units: string | null; frequency_hz?: number; coil?: string; separation_m?: number; label?: string | null; time_s?: number; gate?: number }
+export interface EmProfile { line: string | null; system: 'fdem' | 'tdem'; channel_kind: string; ids: number[]; distance: number[]; station: (string | number)[] | null; channels: (EmChannelData & { values: (number | null)[] })[] }
+export interface EmSounding { fid: number; x: number; y: number; system: 'fdem' | 'tdem'; channel_kind: string; station: string | number | null; line: string | null; channels: (EmChannelData & { value: number | null })[] }
+
 export interface GeoSurveyMeta {
-  method: 'magnetics' | 'gravity' | 'radiometrics'; channel: string;
-  channel_kind: 'total_field' | 'anomaly' | 'observed_gravity' | 'relative_reading' | 'free_air_anomaly' | 'bouguer_anomaly' | 'concentration' | 'count_rate' | 'dose_rate'; units: string;
+  method: 'magnetics' | 'gravity' | 'radiometrics' | 'electromagnetics'; channel: string;
+  channel_kind: 'total_field' | 'anomaly' | 'observed_gravity' | 'relative_reading' | 'free_air_anomaly' | 'bouguer_anomaly' | 'concentration' | 'count_rate' | 'dose_rate'
+    | 'em_response' | 'apparent_conductivity' | 'apparent_resistivity'; units: string;
+  em?: EmInfo | null;
+  derived?: Record<string, any> | null;
   gravity?: GravityInfo | null;
   radiometrics?: { k_field: string; u_field: string; th_field: string; tc_field: string | null; k_units: '%' | 'cps'; u_units: 'ppm' | 'cps'; th_units: 'ppm' | 'cps'; tc_units: string | null; corrections_applied: string | null } | null;
   qc_by_channel?: Record<string, { run_id: string; flagged_ids: number[]; counts: Record<string, number> }>; reduction?: Record<string, any> | null; quantity?: string;

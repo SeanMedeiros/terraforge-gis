@@ -589,8 +589,6 @@ def test_magnetics_workflow(page: Page):
     page.locator(".project-open", has_text=name).click()
     expect(page.get_by_test_id("project-title")).to_contain_text(name)
     page.get_by_test_id("menu-geophysics").click()
-    # planned methods are visible but disabled, never presented as working
-    expect(page.locator("button.menu-item:disabled", has_text="Electromagnetics").first).to_be_visible()
     page.get_by_test_id("menu-geo-panel").click()
     reg = page.get_by_test_id("geo-register")
     expect(page.get_by_test_id("geo-channel")).to_have_value("TMI")
@@ -851,5 +849,87 @@ def test_seismic_workflow(page: Page):
     with page.expect_download() as dl:
         page.get_by_test_id("seis-download").click()
     assert Path(dl.value.path()).stat().st_size > 409 * 240
+    page.get_by_test_id("tb-save").click()
+    expect(page.get_by_test_id("toast-success").last).to_contain_text("saved")
+
+
+def test_electromagnetics_workflow(page: Page):
+    """Phase 5f: FDEM (EM34-style HCP) and central-loop TDEM: registration from a system description, apparent
+    conductivity/resistivity, profiles and soundings, log-space gridding."""
+    import json as _json
+
+    import httpx
+
+    name = f"E2E EM {int(time.time())}"
+    c = httpx.Client(base_url=URL, timeout=120)
+    pid = c.post("/api/projects", json={"name": name, "crs": "EPSG:31983"}).raise_for_status().json()["id"]
+    for f, body in ((SAMPLES / "synthetic_fdem_ground_utm23s.csv", {"name": "FDEM ground (synthetic)"}),
+                    (SAMPLES / "synthetic_tdem_soundings_utm23s.csv", {"name": "TDEM soundings (synthetic)"})):
+        u = c.post("/api/uploads", files=[("files", (f.name, f.read_bytes()))]).raise_for_status().json()
+        c.post(f"/api/projects/{pid}/datasets/import", params={"upload_id": u["upload_id"]},
+               json={"path": u["items"][0]["path"], "x_field": "X", "y_field": "Y", "assign_crs": "EPSG:31983", **body}).raise_for_status()
+    ds = {d["name"]: d for d in c.get(f"/api/projects/{pid}/datasets").json()}
+
+    page.goto(URL)
+    page.locator(".project-open", has_text=name).click()
+    expect(page.get_by_test_id("project-title")).to_contain_text(name)
+    page.get_by_test_id("menu-geophysics").click()
+    page.get_by_test_id("menu-geo-panel").click()
+    # FDEM: detected as EM, frequencies unknown until the system description is loaded
+    page.get_by_test_id("geo-dataset").select_option(ds["FDEM ground (synthetic)"]["id"])
+    expect(page.get_by_test_id("geo-method")).to_have_value("electromagnetics")
+    expect(page.get_by_test_id("em-system")).to_have_value("fdem")
+    expect(page.get_by_test_id("em-s-2")).to_have_value("40")
+    expect(page.get_by_test_id("em-f-0")).to_have_value("")
+    page.get_by_test_id("em-json").set_input_files(str(SAMPLES / "synthetic_fdem_system.json"))
+    expect(page.get_by_test_id("em-f-0")).to_have_value("6400")
+    page.get_by_test_id("geo-register-btn").click()
+    expect(page.get_by_test_id("geo-meta")).to_contain_text("HCP 6400 Hz 10 m", timeout=15000)
+    page.get_by_test_id("em-sigma-hs").click()
+    expect(page.get_by_test_id("layer-tree")).to_contain_text("σa (half-space)", timeout=120000)
+    page.get_by_test_id("em-sigma-lin").click()
+    expect(page.get_by_test_id("layer-tree")).to_contain_text("σa (LIN)", timeout=120000)
+    dd = {d["name"]: d for d in c.get(f"/api/projects/{pid}/datasets").json()}
+    hs = dd["FDEM ground (synthetic) — σa (half-space)"]
+    page.get_by_test_id("geo-dataset").select_option(hs["id"])
+    expect(page.get_by_test_id("em-derived")).to_contain_text("exact HCP half-space")
+    expect(page.get_by_test_id("geo-grid-log")).to_be_checked()
+    page.get_by_test_id("geo-grid").click()
+    expect(page.get_by_test_id("layer-tree")).to_contain_text("sa_hcp_6400hz_10m grid", timeout=60000)
+    page.get_by_test_id("em-open-view").click()
+    expect(page.get_by_test_id("em-sounding")).to_be_visible(timeout=30000)
+    expect(page.get_by_test_id("em-svg")).to_contain_text("σa (mS/m)")
+    shot(page, "m1_fdem_profile")
+    page.locator("[data-testid=em-viewer] button[aria-label=Close]").click()
+    # truth check on the derived layer (synthetic model)
+    import pandas as pd
+
+    truth = pd.read_csv(SAMPLES / "synthetic_fdem_truth.csv").set_index("STATION")
+    feats = c.get(f"/api/datasets/{hs['id']}/features", params={"limit": 2000}).json()["features"]
+    df = pd.DataFrame([f["properties"] for f in feats]).set_index("STATION")
+    assert (df.sa_hcp_6400hz_10m / truth.loc[df.index, "sigma_true_mS_m"]).median() == pytest.approx(1, abs=0.01)
+
+    # TDEM
+    page.get_by_test_id("geo-dataset").select_option(ds["TDEM soundings (synthetic)"]["id"])
+    expect(page.get_by_test_id("em-system")).to_have_value("tdem")
+    page.get_by_test_id("em-json").set_input_files(str(SAMPLES / "synthetic_tdem_system.json"))
+    expect(page.get_by_test_id("em-tunits")).to_have_value("pV/(A·m⁴)")
+    expect(page.get_by_test_id("em-side")).to_have_value("50")
+    page.get_by_test_id("em-ramp").fill("0")
+    page.get_by_test_id("geo-register-btn").click()
+    expect(page.get_by_test_id("geo-meta")).to_contain_text("20 gates", timeout=15000)
+    page.get_by_test_id("em-rho-hs").click()
+    expect(page.get_by_test_id("layer-tree")).to_contain_text("ρa (half-space)", timeout=120000)
+    dd = {d["name"]: d for d in c.get(f"/api/projects/{pid}/datasets").json()}
+    rho = dd["TDEM soundings (synthetic) — ρa (half-space)"]
+    assert rho["metadata"]["geophysics"]["derived"]["loop_radius_m"] == pytest.approx(50 / 1.7724538509, rel=1e-6)
+    page.get_by_test_id("geo-dataset").select_option(rho["id"])
+    page.get_by_test_id("em-open-view").click()
+    expect(page.get_by_test_id("em-sounding")).to_contain_text("Station T01", timeout=30000)
+    expect(page.get_by_test_id("em-svg")).to_contain_text("ρa (Ω·m)")
+    page.get_by_test_id("em-profile-hit").click(position={"x": 400, "y": 100})
+    expect(page.get_by_test_id("em-sounding")).not_to_contain_text("Station T01 ")
+    shot(page, "m2_tdem_soundings")
+    page.locator("[data-testid=em-viewer] button[aria-label=Close]").click()
     page.get_by_test_id("tb-save").click()
     expect(page.get_by_test_id("toast-success").last).to_contain_text("saved")

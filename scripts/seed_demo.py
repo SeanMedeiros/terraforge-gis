@@ -183,6 +183,31 @@ def main() -> None:
     seis_f = job("seismic.filter", {"line": seis["id"]}, {"low": 8, "high": 60, "agc_ms": 250, "output_name": "Seismic line A–A′ — 8–60 Hz, AGC 250 ms (synthetic)"})
     print(f"Seismic: {seis['metadata']['seismic']['n_traces']} traces, filtered copy {seis_f}")
 
+    # Electromagnetics (SYNTHETIC): ground FDEM (EM34-style HCP) and central-loop TDEM soundings along A–A′
+    fsys = _json.loads((SAMPLES / "synthetic_fdem_system.json").read_text())
+    fdem_ds = imp(upload(SAMPLES / "synthetic_fdem_ground_utm23s.csv"), name="FDEM ground survey (synthetic)",
+                  x_field="X", y_field="Y", assign_crs="EPSG:31983")
+    c.put(f"/api/datasets/{fdem_ds['id']}/geophysics", json={
+        "method": "electromagnetics", "channel": "Q_10M_PPM", "channel_kind": "em_response", "units": "ppm", "line_field": "LINE", "order_field": "FID",
+        "data_status": "corrected", "survey": {"name": "Synthetic ground FDEM survey", "platform": "ground", "line_spacing_m": 200},
+        "em": {"system": "fdem", "height_m": 0, "station_field": "STATION", "fdem_channels": [ch | {"coil": "HCP", "units": "ppm"} for ch in fsys["channels"]]},
+    }).raise_for_status()
+    sig_id = job("em.fdem_apparent_conductivity", {"survey": fdem_ds["id"]}, {"method": "halfspace", "output_name": "FDEM σa — half-space (synthetic)"})
+    sig_grid = job("geophysics.grid", {"survey": sig_id}, {"channel": "sa_hcp_1600hz_20m", "cell_size": 50, "method": "linear", "blank_distance": 150,
+                                                          "exclude_flagged": False, "transform": "log10", "output_name": "σa HCP 1600 Hz 20 m grid (synthetic)"})
+    tsys = _json.loads((SAMPLES / "synthetic_tdem_system.json").read_text())
+    tdem_ds = imp(upload(SAMPLES / "synthetic_tdem_soundings_utm23s.csv"), name="TDEM soundings A–A′ (synthetic)",
+                  x_field="X", y_field="Y", assign_crs="EPSG:31983")
+    c.put(f"/api/datasets/{tdem_ds['id']}/geophysics", json={
+        "method": "electromagnetics", "channel": "G10", "channel_kind": "em_response", "units": tsys["units"], "line_field": "LINE", "order_field": "DIST_M",
+        "data_status": "corrected", "survey": {"name": "Synthetic central-loop TDEM soundings", "platform": "ground"},
+        "em": {"system": "tdem", "tdem_gates": tsys["gates"], "tdem_units": tsys["units"], "configuration": "central_loop",
+               "tx_loop_side_m": tsys["tx_loop_side_m"], "turn_off_ramp_s": 0, "station_field": "STATION"},
+    }).raise_for_status()
+    rho_id = job("em.tdem_apparent_resistivity", {"survey": tdem_ds["id"]}, {"method": "halfspace", "output_name": "TDEM ρa — half-space (synthetic)"})
+    print(f"EM: FDEM σa {sig_id} (grid {sig_grid}), TDEM ρa {rho_id}")
+    sgs = c.get(f"/api/datasets/{sig_grid}").json()["metadata"]["stats"][0]
+
     uniq = c.get(f"/api/datasets/{units['id']}/unique-values", params={"field": "unit_code"}).json()
     feats = c.get(f"/api/datasets/{units['id']}/features", params={"limit": 100}).json()["features"]
     color = {f["properties"]["unit_code"]: f["properties"]["color"] for f in feats}
@@ -228,6 +253,9 @@ def main() -> None:
                 categories=[{"value": u["value"], "color": color.get(u["value"], "#cccccc"), "label": u["value"]} for u in uniq]),
         ]},
         {"id": uid(), "type": "group", "name": "Geophysics", "visible": True, "expanded": True, "children": [
+            vec({"id": rho_id}, "TDEM soundings (ρa)", pointRadius=4.5, fill="#f59f00", stroke="#1d2a33", strokeWidth=1),
+            {"id": uid(), "type": "layer", "kind": "raster", "datasetId": sig_grid, "name": "FDEM σa HCP 1600 Hz 20 m", "visible": False, "opacity": 0.85,
+             "rasterStyle": {"mode": "pseudocolor", "bands": [1], "cmap": "viridis", "vmin": [sgs["p2"]], "vmax": [sgs["p98"]], "resampling": "bilinear"}},
             vec({"id": seis["metadata"]["seismic"]["line_layer"]}, "Seismic line A–A′", stroke="#0b7285", strokeWidth=2.2),
             {"id": uid(), "type": "layer", "kind": "raster", "datasetId": tern_id, "name": "Radiometric ternary K–eTh–eU", "visible": False, "opacity": 0.9,
              "rasterStyle": {"mode": "rgb", "bands": [1, 2, 3], "cmap": "gray", "vmin": [0, 0, 0], "vmax": [255, 255, 255], "resampling": "bilinear"}},

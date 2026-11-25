@@ -13,6 +13,7 @@ Usage: python scripts/make_sample_data.py [output_dir]
 
 from __future__ import annotations
 
+import json
 import math
 import sys
 from pathlib import Path
@@ -493,6 +494,112 @@ def radiometrics(out: Path, geology_path: Path) -> None:
     pd.DataFrame(rows).to_csv(out / "synthetic_radiometrics_utm23s.csv", index=False)
 
 
+EM_SIGMA = {"Pmq": 0.0005, "Pms": 0.010, "Pmv": 0.004, "Ng": 0.001}  # S/m per unit (SYNTHETIC)
+EM_FAULT = {"half_width_m": 60.0, "sigma": 0.08}
+FDEM_CHANNELS = [(10.0, 6400.0), (20.0, 1600.0), (40.0, 400.0)]  # (separation m, frequency Hz), HCP (EM34-style)
+
+
+def _em_sigma_fn(geology_path: Path, fault_hw: float, fault_sigma: float):
+    from shapely import STRtree
+
+    units = gpd.read_file(geology_path, layer="geological_units")
+    faults = gpd.read_file(geology_path, layer="faults")
+    fault = max(faults.geometry, key=lambda g: g.length)
+    tree = STRtree(list(units.geometry))
+    codes = list(units.unit_code)
+
+    def sig(x, y):
+        if fault.distance(Point(x, y)) < fault_hw:
+            return fault_sigma, "fault zone"
+        hit = tree.query(Point(x, y), predicate="intersects")
+        code = codes[int(hit[0])] if len(hit) else None
+        return EM_SIGMA.get(code, 0.003), code or "outside"
+
+    return sig
+
+
+def fdem(out: Path, geology_path: Path) -> None:
+    """SYNTHETIC ground FDEM survey, horizontal coplanar coils on the ground (EM34-style pairs).
+
+    Each station is a homogeneous half-space with the conductivity of its unit (EM_SIGMA) or of the NE fault
+    zone (within 60 m: 0.08 S/m). Responses are the exact HCP half-space ratios (Ward & Hohmann 1988, closed form)
+    in ppm of the primary field, with noise 0.5 % + 20 ppm. Lines E-W every 200 m, stations every 50 m in the
+    eastern part of the block. The true conductivities are in a separate truth file.
+    """
+    from terraforge.geophysics import em
+
+    rng = np.random.default_rng(SEED + 23)
+    sig = _em_sigma_fn(geology_path, EM_FAULT["half_width_m"], EM_FAULT["sigma"])
+    rows, truth = [], []
+    st = 0
+    for li, y in enumerate(np.arange(Y0 - H * RES + 300.0, Y0 - 250.0, 200.0)):
+        for k_, x in enumerate(np.arange(X0 + W * RES * 0.35, X0 + W * RES - 100.0, 50.0)):
+            s_, src = sig(x, y)
+            st += 1
+            r = {"STATION": st, "LINE": 3000 + 10 * li, "FID": k_, "X": round(x, 2), "Y": round(y, 2)}
+            for sep, f in FDEM_CHANNELS:
+                h = em.hcp_halfspace_closed(s_, f, sep)
+                tag = f"{int(sep)}M"
+                r[f"I_{tag}_PPM"] = round(h.real * 1e6 + rng.normal(0, 0.005 * abs(h.real * 1e6) + 20), 1)
+                r[f"Q_{tag}_PPM"] = round(h.imag * 1e6 + rng.normal(0, 0.005 * abs(h.imag * 1e6) + 20), 1)
+            r["data_origin"] = "SYNTHETIC"
+            rows.append(r)
+            truth.append({"STATION": st, "sigma_true_mS_m": s_ * 1000, "source": src})
+    pd.DataFrame(rows).to_csv(out / "synthetic_fdem_ground_utm23s.csv", index=False)
+    pd.DataFrame(truth).to_csv(out / "synthetic_fdem_truth.csv", index=False)
+    (out / "synthetic_fdem_system.json").write_text(json.dumps({
+        "data_origin": "SYNTHETIC", "coil": "HCP", "height_m": 0.0, "units": "ppm", "quadrature_sign": 1,
+        "channels": [{"frequency_hz": f, "separation_m": sep, "inphase_field": f"I_{int(sep)}M_PPM", "quadrature_field": f"Q_{int(sep)}M_PPM"}
+                     for sep, f in FDEM_CHANNELS],
+        "noise": "0.5 % + 20 ppm (Gaussian)", "model": "homogeneous half-space per station (see synthetic_fdem_truth.csv)"}, indent=2))
+
+
+TDEM_GATES = np.logspace(-5, math.log10(2e-3), 20)  # s, gate centres after turn-off
+
+
+def tdem(out: Path, geology_path: Path) -> None:
+    """SYNTHETIC central-loop TDEM soundings along section A–A' (50 m square loop, step-off, dBz/dt).
+
+    Two-layer earth per station: conductive regolith (50 ohm.m) 15–35 m thick over the bedrock of the mapped unit
+    (EM_SIGMA; within 100 m of the NE fault 20 ohm.m). Forward modelled with SimPEG's 1-D layered TDEM simulation
+    (circular loop of equal area), normalised by the transmitter moment: pV/(A·m⁴). Noise 3 % + 0.001 pV/(A·m⁴).
+    """
+    from simpeg import maps
+    from simpeg.electromagnetics import time_domain as tdem_
+
+    rng = np.random.default_rng(SEED + 29)
+    sig = _em_sigma_fn(geology_path, 100.0, 0.05)
+    side = 50.0
+    a = side / math.sqrt(math.pi)
+    h4, h3 = (606300.0, 7795500.0), (605200.0, 7796800.0)
+    dx, dy = h3[0] - h4[0], h3[1] - h4[1]
+    p0 = (h4[0] - 0.8 * dx, h4[1] - 0.8 * dy)
+    p1 = (h3[0] + 1.2 * dx, h3[1] + 1.2 * dy)
+    length = math.hypot(p1[0] - p0[0], p1[1] - p0[1])
+    rows, truth = [], []
+    for i, d in enumerate(np.arange(100.0, length - 50.0, 200.0)):
+        x, y = p0[0] + (p1[0] - p0[0]) * d / length, p0[1] + (p1[1] - p0[1]) * d / length
+        s2, src = sig(x, y)
+        thick = 25.0 + 10.0 * math.sin(d / 900.0)
+        rx = tdem_.receivers.PointMagneticFluxTimeDerivative(np.array([[0.0, 0.0, 0.0]]), TDEM_GATES, orientation="z")
+        source = tdem_.sources.CircularLoop(receiver_list=[rx], location=np.array([0.0, 0.0, 0.0]), radius=a,
+                                            waveform=tdem_.sources.StepOffWaveform(), current=1.0)
+        sim = tdem_.Simulation1DLayered(survey=tdem_.Survey([source]), thicknesses=np.array([thick]), sigmaMap=maps.IdentityMap(nP=2))
+        eta = -sim.dpred(np.array([0.02, s2])) / (math.pi * a * a) * 1e12  # pV/(A·m⁴)
+        noisy = eta + rng.normal(0, 0.03 * np.abs(eta) + 0.001)
+        r = {"STATION": f"T{i + 1:02d}", "LINE": "A", "X": round(x, 2), "Y": round(y, 2), "DIST_M": round(d, 1)}
+        r |= {f"G{k + 1:02d}": float(f"{v:.5g}") for k, v in enumerate(noisy)}
+        r["data_origin"] = "SYNTHETIC"
+        rows.append(r)
+        truth.append({"STATION": r["STATION"], "regolith_thickness_m": round(thick, 2), "regolith_sigma_S_m": 0.02, "bedrock_sigma_S_m": s2, "bedrock": src})
+    pd.DataFrame(rows).to_csv(out / "synthetic_tdem_soundings_utm23s.csv", index=False)
+    pd.DataFrame(truth).to_csv(out / "synthetic_tdem_model_truth.csv", index=False)
+    (out / "synthetic_tdem_system.json").write_text(json.dumps({
+        "data_origin": "SYNTHETIC", "configuration": "central_loop", "tx_loop_side_m": side, "waveform": "step-off (ideal)",
+        "units": "pV/(A·m⁴)", "gates": [{"field": f"G{k + 1:02d}", "time_s": float(f"{t:.6g}")} for k, t in enumerate(TDEM_GATES)],
+        "forward_model": "SimPEG Simulation1DLayered, circular loop of equal area", "noise": "3 % + 0.001 pV/(A·m⁴)"}, indent=2))
+
+
 def seismic(out: Path, geology_path: Path) -> None:
     """SYNTHETIC post-stack 2-D seismic line (SEG-Y rev 1, IEEE float) along section A–A' of the demo.
 
@@ -571,6 +678,8 @@ def main() -> None:
     resistivity(out, out / "synthetic_dem_utm23s.tif", g)
     radiometrics(out, g)
     seismic(out, g)
+    fdem(out, g)
+    tdem(out, g)
     write_readme(out)
     print(f"Synthetic sample data written to {out}")
 
@@ -605,6 +714,14 @@ def write_readme(out: Path) -> None:
         "| synthetic_seismic_line_utm23s.sgy | post-stack 2-D seismic line (SEG-Y rev 1, IEEE float, 2 ms, 1.5 s) along section A–A′: "
         "convolutional model with a 30 Hz Ricker wavelet, five reflectors offset 60 ms across the NE fault, 1/t amplitude decay, noise and a 3 Hz swell; "
         "CDP X/Y in cm with scalar -100 |\n"
+        "| synthetic_fdem_ground_utm23s.csv | ground FDEM survey, horizontal coplanar coils on the ground (EM34-style pairs 10 m / 6400 Hz, "
+        "20 m / 1600 Hz, 40 m / 400 Hz): in-phase and quadrature in ppm (I_/Q_<sep>M_PPM), STATION, LINE, FID, X/Y (EPSG:31983); exact "
+        "half-space response per station, noise 0.5 % + 20 ppm. System description: synthetic_fdem_system.json; true conductivities: "
+        "synthetic_fdem_truth.csv |\n"
+        "| synthetic_tdem_soundings_utm23s.csv | 25 central-loop TDEM soundings along A–A′ (50 m square loop, step-off): dBz/dt normalised by "
+        "the moment in pV/(A·m⁴), gates G01–G20 from 0.01 to 2 ms; two-layer earth (50 ohm.m regolith 15–35 m over the mapped bedrock, "
+        "conductive fault zone) forward-modelled with SimPEG 1-D; noise 3 % + 0.001. System: synthetic_tdem_system.json; model: "
+        "synthetic_tdem_model_truth.csv |\n"
         "| synthetic_gravity_model_truth.csv | the geological and regional gravity (mGal) used to build the survey, for validating reductions |\n\n"
         "License: CC0-1.0 (public domain dedication).\n"
     )
