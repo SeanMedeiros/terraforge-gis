@@ -1,4 +1,5 @@
 import { CompositeDialog } from './components/Compositing';
+import { GradeStatsDialog } from './components/GradeStats';
 import { useEffect } from 'react';
 import { AttributeTable } from './components/AttributeTable';
 import { AuthGate } from './components/Auth';
@@ -68,6 +69,7 @@ function DialogHost() {
     case 'las-import': return <LasImportDialog payload={p} onClose={close} />;
     case 'bh-edit': return <HoleEditor payload={p} onClose={close} />;
     case 'bh-composite': return <CompositeDialog payload={p} onClose={close} />;
+    case 'bh-stats': return <GradeStatsDialog payload={p} onClose={close} />;
     case 'gm-uncertainty': return <UncertaintyDialog payload={p} onClose={close} />;
     case 'ert-import': return <ErtImportDialog payload={p} onClose={close} />;
     case 'ert-view': return <ErtViewer payload={p} onClose={close} />;

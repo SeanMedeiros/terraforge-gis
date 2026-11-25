@@ -25,13 +25,13 @@ export type CompositeSummary = {
 const tablesOf = (ds: Dataset) => (ds.metadata.tables ?? {}) as Record<string, TableMeta>;
 
 /** Composite sample intervals (assays) of a borehole dataset into a new derived interval table. */
-export function CompositeDialog({ payload, onClose }: { payload: { datasetId: string; rerun?: string }; onClose: () => void }) {
+export function CompositeDialog({ payload, onClose }: { payload: { datasetId: string; rerun?: string; preset?: { table: string; caps: Record<string, number> } }; onClose: () => void }) {
   const st = useStore();
   const ds = st.datasets[payload.datasetId];
   const tables = ds ? tablesOf(ds) : {};
   const original = Object.entries(tables).filter(([, t]) => !t.derived).map(([k]) => k);
   const prev = payload.rerun ? tables[payload.rerun]?.derived?.parameters as Record<string, any> | undefined : undefined;
-  const [table, setTable] = useState<string>(prev?.table ?? original.find((t) => /assay|sample|geochem/i.test(t)) ?? original[0] ?? '');
+  const [table, setTable] = useState<string>(prev?.table ?? payload.preset?.table ?? original.find((t) => /assay|sample|geochem/i.test(t)) ?? original[0] ?? '');
   const numericFields = useMemo(() => (tables[table]?.fields ?? []).map((f) => f.name), [table, ds?.id]);
   const [fields, setFields] = useState<Record<string, { on: boolean; cap: string }>>({});
   const [out, setOut] = useState<string>(payload.rerun ?? 'comp_2m');
@@ -54,10 +54,12 @@ export function CompositeDialog({ payload, onClose }: { payload: { datasetId: st
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    const pf = Object.fromEntries(((prev?.fields ?? []) as { name: string; top_cut: number | null }[]).map((f) => [f.name, f.top_cut]));
+    const pf: Record<string, number | null> = Object.fromEntries(((prev?.fields ?? []) as { name: string; top_cut: number | null }[]).map((f) => [f.name, f.top_cut]));
+    const preset = payload.preset && payload.preset.table === table ? payload.preset.caps : {};
+    Object.assign(pf, preset);
     setFields(Object.fromEntries(numericFields.map((f) => {
       const unit = tables[table]?.fields.find((x) => x.name === f)?.unit;
-      const on = prev ? f in pf : !!unit || /_(ppm|ppb|pct|%|gt|g_t)$/i.test(f);
+      const on = prev ? f in pf : f in preset || !!unit || /_(ppm|ppb|pct|%|gt|g_t)$/i.test(f);
       return [f, { on, cap: pf[f] != null ? String(pf[f]) : '' }];
     })));
   }, [table, numericFields.join('|')]);

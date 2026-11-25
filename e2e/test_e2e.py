@@ -43,6 +43,12 @@ def page():
         browser.close()
 
 
+def open_app(page: Page) -> None:
+    """Fresh navigation: the page is shared by the module, so leave whatever the previous test left running."""
+    page.goto("about:blank")
+    page.goto(URL)
+
+
 def shot(page: Page, name: str):
     page.wait_for_timeout(1200)
     page.screenshot(path=str(OUT / f"{name}.png"))
@@ -1336,7 +1342,7 @@ def test_compositing_workflow(page: Page):
 
     name = f"E2E compositing {int(time.time())}"
     pid = _api_seed_assay_project(name)
-    page.goto(URL)
+    open_app(page)
     page.locator(".project-open", has_text=name).click()
     expect(page.get_by_test_id("project-title")).to_contain_text(name)
     page.get_by_test_id("menu-drillholes").click()
@@ -1391,3 +1397,52 @@ def test_compositing_workflow(page: Page):
     bh = c.get(f"/api/datasets/{bh['id']}").json()
     assert bh["metadata"]["derived"]["intervals"]["comp_4m"] == layer_id
     assert bh["metadata"]["tables"]["comp_4m"]["derived"]["parameters"]["residual"] == "best_fit"
+    page.get_by_test_id("tb-save").click()  # the new layer made the project dirty; leaving would prompt
+    expect(page.get_by_test_id("toast-success").last).to_contain_text("saved", timeout=15000)
+
+
+def test_grade_statistics_workflow(page: Page):
+    """Grade statistics by domain: summary, histogram, log-probability, variogram, deciles, top-cut into compositing."""
+    import httpx
+
+    name = f"E2E grade statistics {int(time.time())}"
+    pid = _api_seed_assay_project(name)
+    open_app(page)
+    page.locator(".project-open", has_text=name).click()
+    expect(page.get_by_test_id("project-title")).to_contain_text(name)
+    page.get_by_test_id("menu-drillholes").click()
+    page.get_by_test_id("menu-bh-panel").click()
+    page.get_by_test_id("bh-stats").click()
+    expect(page.get_by_test_id("gs-dialog")).to_be_visible()
+    page.get_by_test_id("gs-table").select_option("assay")
+    expect(page.get_by_test_id("gs-field")).to_have_value("Au_ppm")
+    page.get_by_test_id("gs-domtable").select_option("lithology")
+    page.get_by_test_id("gs-domfield").select_option("UNIT")
+    expect(page.get_by_test_id("gs-row-Pms")).to_be_visible(timeout=20000)
+    expect(page.get_by_test_id("gs-counts")).to_contain_text("773 intervals")
+    expect(page.get_by_test_id("gs-counts")).to_contain_text("without domain")
+    page.get_by_test_id("gs-row-Pms").click()
+    expect(page.get_by_test_id("gs-group")).to_contain_text("Pms: Au_ppm (ppm)")
+    for t in ("gs-hist", "gs-prob", "gs-vario"):
+        expect(page.get_by_test_id(t)).to_be_visible()
+    assert page.get_by_test_id("gs-prob").locator("circle").count() > 100
+    expect(page.get_by_test_id("gs-nugget")).to_contain_text("of variance")
+    expect(page.get_by_test_id("gs-deciles")).to_contain_text("90–100 %")
+
+    # the table shows the same numbers as the API
+    c = httpx.Client(base_url=URL, timeout=60)
+    bh = next(d for d in c.get(f"/api/projects/{pid}/datasets").json() if d["kind"] == "boreholes")
+    s = c.get(f"/api/datasets/{bh['id']}/boreholes/stats", params={"table": "assay", "field": "Au_ppm", "domain_table": "lithology",
+                                                                    "domain_field": "UNIT"}).json()
+    allrow = page.get_by_test_id("gs-row-All")
+    expect(allrow).to_contain_text(f"{s['groups']['All']['describe']['cv']:.2f}")
+    prop = s["groups"]["Pms"]["top_cut"]["proposed"]
+    shot(page, "e4_grade_statistics")
+    if prop is not None:
+        expect(page.get_by_test_id("gs-proposal")).to_contain_text("Proposal")
+        page.get_by_test_id("gs-use-cap").click()
+        expect(page.get_by_test_id("comp-dialog")).to_be_visible()
+        expect(page.get_by_test_id("comp-cap-Au_ppm")).to_have_value(f"{float(f'{prop:.4g}'):g}")
+        expect(page.get_by_test_id("comp-f-Au_ppm")).to_be_checked()
+    else:
+        expect(page.get_by_test_id("gs-proposal")).to_contain_text("no cap indicated")

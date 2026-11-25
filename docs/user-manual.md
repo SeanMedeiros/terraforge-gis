@@ -188,6 +188,14 @@ The legend follows the visible layers and their current styles. See [map-layouts
       its layer.
 
 See [scientific/drillholes.md](scientific/drillholes.md).
+11. **Grade statistics**: *Statistics…* in the drillhole panel.
+    - Choose a table (samples or composites), a field, optional domains (e.g. `lithology.UNIT`, or `domain` in a
+      composite table), the weighting and the treatment of values below detection.
+    - The summary table gives n, length, mean, SD, CV, quantiles and the top-cut proposal per domain. Click a row to
+      see its histogram, log-probability plot, downhole variogram (with a nugget estimate) and decile analysis.
+    - The top-cut proposal follows Parrish's rule and is only a starting point. *Composite with this top-cut…* opens
+      the compositing dialog with the cap filled in.
+    - Each chart can be exported as SVG; the whole result as JSON.
 
 ## 14. Geological cross-sections
 

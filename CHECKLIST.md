@@ -6,7 +6,7 @@ Legend:
 - 🟡 partial (limits noted).
 - ⬜ not started.
 
-Last update: 2026-11-25 (session 17: downhole compositing).
+Last update: 2026-11-25 (session 18: grade statistics).
 
 ## Phase 0–1 — Environment & architecture
 | Item | Status | Notes |
@@ -116,7 +116,8 @@ Last update: 2026-11-25 (session 17: downhole compositing).
 | Log export (CSV, canonical LAS 2.0, originals), duplication, deletion of log sets | ✅ | |
 | Drillhole editing: collar / survey / interval corrections, add and delete holes; reason required; history with before/after; optimistic concurrency; re-desurvey, revalidation and in-place update of derived layers; dataset → `corrected`; originals untouched | ✅ | API + E2E (gap fixed, collar raised exactly) |
 | Downhole compositing: fixed length (4 residual rules) or per domain, never crossing domains (any categorical interval field), length or mass weighting, coverage threshold, unsampled = missing/zero, <DL (½DL, DL, 0, missing), top-cut, accumulation balance; derived read-only table + map layer; stale flag after edits; replace in place | ✅ | hand-computed cases; conservation over random series (1e-10); independent pandas reference on synthetic holes; API + E2E |
-| LAS 3.0 / DLIS, bulk edits, revert-to-revision, automatic top-cut analysis | ⬜ | |
+| Grade statistics by domain (samples or composites): length-weighted moments/quantiles, histogram, log-probability plot with lognormal fit, Parrish decile analysis, top-cut proposal (top percentile = 10 % of capped metal) and cap table, downhole experimental variogram with nugget estimate; SVG/JSON export; proposal → compositing dialog | ✅ | hand cases; lognormal recovery; analytic variograms (nugget, exponential, nugget+exponential); API vs source CSV; E2E |
+| LAS 3.0 / DLIS, bulk edits, revert-to-revision, 3-D directional variograms and model fitting, declustering | ⬜ | |
 | Sections data model (line in a projected CRS, width, data selection, display, interpretation), migration 0005 | ✅ | |
 | Section line drawn on the map (polylines with bends), CRS chosen explicitly (projected, metres) | ✅ | API + E2E |
 | Chainage / signed offset projection, end exclusion, polyline sections | ✅ | checked against shapely on random points |

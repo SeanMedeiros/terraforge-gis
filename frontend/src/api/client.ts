@@ -177,6 +177,8 @@ export const api = {
   gmUncBinUrl: (datasetId: string, field: string) => `/api/datasets/${datasetId}/geomodel/uncertainty.bin${q({ field })}`,
   gmUncDownloadUrl: (datasetId: string, name: 'uncertainty.vti' | 'uncertainty.npz') => `/api/datasets/${datasetId}/geomodel/uncertainty/download/${name}`,
   gmDownloadUrl: (datasetId: string, name: 'model.vti' | 'surfaces.obj' | 'inputs.json') => `/api/datasets/${datasetId}/geomodel/download/${name}`,
+  bhStats: (datasetId: string, params: Record<string, string | number | boolean | undefined>) =>
+    req<import('../components/GradeStats').GradeStatsResult>('GET', `/api/datasets/${datasetId}/boreholes/stats${q(params)}`),
   bhValues: (datasetId: string, table: string, field: string) => req<{ value: string; count: number }[]>('GET', `/api/datasets/${datasetId}/boreholes/values${q({ table, field })}`),
   importSeismic: (projectId: string, uploadId: string, body: Record<string, unknown>) => req<Dataset>('POST', `/api/projects/${projectId}/seismic/import?upload_id=${uploadId}`, body),
   seismicAxes: (datasetId: string) => req<{ distance_m: number[]; cdp: number[]; dt_ms: number; n_samples: number; domain: 'time' | 'depth' }>('GET', `/api/datasets/${datasetId}/seismic/axes`),

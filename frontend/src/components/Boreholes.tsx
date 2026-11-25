@@ -270,6 +270,7 @@ export function BoreholesPanel() {
               <button className="btn small" onClick={() => st.openDialog('las-import', { datasetId: ds.id })} data-testid="bh-las-import">Import downhole logs (LAS)…</button>
               <button className="btn small" onClick={() => st.openDialog('bh-edit', { datasetId: ds.id, holeId: null })} data-testid="bh-add-hole">Add hole…</button>
               <button className="btn small" onClick={() => st.openDialog('bh-composite', { datasetId: ds.id })} data-testid="bh-composite">Composite…</button>
+              <button className="btn small" onClick={() => st.openDialog('bh-stats', { datasetId: ds.id })} data-testid="bh-stats">Statistics…</button>
             </div>
             <CompositeTables ds={ds} />
             {Object.entries((ds.metadata.logs ?? {}) as Record<string, { curves: string[]; files: { hole_id: string }[] }>).map(([name, ls]) => (

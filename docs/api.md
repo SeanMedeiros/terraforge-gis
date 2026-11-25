@@ -216,6 +216,9 @@ State-changing cookie requests must come from the same origin.
 - `GET /api/datasets/{id}/geomodel/block.bin`: lithology ids as bytes, index i + nx·(j + ny·k); 0 = air.
 - `GET /api/datasets/{id}/geomodel/download/{model.vti|surfaces.obj|inputs.json}`.
 - `GET /api/datasets/{id}/boreholes/values?table=&field=`: distinct values of an interval field, with counts.
+- `GET /api/datasets/{id}/boreholes/stats?table=&field=`: exploratory statistics (read-only).
+  - **Optional parameters**: `domain_table`, `domain_field`, `weighting` (length|count), `bdl`, `negative_is_bdl`, `lag`, `n_lags`, `bins`, `log_histogram`.
+  - **Response**: `counts`, `parameters` (incl. the lag used) and, per domain in `groups` (plus `All`): `describe`, `histogram`, `probability`, `deciles`, `top_cut`, `caps`, `variogram`.
 - Processing `borehole.composite`: input `boreholes`.
   - **Parameters**:
     - `table`, `output_table`, `fields[{name, top_cut?}]`;
