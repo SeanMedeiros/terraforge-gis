@@ -126,3 +126,8 @@ Audit actions:
 | `bh_edits` | id, dataset_id → datasets, hole_id, action (create\|update\|delete), revision, reason, before jsonb, after jsonb, user_email, run_id, created_at | append-only; unique (dataset_id, hole_id, revision) gives optimistic concurrency |
 
 The LAS originals are stored in `datasets/<borehole dataset>/logs/<log set>/`.
+
+## Dataset kinds (migration 0010)
+
+`datasets.kind` is `varchar(32)`. The kinds are vector, raster, boreholes, ert, ert_model, seismic, geomodel,
+geomodel_uncertainty and pointcloud.

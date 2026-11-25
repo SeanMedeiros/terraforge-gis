@@ -436,3 +436,34 @@ def surfaces_json(res: m3.ModelResult) -> list[dict]:
 
 def dumps(o) -> str:
     return json.dumps(o, separators=(",", ":"))
+
+
+# ------------------------------------------------------------------ stored model → model input (for re-computation)
+
+
+def stored_input(ds: Dataset) -> tuple[m3.ModelInput, list[str], list[str]]:
+    """Rebuild the exact constraints a model was computed from (inputs.json) with its topography on the model grid.
+
+    Returns (model input, source label per interface point, source label per orientation)."""
+    from .storage import abs_from_data
+
+    if ds.kind != "geomodel":
+        raise m3.ModelError("Not a 3-D geological model")
+    d = abs_from_data(ds.storage_path).parent
+    inp = json.loads((d / "inputs.json").read_text())
+    spec = GeoModelSpec.model_validate(inp["spec"])
+    npz = np.load(d / "model.npz")
+    topo = None
+    if npz["topo"].size:
+        topo = (np.asarray(npz["x"], float), np.asarray(npz["y"], float), np.asarray(npz["topo"], float))
+    P, O = inp["points"], inp["orientations"]
+    mi = m3.ModelInput(
+        extent=tuple(spec.extent), resolution=tuple(spec.resolution), basement=spec.basement,
+        series=[m3.Series(s.name, s.kind, "fault" if s.kind == "fault" else s.relation, list(s.units)) for s in spec.series],
+        points={"x": np.array([p["x"] for p in P], float), "y": np.array([p["y"] for p in P], float), "z": np.array([p["z"] for p in P], float),
+                "surface": [p["surface"] for p in P]},
+        orientations={"x": np.array([o["x"] for o in O], float), "y": np.array([o["y"] for o in O], float), "z": np.array([o["z"] for o in O], float),
+                      "gx": np.array([o["gx"] for o in O], float), "gy": np.array([o["gy"] for o in O], float), "gz": np.array([o["gz"] for o in O], float),
+                      "surface": [o["surface"] for o in O]},
+        topography=topo)
+    return mi, [p["source"] for p in P], [o["source"] for o in O]

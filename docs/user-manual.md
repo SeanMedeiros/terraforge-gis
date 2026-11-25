@@ -337,6 +337,13 @@ Apparent values describe a homogeneous half-space; they are not a layered model.
    - vertical exaggeration, opacity, PNG export.
 
    Downloads: VTI (ParaView), OBJ and the exact inputs (JSON). *Edit & recompute* reopens the builder with the same specification.
+7. **Uncertainty…** (in the model's box):
+   - Give a standard deviation for the interface points of each source (drillholes, sections, map layers…) and for
+     the orientations, and choose the number of realisations (30 gives probabilities within about ±0.09).
+   - The job recomputes the model that many times. Under the model, the panel then shows the mean entropy, the
+     share of uncertain cells and unit volume ranges.
+   - A *surface entropy* map layer shows where the modelled geological map is uncertain.
+   - *3-D view (entropy)* colours the block slice by information entropy, by the most probable unit or by P(unit).
 
 The model is an interpolation of your data and your pile; review the warnings. See [scientific/geomodel-3d.md](scientific/geomodel-3d.md).
 

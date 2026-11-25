@@ -17,7 +17,7 @@ export interface Dataset {
   id: string;
   project_id: string;
   name: string;
-  kind: 'vector' | 'raster' | 'boreholes' | 'ert' | 'ert_model' | 'seismic' | 'geomodel' | 'pointcloud';
+  kind: 'vector' | 'raster' | 'boreholes' | 'ert' | 'ert_model' | 'seismic' | 'geomodel' | 'geomodel_uncertainty' | 'pointcloud';
   data_status: 'raw' | 'corrected' | 'processed' | 'interpreted';
   source_filename: string | null;
   source_format: string | null;
@@ -495,4 +495,15 @@ export interface GmScene {
   orientations: { x: number; y: number; z: number; gx: number; gy: number; gz: number; surface: string; source: string }[];
   topography: { x: number[]; y: number[]; z: (number | null)[][] } | null;
   boreholes: { hole_id: string; trace: number[][]; intervals: { unit: string | null; value: unknown; from: number; to: number; xyz: number[][] }[] }[];
+}
+
+export interface GmUncertaintyMeta {
+  model_id: string; unit_ids: Record<string, string>; colors: Record<string, string>; resolution: number[]; extent: number[]; seed: number;
+  stats: {
+    realizations: number; failed: number; units: number; max_entropy_bits: number; mean_entropy_bits: number; fraction_uncertain: number;
+    fraction_below_90pct: number; reference_agreement: number; reference_matches_stored_model: number | null; cell_volume_m3: number;
+    probability_standard_error_max: number; volumes_m3: Record<string, { reference: number; mean: number; sd: number; p05: number; p95: number }>;
+  };
+  parameters: { n_realizations: number; points: { source: string; sigma_z: number; sigma_xy: number }[]; orientations: { source: string; sigma_deg: number }[] };
+  surface_entropy_id?: string; warnings: string[];
 }

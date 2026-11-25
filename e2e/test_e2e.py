@@ -1066,6 +1066,26 @@ def test_geomodel_workflow(page: Page):
     model = next(d for d in c.get(f"/api/projects/{pid}/datasets").json() if d["kind"] == "geomodel")
     g = model["metadata"]["geomodel"]
     assert g["colors"]["Pms"] == "#b8c9a1" and g["constraints"]["orientations"]["Pms"] > 30
+
+    # Monte Carlo uncertainty: sigma per source, information entropy slice
+    page.get_by_test_id("gm-unc-open").click()
+    expect(page.get_by_test_id("gm-unc-points")).to_be_visible(timeout=15000)
+    page.get_by_test_id("gm-unc-n").fill("6")
+    expect(page.get_by_test_id("gm-unc-estimate")).to_contain_text("model computations", timeout=15000)
+    page.get_by_test_id("gm-unc-run").click()
+    expect(page.locator("[data-testid^=gm-unc-Model]")).to_be_visible(timeout=600000)
+    expect(page.get_by_test_id("gm-unc-mean-entropy")).to_contain_text("bits")
+    expect(page.get_by_test_id("layer-tree")).to_contain_text("surface entropy")
+    page.get_by_test_id("gm-unc-view").click()
+    expect(page.get_by_test_id("gm-unc-legend")).to_contain_text("Entropy (bits)", timeout=30000)
+    page.get_by_test_id("gm-slice-axis").select_option("y")
+    page.wait_for_timeout(2500)
+    shot(page, "d3_model_entropy")
+    page.get_by_test_id("gm-colour-by").select_option(label="P(Pmv)")
+    expect(page.get_by_test_id("gm-unc-legend")).to_contain_text("P(Pmv)")
+    page.locator("[data-testid=gm-viewer] button[aria-label=Close]").click()
+    unc = next(d for d in c.get(f"/api/projects/{pid}/datasets").json() if d["kind"] == "geomodel_uncertainty")
+    assert unc["metadata"]["uncertainty"]["stats"]["realizations"] == 6
     page.get_by_test_id("tb-save").click()
     expect(page.get_by_test_id("toast-success").last).to_contain_text("saved")
 

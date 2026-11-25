@@ -12,6 +12,7 @@ import { LayoutComposer } from './components/LayoutComposer';
 import { BoreholeImportWizard, BoreholesPanel, LogViewer } from './components/Boreholes';
 import { LasImportDialog } from './components/WellLogs';
 import { HoleEditor } from './components/HoleEditor';
+import { UncertaintyDialog } from './components/GeoModelUncertainty';
 import { GeophysicsPanel, ProfileViewer } from './components/Geophysics';
 import { ErtImportDialog, ErtPanel, ErtViewer } from './components/ERT';
 import { EmViewer } from './components/EM';
@@ -65,6 +66,7 @@ function DialogHost() {
     case 'bh-log': return <LogViewer payload={p} onClose={close} />;
     case 'las-import': return <LasImportDialog payload={p} onClose={close} />;
     case 'bh-edit': return <HoleEditor payload={p} onClose={close} />;
+    case 'gm-uncertainty': return <UncertaintyDialog payload={p} onClose={close} />;
     case 'ert-import': return <ErtImportDialog payload={p} onClose={close} />;
     case 'ert-view': return <ErtViewer payload={p} onClose={close} />;
     case 'seis-import': return <SeismicImportDialog payload={p} onClose={close} />;

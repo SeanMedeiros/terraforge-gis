@@ -6,6 +6,7 @@ import { api } from '../api/client';
 import type { Dataset, GmPreview, GmScene, GmSeries, GmSource, GmSpec } from '../api/types';
 import { useStore } from '../store/store';
 import { trackJob } from './ProcessingPanel';
+import { UncertaintySummary } from './GeoModelUncertainty';
 import { Field, Modal, downloadUrl, fmtNum } from './ui';
 
 const fieldsOf = (d?: Dataset) => (d?.metadata.fields ?? []).map((f) => f.name);
@@ -240,7 +241,11 @@ export function GeoModelPanel() {
                 <button className="btn small" onClick={() => downloadUrl(api.gmDownloadUrl(m.id, 'model.vti'))}><Download size={11} /> VTI</button>
                 <button className="btn small" onClick={() => downloadUrl(api.gmDownloadUrl(m.id, 'surfaces.obj'))}><Download size={11} /> OBJ</button>
                 <button className="btn small" onClick={() => downloadUrl(api.gmDownloadUrl(m.id, 'inputs.json'))}><Download size={11} /> Inputs</button>
+                <button className="btn small" onClick={() => st.openDialog('gm-uncertainty', { modelId: m.id })} data-testid="gm-unc-open">Uncertainty…</button>
               </div>
+              {Object.values(st.datasets).filter((d) => d.kind === 'geomodel_uncertainty' && (d.metadata as any).uncertainty?.model_id === m.id).map((u) => (
+                <UncertaintySummary key={u.id} ds={u} onView={() => st.openDialog('gm-view', { id: m.id, unc: u.id })} />
+              ))}
             </div>
           );
         })}
@@ -253,7 +258,15 @@ export function GeoModelPanel() {
 
 const hex = (c?: string) => new THREE.Color(c ?? '#999999');
 
-export function GeoModelViewer({ payload, onClose }: { payload: { id: string } | null; onClose: () => void }) {
+// Entropy ramp (low → high): pale yellow → orange → dark purple (perceptually ordered, colour-blind safe ends)
+const ENT_RAMP = ['#fcfdbf', '#fec287', '#fb8861', '#e3555d', '#b63679', '#7e2482', '#451077', '#1c1044'];
+export function rampColour(t: number, ramp: string[] = ENT_RAMP): THREE.Color {
+  const x = Math.max(0, Math.min(1, t)) * (ramp.length - 1);
+  const i = Math.min(ramp.length - 2, Math.floor(x));
+  return new THREE.Color(ramp[i]).lerp(new THREE.Color(ramp[i + 1]), x - i);
+}
+
+export function GeoModelViewer({ payload, onClose }: { payload: { id: string; unc?: string } | null; onClose: () => void }) {
   const st = useStore();
   const ds = payload ? st.datasets[payload.id] : undefined;
   const host = useRef<HTMLDivElement>(null);
@@ -263,6 +276,16 @@ export function GeoModelViewer({ payload, onClose }: { payload: { id: string } |
   const [show, setShow] = useState({ topo: true, surfaces: true, faults: true, points: true, orientations: true, holes: true, slice: false, box: true });
   const [opacity, setOpacity] = useState(0.85);
   const [slice, setSlice] = useState<{ axis: 'x' | 'y' | 'z'; index: number }>({ axis: 'y', index: 0 });
+  const uncs = Object.values(st.datasets).filter((d) => d.kind === 'geomodel_uncertainty' && (d.metadata as any).uncertainty?.model_id === payload?.id);
+  const [uncId, setUncId] = useState<string>(payload?.unc ?? '');
+  const [colourBy, setColourBy] = useState<string>(payload?.unc ? 'entropy' : 'lith');
+  const [field, setField] = useState<Uint8Array | null>(null);
+  const unc = uncId ? (st.datasets[uncId]?.metadata as any)?.uncertainty : null;
+  useEffect(() => {
+    if (!uncId || colourBy === 'lith') { setField(null); return; }
+    fetch(api.gmUncBinUrl(uncId, colourBy)).then((r) => r.arrayBuffer()).then((b) => setField(new Uint8Array(b))).catch((e) => st.toast('error', e.message));
+  }, [uncId, colourBy]);
+  useEffect(() => { if (payload?.unc) setShow((x) => ({ ...x, slice: true, surfaces: false, topo: false })); }, [payload?.unc]);
   const three = useRef<{ renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.PerspectiveCamera; controls: OrbitControls; group: THREE.Group; raf: number } | null>(null);
 
   useEffect(() => {
@@ -408,7 +431,14 @@ export function GeoModelViewer({ payload, onClose }: { payload: { id: string } |
       const data = new Uint8Array(dims[0] * dims[1] * 4);
       for (let b = 0; b < dims[1]; b++) for (let a = 0; a < dims[0]; a++) {
         const v = slice.axis === 'x' ? id(slice.index, a, b) : slice.axis === 'y' ? id(a, slice.index, b) : id(a, b, slice.index);
-        const c = unitColour(scene.units[String(v)]);
+        let c = unitColour(scene.units[String(v)]);
+        if (field && colourBy !== 'lith') {
+          const fi = slice.axis === 'x' ? slice.index + nx * (a + ny * b) : slice.axis === 'y' ? a + nx * (slice.index + ny * b) : a + nx * (b + ny * slice.index);
+          const f = field[fi];
+          if (colourBy === 'entropy') c = rampColour((f - 1) / 254);
+          else if (colourBy.startsWith('p:')) c = new THREE.Color('#ffffff').lerp(unitColour(scene.units[colourBy.slice(2)]), (f - 1) / 254);
+          else c = unitColour(scene.units[String(f)]);
+        }
         const o = 4 * (a + dims[0] * b);
         data[o] = c.r * 255; data[o + 1] = c.g * 255; data[o + 2] = c.b * 255; data[o + 3] = v ? 235 : 0;
       }
@@ -439,7 +469,7 @@ export function GeoModelViewer({ payload, onClose }: { payload: { id: string } |
       const north = new THREE.ArrowHelper(new THREE.Vector3(0, 1, 0), P(x0, y1, z1), (y1 - y0) * 0.12, 0x1d2a33);
       group.add(north);
     }
-  }, [scene, block, ve, show, opacity, slice, centre]);
+  }, [scene, block, ve, show, opacity, slice, centre, field, colourBy]);
 
   if (!ds) return null;
   const savePng = () => {
@@ -471,6 +501,20 @@ export function GeoModelViewer({ payload, onClose }: { payload: { id: string } |
           <select value={slice.axis} onChange={(e) => { const a = e.target.value as 'x' | 'y' | 'z'; setSlice({ axis: a, index: Math.floor(scene.resolution[a === 'x' ? 0 : a === 'y' ? 1 : 2] / 2) }); }} data-testid="gm-slice-axis"><option value="x">x (E)</option><option value="y">y (N)</option><option value="z">z (elevation)</option></select>
           <input type="range" min={0} max={n - 1} value={Math.min(slice.index, n - 1)} onChange={(e) => setSlice({ ...slice, index: +e.target.value })} data-testid="gm-slice-index" />
           <span>{slice.axis} = {fmtNum(sliceCoord, 0)} m</span></>}
+        {show.slice && !!uncs.length && <>
+          <select value={uncId} onChange={(e) => { setUncId(e.target.value); if (!e.target.value) setColourBy('lith'); else if (colourBy === 'lith') setColourBy('entropy'); }} data-testid="gm-unc-select">
+            <option value="">slice: model lithology</option>
+            {uncs.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+          </select>
+          {uncId && scene && (
+            <select value={colourBy} onChange={(e) => setColourBy(e.target.value)} data-testid="gm-colour-by">
+              <option value="entropy">information entropy</option>
+              <option value="most_probable">most probable unit</option>
+              {Object.entries(scene.units).map(([k, u]) => <option key={k} value={`p:${k}`}>P({u})</option>)}
+              <option value="lith">model lithology</option>
+            </select>
+          )}
+        </>}
       </div>
       <div style={{ position: 'relative', flex: 1, minHeight: 0 }}>
         <div ref={host} style={{ position: 'absolute', inset: 0 }} data-testid="gm-canvas" />
@@ -479,6 +523,14 @@ export function GeoModelViewer({ payload, onClose }: { payload: { id: string } |
           <div className="box small" style={{ position: 'absolute', right: 12, top: 12, background: 'rgba(255,255,255,0.92)' }} data-testid="gm-legend">
             {Object.entries(scene.units).map(([k, u]) => <div key={k}><span style={{ display: 'inline-block', width: 12, height: 12, background: scene.colors[u] ?? '#999', marginRight: 6, verticalAlign: 'middle' }} />{u}</div>)}
             {scene.surfaces.some((s) => s.kind === 'fault') && <div><span style={{ display: 'inline-block', width: 12, height: 3, background: '#c92a2a', marginRight: 6, verticalAlign: 'middle' }} />faults</div>}
+            {unc && colourBy !== 'lith' && colourBy !== 'most_probable' && show.slice && (
+              <div style={{ marginTop: 6 }} data-testid="gm-unc-legend">
+                <div>{colourBy === 'entropy' ? 'Entropy (bits)' : `P(${scene.units[colourBy.slice(2)]})`}</div>
+                <div style={{ height: 10, width: 140, background: colourBy === 'entropy' ? `linear-gradient(90deg, ${ENT_RAMP.join(',')})` : `linear-gradient(90deg, #ffffff, ${scene.colors[scene.units[colourBy.slice(2)]] ?? '#999'})`, border: '1px solid #ccc' }} />
+                <div className="row" style={{ justifyContent: 'space-between', width: 140 }}><span>0</span><span>{colourBy === 'entropy' ? fmtNum(unc.stats.max_entropy_bits, 2) : '1'}</span></div>
+                <div className="muted">{unc.stats.realizations} realisations · ±{fmtNum(unc.stats.probability_standard_error_max, 2)} max. MC error</div>
+              </div>
+            )}
             <div className="muted" style={{ marginTop: 4 }}>{scene.crs} · V.E. ×{ve}<br />{fmtNum(scene.extent[1] - scene.extent[0], 0)} × {fmtNum(scene.extent[3] - scene.extent[2], 0)} m, z {fmtNum(scene.extent[4], 0)} to {fmtNum(scene.extent[5], 0)} m<br />cells {scene.cell_size.map((c) => fmtNum(c, 1)).join(' × ')} m</div>
           </div>
         )}

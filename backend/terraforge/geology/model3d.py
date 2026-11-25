@@ -156,13 +156,26 @@ def _frame(mi: ModelInput, gp):
     return gp.data.StructuralFrame(structural_groups=groups, color_gen=gp.data.ColorsGenerator())
 
 
-def compute(mi: ModelInput, progress=lambda f, m: None) -> ModelResult:
-    import gempy as gp
-    import gempy_engine
-    from gempy.core.data.options import InterpolationOptionsType
-    from skimage.measure import marching_cubes
+@dataclass
+class Solution:
+    lith: np.ndarray
+    x: np.ndarray
+    y: np.ndarray
+    z: np.ndarray
+    unit_ids: dict[int, str]
+    geological_map: np.ndarray | None
+    topo_on_grid: np.ndarray | None
+    raw: object
+    faults: list[str]
 
-    warnings = check_input(mi)
+
+def solve(mi: ModelInput, progress=lambda f, m: None, check: bool = True) -> Solution:
+    """Interpolate the model and classify the grid (lithology ids; 0 = air above the topography)."""
+    import gempy as gp
+    from gempy.core.data.options import InterpolationOptionsType
+
+    if check:
+        check_input(mi)
     frame = _frame(mi, gp)
     nx, ny, nz = mi.resolution
     model = gp.create_geomodel(project_name="terraforge", extent=list(mi.extent), resolution=[nx, ny, nz], structural_frame=frame,
@@ -196,6 +209,17 @@ def compute(mi: ModelInput, progress=lambda f, m: None) -> ModelResult:
         has = solid.any(axis=2)
         top_idx = nz - 1 - np.argmax(solid[:, :, ::-1], axis=2)
         gmap = np.where(has, np.take_along_axis(lith, top_idx[:, :, None], axis=2)[:, :, 0], 0).T.astype(np.int16)
+    return Solution(lith, xs, ys, zs, unit_ids, gmap, topo_grid, ra, faults)
+
+
+def compute(mi: ModelInput, progress=lambda f, m: None) -> ModelResult:
+    import gempy_engine
+    from skimage.measure import marching_cubes
+
+    warnings = check_input(mi)
+    S = solve(mi, progress, check=False)
+    nx, ny, nz = mi.resolution
+    lith, xs, ys, zs, unit_ids, gmap, topo_grid, ra, faults = S.lith, S.x, S.y, S.z, S.unit_ids, S.geological_map, S.topo_on_grid, S.raw, S.faults
     progress(0.7, "Extracting surfaces")
     from scipy.ndimage import binary_dilation
 

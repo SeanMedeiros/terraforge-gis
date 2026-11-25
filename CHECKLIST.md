@@ -6,7 +6,7 @@ Legend:
 - 🟡 partial (limits noted).
 - ⬜ not started.
 
-Last update: 2026-11-25 (session 15: Kamb density contouring, free layout arrangement).
+Last update: 2026-11-25 (session 16: 3-D model uncertainty).
 
 ## Phase 0–1 — Environment & architecture
 | Item | Status | Notes |
@@ -193,7 +193,8 @@ Last update: 2026-11-25 (session 15: Kamb density contouring, free layout arrang
 | Preview with refusals/warnings; job with provenance of every source | ✅ | |
 | Outputs: model.npz, VTI, OBJ, inputs.json, modelled geological map layer | ✅ | |
 | UI: builder, models panel, three.js viewer (topography, surfaces, slices, points, orientations, drillholes, V.E., PNG) | ☑️ | E2E (canvas rendering checked) |
-| Uncertainty/stochastic models, finite faults, intrusions, fault–fault relation editor | ⬜ | |
+| Monte Carlo uncertainty: σ per source class (points z/xy, orientations), recorded seed, P(unit) per cell, Shannon entropy, most probable unit, unit volume ranges, surface-entropy GeoTIFF, VTI; entropy/probability slices in the viewer | ✅ | P = Φ(Δz/σ) at a data column (120 realisations); zero-σ and seed determinism; perturbation statistics; API + E2E |
+| Bayesian conditioning (geophysics), correlated errors, finite faults, intrusions, fault–fault relation editor | ⬜ | |
 
 ## Phase 7 — Point clouds and advanced processing
 | Feature | Status | Notes |

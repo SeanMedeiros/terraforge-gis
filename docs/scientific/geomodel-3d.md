@@ -26,10 +26,9 @@ Series relations:
 | Onlap | Is truncated by the older surface it rests on. |
 | Fault | Offsets every stratigraphic series below it in the pile (infinite faults). |
 
-The model is a **deterministic interpolation**:
-- no stochastic simulation;
-- uncertainty is not quantified;
-- the geometry away from data is controlled by the kriging drift and covariance. It is an interpretation and is labelled `interpreted`.
+The model is a **deterministic interpolation**: the geometry away from data is controlled by the kriging drift and
+covariance. It is an interpretation and is labelled `interpreted`. Its sensitivity to the input uncertainties can be
+quantified by Monte Carlo (see *Uncertainty* below).
 
 ## Conventions
 
@@ -97,9 +96,58 @@ As a result, surfaces stop at unconformities, faults and the topography, and no 
 | Demo data | Built from the mapped contacts and 41 foliation/bedding measurements, the modelled geological map agrees with the input map at 97 % of 1 440 random points (granite excluded; 312 m cells). |
 | Drillhole contact | A constructed vertical hole with Pmv over Pms at 50 m gives one point on the base of Pmv at collar − 50 m. |
 
+## Uncertainty (Monte Carlo, information entropy)
+
+Operation `geomodel.uncertainty` (Wellmann & Regenauer-Lieb 2012; de la Varga et al. 2019). It recomputes a stored
+model n times from its exact constraints (`inputs.json`), each time with independent Gaussian perturbations of the
+data. Because the constraints come from `inputs.json`, the uncertainty refers to precisely the data the model was
+built from.
+
+**Perturbations**:
+
+| Data | Perturbation |
+|---|---|
+| Interface points | z += N(0, σ_z), x and y += N(0, σ_xy). σ is set **per source class**: all drillholes, all sections, and each other source by name (e.g. *Geological units* for mapped contacts). Precise drillhole contacts and contacts traced on a map can therefore be given different uncertainties. |
+| Orientations | The pole is tilted by an isotropic Gaussian in its tangent plane, each component N(0, σ). The dip then has standard deviation ≈ σ, and the angle between the true and perturbed pole follows a Rayleigh distribution (RMS = σ√2). |
+| Kept fixed | Topography, extent, stratigraphic pile and fault relations. |
+
+**Results per cell**:
+- the probability P(unit) = frequency over the realisations;
+- the most probable unit;
+- the **Shannon entropy** H = −Σ p log2 p, in bits: 0 when all realisations agree, at most log2(K) for K units.
+
+**Results per model**:
+- mean entropy, the fraction of cells with any disagreement, the fraction whose most probable unit is below 90 %,
+  and agreement of the most probable unit with the reference model;
+- unit volumes: reference, mean ± SD and the 5–95 % range;
+- a GeoTIFF of the entropy of the highest solid cell of each column, i.e. where the modelled geological map is
+  uncertain.
+
+The recomputed reference is compared with the stored model; constraints are stored rounded to 1 mm, and agreement
+below 99.5 % of cells is reported as a warning. The seed is recorded, so a run can be reproduced exactly. Cell
+probabilities carry a Monte Carlo error of at most 0.5/√n (±0.09 for n = 30).
+
+**Validation** (`tests/test_uncertainty.py`):
+- **Exact reference.** Implicit interpolation honours every interface point. In the column through a point, the
+  modelled contact is therefore z_true + ε with ε ~ N(0, σ), and P(unit above) at height Δz must equal Φ(Δz/σ).
+  For 120 realisations and σ = 20 m, every cell within ±44 m of the contact agrees with Φ(Δz/σ) within 3.5 standard
+  errors.
+- **Entropy**: equals the binary entropy of P for a two-unit model; it is zero far from the contact inside the data
+  area. Near the model corners (extrapolation) it is not zero, as expected.
+- **Volumes**: the mean volume is unbiased (within 3 %), and the reference lies inside the 5–95 % range.
+- **Determinism**: zero standard deviations give zero entropy everywhere, and identical seeds give identical results.
+- **Perturbation statistics** (20 000 draws): σ applies per source class only; dip SD ≈ σ (±8 %); pole RMS angle =
+  σ√2 (±5 %).
+- **Through the API**: probabilities sum to 1, air is excluded, the reference matches the stored model in > 99.5 %
+  of cells, and the lineage records the run.
+
 ## Limitations
 
-- No uncertainty quantification or stochastic realisations.
+- **Uncertainty**:
+  - independent errors only: correlated or systematic errors (e.g. a DEM offset shifting every mapped contact) are
+    not modelled;
+  - the pile, faults and topography are fixed;
+  - the realisations are not conditioned on geophysics or other data (no Bayesian inference).
 - Intrusions, dykes and finite faults are not represented as such. In the demo, the granite is left out of the pile and the model says so.
 - Contact elevations from the DEM inherit its accuracy.
 - The orientations' polarity assumes upright beds unless flagged.
@@ -110,4 +158,6 @@ As a result, surfaces stop at unconformities, faults and the topography, and no 
 
 - Lajaunie, C., Courrioux, G., Manuel, L. (1997). Foliation fields and 3D cartography in geology: principles of a method based on potential interpolation. *Mathematical Geology* 29(4), 571–584.
 - de la Varga, M., Schaaf, A., Wellmann, F. (2019). GemPy 1.0: open-source stochastic geological modeling and inversion. *Geoscientific Model Development* 12, 1–32.
+- Wellmann, J.F., Regenauer-Lieb, K. (2012). Uncertainties have a meaning: information entropy as a quality measure for 3-D geological models. *Tectonophysics* 526–529, 207–216.
+- Shannon, C.E. (1948). A mathematical theory of communication. *Bell System Technical Journal* 27, 379–423.
 - Lewiner, T., Lopes, H., Vieira, A.W., Tavares, G. (2003). Efficient implementation of Marching Cubes' cases with topological guarantees. *Journal of Graphics Tools* 8(2), 1–15.

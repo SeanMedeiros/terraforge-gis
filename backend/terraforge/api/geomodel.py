@@ -146,6 +146,63 @@ def download(name: str, ds: Dataset = Depends(get_dataset)):
     return FileResponse(_dir(ds) / name, media_type=files[name], filename=f"{safe}_{name}")
 
 
+@router.get("/api/datasets/{dataset_id}/geomodel/sources")
+def model_sources(ds: Dataset = Depends(get_dataset)):
+    """Source classes of the model's constraints (for per-source uncertainties) with their counts."""
+    from ..processing.geomodel import source_classes
+
+    _need(ds)
+    try:
+        _mi, ps, os_ = gm.stored_input(ds)
+    except (m3.ModelError, OSError, KeyError) as exc:
+        raise HTTPException(422, f"Stored constraints cannot be read: {exc}") from exc
+    return source_classes(ps, os_)
+
+
+def _need_unc(ds: Dataset) -> dict:
+    if ds.kind != "geomodel_uncertainty":
+        raise HTTPException(400, "Not a model-uncertainty dataset")
+    return ds.metadata_["uncertainty"]
+
+
+@router.get("/api/datasets/{dataset_id}/geomodel/uncertainty.bin")
+def uncertainty_block(field: str = "entropy", ds: Dataset = Depends(get_dataset)):
+    """One uncertainty field as unsigned bytes, index i + nx·(j + ny·k) (x fastest); 0 = air.
+
+    entropy: 1 + 254·H/log2(K); p:<unit id>: 1 + 254·P(unit); most_probable / reference: unit ids."""
+    u = _need_unc(ds)
+    z = np.load(_dir(ds) / "uncertainty.npz")
+    ref = z["reference"]
+    air = ref == 0
+    if field == "entropy":
+        hmax = u["stats"]["max_entropy_bits"] or 1.0
+        v = 1 + np.rint(254 * np.clip(np.nan_to_num(z["entropy"], nan=0.0) / hmax, 0, 1))
+    elif field in ("most_probable", "reference"):
+        v = z[field].astype(float)
+    elif field.startswith("p:"):
+        try:
+            k = int(field[2:])
+        except ValueError as exc:
+            raise HTTPException(422, "field p:<unit id>") from exc
+        if not 1 <= k <= z["counts"].shape[0]:
+            raise HTTPException(404, "Unknown unit id")
+        v = 1 + np.rint(254 * z["counts"][k - 1] / float(z["n"]))
+    else:
+        raise HTTPException(422, "field must be entropy, most_probable, reference or p:<unit id>")
+    v = np.where(air, 0, v).astype(np.uint8)
+    return Response(np.ascontiguousarray(v.transpose(2, 1, 0)).tobytes(), media_type="application/octet-stream")
+
+
+@router.get("/api/datasets/{dataset_id}/geomodel/uncertainty/download/{name}")
+def uncertainty_download(name: str, ds: Dataset = Depends(get_dataset)):
+    _need_unc(ds)
+    files = {"uncertainty.vti": "application/xml", "uncertainty.npz": "application/octet-stream"}
+    if name not in files:
+        raise HTTPException(404, "Unknown file")
+    safe = "".join(c if c.isalnum() or c in "-_" else "_" for c in ds.name)
+    return FileResponse(_dir(ds) / name, media_type=files[name], filename=f"{safe}_{name}")
+
+
 @router.get("/api/datasets/{dataset_id}/boreholes/values")
 def interval_values(table: str, field: str, ds: Dataset = Depends(get_dataset), db: Session = Depends(get_db)):
     """Distinct values (with counts) of an interval-table field, for mapping logged codes to model units."""

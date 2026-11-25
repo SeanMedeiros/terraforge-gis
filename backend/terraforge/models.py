@@ -70,7 +70,7 @@ class Dataset(Base):
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=new_uuid)
     project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
     name: Mapped[str] = mapped_column(String(255))
-    kind: Mapped[str] = mapped_column(String(16))  # vector | raster
+    kind: Mapped[str] = mapped_column(String(32))  # vector | raster | boreholes | ert | seismic | geomodel | geomodel_uncertainty …
     # raw | corrected | processed | interpreted
     data_status: Mapped[str] = mapped_column(String(16), default="raw")
     source_filename: Mapped[str | None] = mapped_column(String(512), nullable=True)

@@ -216,6 +216,15 @@ State-changing cookie requests must come from the same origin.
 - `GET /api/datasets/{id}/geomodel/block.bin`: lithology ids as bytes, index i + nx·(j + ny·k); 0 = air.
 - `GET /api/datasets/{id}/geomodel/download/{model.vti|surfaces.obj|inputs.json}`.
 - `GET /api/datasets/{id}/boreholes/values?table=&field=`: distinct values of an interval field, with counts.
+- `GET /api/datasets/{id}/geomodel/sources`: source classes of the model's constraints, with counts.
+- Processing `geomodel.uncertainty`:
+  - input `model` (a `geomodel` dataset);
+  - parameters `{name, n_realizations (5–200), seed?, points[{source, sigma_z, sigma_xy}], orientations[{source, sigma_deg}]}`, where `source` is a source class or `*`;
+  - outputs a `geomodel_uncertainty` dataset (statistics in `metadata.uncertainty`) and a surface-entropy raster.
+- `GET /api/datasets/{id}/geomodel/uncertainty.bin?field=entropy|most_probable|reference|p:<unit id>`: one byte per cell, x fastest, 0 = air.
+  - entropy is coded as 1 + 254·H/log2 K;
+  - probabilities as 1 + 254·P.
+- `GET /api/datasets/{id}/geomodel/uncertainty/download/{uncertainty.vti|uncertainty.npz}`.
 
 ## Electromagnetics
 - Registration: `PUT /api/datasets/{id}/geophysics` with `method = electromagnetics` and `channel_kind ∈ {em_response, apparent_conductivity, apparent_resistivity}`. The `em` block contains:

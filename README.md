@@ -2,7 +2,7 @@
 
 **Open-source GIS for geology and geophysics.** A self-hosted web GIS (React + MapLibre, FastAPI + PostGIS + GDAL/PROJ) aimed at geological surveys, universities, consultancies and exploration teams.
 
-> Status: **v0.16 — GIS core (Phase 2), geological mapping, structural geology and map layouts (Phase 3), drillholes with downhole logs and editing, and geological cross-sections (Phase 4), magnetics, gravity, resistivity/IP, radiometrics, 2-D seismic display and electromagnetics (Phase 5), 3-D implicit geological modelling (Phase 6), lidar point clouds and raster tools (Phase 7), and production readiness (Phase 8): multi-user accounts with private projects and roles, an audit log, verified Docker Compose deployment, and checksummed backup/restore.** See [CHECKLIST.md](CHECKLIST.md) for the honest, per-feature status.
+> Status: **v0.17 — GIS core (Phase 2), geological mapping, structural geology and map layouts (Phase 3), drillholes with downhole logs and editing, and geological cross-sections (Phase 4), magnetics, gravity, resistivity/IP, radiometrics, 2-D seismic display and electromagnetics (Phase 5), 3-D implicit geological modelling (Phase 6), lidar point clouds and raster tools (Phase 7), and production readiness (Phase 8): multi-user accounts with private projects and roles, an audit log, verified Docker Compose deployment, and checksummed backup/restore.** See [CHECKLIST.md](CHECKLIST.md) for the honest, per-feature status.
 
 ![Demo project (synthetic data)](docs/img/demo-project.png)
 
@@ -97,6 +97,11 @@
   - Outputs: lithology block, surfaces (no triangle across faults or unconformities), modelled geological map, VTI/OBJ/JSON exports, with every source in the provenance.
   - three.js viewer: topography coloured by the model, unit bases, slices, drillholes, vertical exaggeration.
   - Validated on analytic planes, a faulted horizon and an unconformity. The demo model reproduces the input map at 97 % of test points.
+  - **Monte Carlo uncertainty**:
+    - σ per source (drillholes, sections, mapped contacts, orientations);
+    - per cell: P(unit), Shannon entropy and the most probable unit;
+    - unit volume ranges and a surface-entropy map, shown as slices in the 3-D viewer;
+    - validated against the exact Φ(Δz/σ) at data columns.
 - **Electromagnetics** (FDEM and TDEM point data; no inversion):
   - Registration of channels/gates, units, geometry and sensor height, optionally from a JSON system description.
   - FDEM apparent conductivity, exact HCP half-space (Hankel filter, sensor height) or McNeill LIN with induction numbers. The synthetic σ is recovered with median ratio 1.000.
@@ -168,7 +173,7 @@ Details: [docs/installation.md](docs/installation.md) · Development: [docs/deve
 
 | Suite | Command | Count |
 |---|---|---|
-| Backend (real PostGIS) | `cd backend && pytest` | 260 |
+| Backend (real PostGIS) | `cd backend && pytest` | 264 |
 | Frontend unit | `cd frontend && npm test` | 58 |
 | Browser end-to-end | `pytest e2e/` (server running; the multi-user test starts its own) | 17 workflows (GIS core, geology, layouts, drillholes, downhole logs, drillhole editing, cross-sections, magnetics, gravity, resistivity/IP, radiometrics, seismic, electromagnetics, 3-D model, point clouds, raster tools, multi-user accounts and sharing); fails on any CSP violation |
 
