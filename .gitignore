@@ -10,3 +10,4 @@ var/
 .env
 e2e-artifacts/
 *.tsbuildinfo
+backups/

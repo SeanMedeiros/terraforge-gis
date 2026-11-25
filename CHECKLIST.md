@@ -6,7 +6,7 @@ Legend:
 - 🟡 partial (limits noted).
 - ⬜ not started.
 
-Last update: 2026-11-24 (session 8: Phase 5 — resistivity / IP).
+Last update: 2026-11-25 (session 13: Phase 8 — production readiness).
 
 ## Phase 0–1 — Environment & architecture
 | Item | Status | Notes |
@@ -202,17 +202,34 @@ Last update: 2026-11-24 (session 8: Phase 5 — resistivity / IP).
 | Processing menu entries, optional inputs in the generic form; boolean categories in vector styles fixed | ☑️ | E2E raster tools |
 | Raster mosaic, histogram matching, focal/neighbourhood statistics, polygonise, viewshed | ⬜ | |
 
-## Later phases
-| Phase | Status |
-|---|---|
-| 8 Production readiness (authentication, Docker Compose run, backups) | ⬜ **next** |
-| 8 Production readiness (auth, backups, packaging) | ⬜ |
+## Phase 8 — Production readiness
+| Feature | Status | Notes |
+|---|---|---|
+| Auth modes `none` (single-user workstation) / `local` (accounts); compose defaults to `local` | ✅ | invalid modes rejected at start-up |
+| Accounts: scrypt passwords, length policy, admin bootstrap from env, CLI (create/reset/activate/deactivate/list) | ✅ | CLI exercised in the container |
+| Sessions: random token (SHA-256 stored), HttpOnly SameSite=Strict cookie, Bearer for scripts, absolute expiry, revocation on logout/password change/reset/deactivation | ✅ | expiry and revocation tested |
+| Login throttling per address and per account (429 + Retry-After); identical answers for unknown accounts | ✅ | |
+| Origin check on state-changing cookie requests | ✅ | |
+| Project roles viewer/editor/owner; admins reach all; 404 for inaccessible objects; last owner/admin protected | ✅ | |
+| Whole-API authorisation sweep (every OpenAPI route with a non-member) | ✅ | ≥ 60 route/method pairs |
+| Private uploads; project-file import cannot overwrite foreign projects; lineage hides foreign projects | ✅ | the import overwrite was a real hole found in review |
+| Audit log (all state-changing requests + auth/account events), admin viewer with filters; `submitted_by` in provenance | ✅ | no secrets recorded (tested) |
+| Web UI: sign-in screen, session-expiry handling, user menu, password change, sharing & members, administration (accounts, audit) | ☑️ | E2E multi-user workflow |
+| Security headers + strict CSP (`script-src 'self'`); unknown `/api` paths 404 instead of the SPA | ✅ | E2E fails on any CSP violation |
+| Docker image + Compose actually run: build (incl. behind TLS-intercepting proxy), migrations, health check, persistence, demo seed, auth, upgrade of an existing DB | ✅ | found and fixed: missing `libexpat1`, seeder needing `httpx`, SPA swallowing API 404s |
+| Backup/verify/restore (`scripts/backup.py`, compose and bare modes, SHA-256 manifest, schema-version guard, files-then-DB restore) | ☑️ | backup → delete → restore of the demo verified in compose; bare round trip and tamper detection verified |
+| Dependency vulnerability audit (npm audit, pip-audit of the image) | ☑️ | 0 known vulnerabilities on 2026-11-25 |
+| Fixed: multi-file source checksums (drillhole tables, shapefile parts) falsely reported as mismatches | ✅ | regression tests incl. tamper detection |
+| Operations guide, security policy, configuration reference | ☑️ | docs/operations.md, SECURITY.md |
+| SSO (OIDC/LDAP), MFA, shared rate limiting across processes, audit retention tooling | ⬜ | documented limitations |
+| Desktop packaging (Tauri), release signing | ⬜ | |
 
 ## Deployment
 | Item | Status | Notes |
 |---|---|---|
 | Native install (PostgreSQL/PostGIS + uvicorn) | ✅ | tested |
-| Dockerfile + docker-compose.yml | 🟡 | written, **not executed** (no Docker daemon in dev environment) |
+| Dockerfile + docker-compose.yml | ✅ | executed end to end (Docker 29 / Compose 2), see Phase 8 |
+| Backups and restore | ☑️ | `scripts/backup.py`, docs/operations.md |
 | Synthetic sample data + demo project seeder | ✅ | |
 
 ## Known limitations (current)

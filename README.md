@@ -2,7 +2,7 @@
 
 **Open-source GIS for geology and geophysics.** A self-hosted web GIS (React + MapLibre, FastAPI + PostGIS + GDAL/PROJ) aimed at geological surveys, universities, consultancies and exploration teams.
 
-> Status: **v0.13 — GIS core (Phase 2), geological mapping, structural geology and map layouts (Phase 3), drillholes and geological cross-sections (Phase 4), magnetics, gravity, resistivity/IP, radiometrics, 2-D seismic display and electromagnetics (Phase 5), 3-D implicit geological modelling (Phase 6) and lidar point clouds and raster tools (Phase 7).** Multi-user authentication and production deployment (Phase 8) are planned and **not implemented yet**. See [CHECKLIST.md](CHECKLIST.md) for the honest, per-feature status.
+> Status: **v0.14 — GIS core (Phase 2), geological mapping, structural geology and map layouts (Phase 3), drillholes and geological cross-sections (Phase 4), magnetics, gravity, resistivity/IP, radiometrics, 2-D seismic display and electromagnetics (Phase 5), 3-D implicit geological modelling (Phase 6), lidar point clouds and raster tools (Phase 7), and production readiness (Phase 8): multi-user accounts with private projects and roles, an audit log, verified Docker Compose deployment, and checksummed backup/restore.** See [CHECKLIST.md](CHECKLIST.md) for the honest, per-feature status.
 
 ![Demo project (synthetic data)](docs/img/demo-project.png)
 
@@ -118,16 +118,33 @@
   - Upward/downward continuation, vertical and horizontal derivatives, analytic signal, RTP/RTE (with remanence), regional–residual. All are validated against analytic sphere fields to < 0.2 %.
   - Grid profiles drawn above cross-sections.
 - **Service layers**: XYZ tiles and OGC WMS (GetMap). These are optional; the application works fully offline.
+- **Multi-user server** (`TERRAFORGE_AUTH_MODE=local`, the Docker Compose default):
+  - Accounts with scrypt-hashed passwords; HttpOnly SameSite=Strict sessions or Bearer tokens for scripts; sign-in throttling.
+  - Projects private to their members, with viewer, editor and owner roles. Every route is checked by an automated whole-API sweep.
+  - Administration screen with an audit log of every change and authentication event. Processing provenance records who ran each operation.
+  - CLI for accounts (`python -m terraforge.cli`).
+- **Operations**:
+  - Docker image with a health check, verified Compose deployment, and builds behind TLS-intercepting proxies.
+  - `scripts/backup.py`: database + dataset files with a SHA-256 manifest, verify, and restore with schema checks.
+  - Strict Content-Security-Policy and security headers.
 
 ## Quick start (Docker Compose)
 
 ```bash
-cp .env.example .env        # set POSTGRES_PASSWORD
+cp .env.example .env        # set POSTGRES_PASSWORD and the first administrator (TERRAFORGE_ADMIN_EMAIL/_PASSWORD)
 docker compose up -d --build
-open http://localhost:8000
+open http://localhost:8000  # sign in; share projects from the user menu
+python3 scripts/backup.py create --compose   # backups (see docs/operations.md)
 ```
 
-> The Docker files are provided but were **not executed** in the development environment, which has no Docker daemon. The native installation below is the tested path.
+Verified end to end on Docker 29 / Compose 2:
+- build, migrations and health check;
+- persistence;
+- demo seeding;
+- sign-in and sharing;
+- backup → delete → restore.
+
+See [docs/operations.md](docs/operations.md) for TLS, accounts, backups and upgrades.
 
 ## Quick start (native, tested)
 
@@ -148,9 +165,9 @@ Details: [docs/installation.md](docs/installation.md) · Development: [docs/deve
 
 | Suite | Command | Count |
 |---|---|---|
-| Backend (real PostGIS) | `cd backend && pytest` | 223 |
+| Backend (real PostGIS) | `cd backend && pytest` | 241 |
 | Frontend unit | `cd frontend && npm test` | 49 |
-| Browser end-to-end | `pytest e2e/test_e2e.py` (server running) | 14 workflows (GIS core, geology, layouts, drillholes, cross-sections, magnetics, gravity, resistivity/IP, radiometrics, seismic, electromagnetics, 3-D model, point clouds, raster tools) |
+| Browser end-to-end | `pytest e2e/` (server running; the multi-user test starts its own) | 15 workflows (GIS core, geology, layouts, drillholes, cross-sections, magnetics, gravity, resistivity/IP, radiometrics, seismic, electromagnetics, 3-D model, point clouds, raster tools, multi-user accounts and sharing); fails on any CSP violation |
 
 The scientific tests check numbers, not just that code runs. Examples:
 - The UTM central meridian on the equator must land at exactly (500000, 10000000).
@@ -161,7 +178,7 @@ The scientific tests check numbers, not just that code runs. Examples:
 
 ## Documentation
 
-[Architecture](docs/architecture.md) · [Database schema](docs/database.md) · [API](docs/api.md) (live OpenAPI at `/api/docs`) · [Project file format](docs/project-format.md) · [Data formats](docs/data-formats.md) · [User manual](docs/user-manual.md) · [Geological mapping](docs/geological-mapping.md) · [Map layouts](docs/map-layouts.md) · [Drillholes](docs/scientific/drillholes.md) · [Cross-sections](docs/scientific/cross-sections.md) · [Magnetics](docs/scientific/magnetics.md) · [Gravity](docs/scientific/gravity.md) · [Resistivity/IP](docs/scientific/resistivity-ip.md) · [Radiometrics](docs/scientific/radiometrics.md) · [Seismic](docs/scientific/seismic.md) · [Electromagnetics](docs/scientific/electromagnetics.md) · [3-D modelling](docs/scientific/geomodel-3d.md) · [Point clouds](docs/scientific/pointcloud.md) · [Raster tools](docs/scientific/raster-tools.md) · [Scientific methods](docs/scientific/) · [Licensing](docs/licensing.md) · [Dependency licenses](docs/dependency-licenses.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
+[Operations (deployment, accounts, backups)](docs/operations.md) · [Architecture](docs/architecture.md) · [Database schema](docs/database.md) · [API](docs/api.md) (live OpenAPI at `/api/docs`) · [Project file format](docs/project-format.md) · [Data formats](docs/data-formats.md) · [User manual](docs/user-manual.md) · [Geological mapping](docs/geological-mapping.md) · [Map layouts](docs/map-layouts.md) · [Drillholes](docs/scientific/drillholes.md) · [Cross-sections](docs/scientific/cross-sections.md) · [Magnetics](docs/scientific/magnetics.md) · [Gravity](docs/scientific/gravity.md) · [Resistivity/IP](docs/scientific/resistivity-ip.md) · [Radiometrics](docs/scientific/radiometrics.md) · [Seismic](docs/scientific/seismic.md) · [Electromagnetics](docs/scientific/electromagnetics.md) · [3-D modelling](docs/scientific/geomodel-3d.md) · [Point clouds](docs/scientific/pointcloud.md) · [Raster tools](docs/scientific/raster-tools.md) · [Scientific methods](docs/scientific/) · [Licensing](docs/licensing.md) · [Dependency licenses](docs/dependency-licenses.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
 
 ## License
 

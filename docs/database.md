@@ -44,7 +44,7 @@ Managed by Alembic (`backend/alembic/versions`). PostgreSQL 16 + PostGIS 3.
 `id, dataset_id, feature_id, operation (insert|update|delete), before jsonb, after jsonb, created_at`. The `before` and `after` snapshots contain the properties and native WKT.
 
 ## processing_runs (provenance + job queue)
-`id, project_id, operation, operation_version, software_version, library_versions jsonb, parameters jsonb, input_dataset_ids jsonb, output_dataset_ids jsonb, status (queued|running|succeeded|failed|interrupted), progress, message, warnings jsonb, error, created_at, started_at, finished_at`.
+`id, project_id, operation, operation_version, software_version, library_versions jsonb, parameters jsonb, input_dataset_ids jsonb, output_dataset_ids jsonb, status (queued|running|succeeded|failed|interrupted), progress, message, warnings jsonb, error, submitted_by, created_at, started_at, finished_at`. `submitted_by` (migration 0007) is the account e-mail, `local` in single-user mode, or `system`.
 
 Imports are recorded as runs too (`import.vector`, `import.raster`), so every dataset's lineage starts at its original file.
 
@@ -101,3 +101,19 @@ Projected observations are not stored: `/data` recomputes them from the current 
 ## Migration 0004
 
 `features.geom_native` is now an unconstrained `geometry` column (2D or 3D, Z preserved).
+
+## Accounts, sessions, membership and audit (migration 0006)
+
+| Table | Columns | Notes |
+|---|---|---|
+| `users` | id, email (unique, lower-case), display_name, password_hash, is_admin, is_active, created_at, last_login_at, password_changed_at | `password_hash` = `scrypt$N$r$p$salt$hash` |
+| `auth_sessions` | id, token_sha256 (unique), user_id → users (cascade), created_at, expires_at, last_seen_at, ip, user_agent | only the token's SHA-256 is stored |
+| `project_members` | id, project_id → projects (cascade), user_id → users (cascade), role (owner\|editor\|viewer, check constraint), unique (project_id, user_id) | |
+| `audit_events` | id bigserial, at, user_id, user_email, action, method, path, status, project_id, ip, details jsonb | append-only; no foreign keys, so events outlive deleted accounts and projects |
+
+Audit actions:
+- `api.request`
+- `auth.login`, `auth.login_failed`, `auth.login_throttled`, `auth.logout`, `auth.password_changed`,
+  `auth.password_change_failed`
+- `user.bootstrap_admin`, `user.created`, `user.updated`
+- `request.rejected_origin`

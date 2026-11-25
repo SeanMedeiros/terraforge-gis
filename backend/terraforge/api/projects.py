@@ -5,17 +5,18 @@ from __future__ import annotations
 import json
 import shutil
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from fastapi.responses import Response
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from .. import __version__
+from ..auth import ROLE_RANK, add_owner, principal_of, project_role, visible_project_filter
 from ..config import get_settings
 from ..db import get_db
-from ..models import Dataset, Project, Section, utcnow
+from ..models import Dataset, Project, ProjectMember, Section, utcnow
 from ..schemas import (
     PROJECT_STATE_SCHEMA_VERSION,
     ProjectCreate,
@@ -25,7 +26,7 @@ from ..schemas import (
     project_out,
 )
 from ..services.crs_service import CRSError, parse_crs
-from ..services.storage import StorageError, abs_from_data, resolve_inside, sha256_file
+from ..services.storage import StorageError, abs_from_data, resolve_inside, sha256_file, sha256_paths
 from .deps import get_project
 
 router = APIRouter(prefix="/api/projects", tags=["projects"])
@@ -43,15 +44,35 @@ def _check_crs(code: str) -> str:
     return code
 
 
+def _source_checksum_ok(p, expected: str) -> bool:
+    """Same rule as at import: one file, or the combined checksum of a multi-file source (shapefile components,
+    drillhole collar/survey/interval tables), all of which are stored together in the dataset's source folder."""
+    if sha256_file(p) == expected:
+        return True
+    group = [f for f in p.parent.iterdir() if f.is_file()] if p.parent.name == "source" else []
+    return len(group) > 1 and sha256_paths(group) == expected
+
+
 def _check_state_size(state: dict) -> None:
     if len(json.dumps(state)) > MAX_STATE_BYTES:
         raise HTTPException(413, "Project state too large; large data must live in datasets, not project state")
 
 
 @router.get("")
-def list_projects(db: Session = Depends(get_db)):
-    rows = db.scalars(select(Project).order_by(Project.updated_at.desc())).all()
-    return [project_out(p, include_state=False) | {"dataset_count": len(p.datasets)} for p in rows]
+def list_projects(request: Request, db: Session = Depends(get_db)):
+    principal = principal_of(request)
+    q = select(Project).order_by(Project.updated_at.desc())
+    if (cond := visible_project_filter(principal)) is not None:
+        q = q.where(cond)
+    roles = {}
+    if principal.user_id is not None:
+        roles = dict(db.execute(select(ProjectMember.project_id, ProjectMember.role)
+                                .where(ProjectMember.user_id == principal.user_id)).all())
+    return [project_out(p, include_state=False) | {
+        "dataset_count": len(p.datasets),
+        # the caller's role; administrators act as owners of every project
+        "your_role": roles.get(p.id) or ("owner" if principal.is_admin else None),
+    } for p in db.scalars(q).all()]
 
 
 @router.post("", status_code=201)
@@ -59,6 +80,8 @@ def create_project(body: ProjectCreate, db: Session = Depends(get_db)):
     p = Project(name=body.name, description=body.description, crs=_check_crs(body.crs), state={},
                 state_schema_version=PROJECT_STATE_SCHEMA_VERSION)
     db.add(p)
+    db.flush()
+    add_owner(db, p.id)
     db.commit()
     db.refresh(p)
     return project_out(p)
@@ -110,7 +133,7 @@ def save_state(body: ProjectState, project: Project = Depends(get_project), db: 
 @router.put("/{project_id}/autosave")
 def autosave(body: ProjectState, project: Project = Depends(get_project), db: Session = Depends(get_db)):
     _check_state_size(body.state)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     # Raw UPDATE so that updated_at is not bumped: an autosave is not a save.
     db.execute(
         text("UPDATE projects SET autosave_state = CAST(:s AS jsonb), autosave_at = :t WHERE id = :id"),
@@ -163,9 +186,8 @@ def validate_project(verify_checksums: bool = False, project: Project = Depends(
                 p = None
             if p is None or not p.exists():
                 issues.append({"level": "error", "dataset": str(d.id), "message": f"Original source file missing for {d.name}"})
-            elif verify_checksums and d.source_sha256 and p.suffix.lower() != ".shp":
-                if sha256_file(p) != d.source_sha256:
-                    issues.append({"level": "error", "dataset": str(d.id), "message": f"Checksum mismatch for {d.name}"})
+            elif verify_checksums and d.source_sha256 and not _source_checksum_ok(p, d.source_sha256):
+                issues.append({"level": "error", "dataset": str(d.id), "message": f"Checksum mismatch for {d.name}"})
         if d.kind == "raster":
             if not d.storage_path or not abs_from_data(d.storage_path).exists():
                 issues.append({"level": "error", "dataset": str(d.id), "message": f"Raster storage missing for {d.name}"})
@@ -184,7 +206,7 @@ def export_project_file(project: Project = Depends(get_project)):
         "format_version": PROJECT_FILE_VERSION,
         "state_schema_version": project.state_schema_version,
         "software": f"terraforge-gis {__version__}",
-        "exported_at": datetime.now(timezone.utc).isoformat(),
+        "exported_at": datetime.now(UTC).isoformat(),
         "project": {
             "id": str(project.id),
             "name": project.name,
@@ -221,7 +243,7 @@ def export_project_file(project: Project = Depends(get_project)):
 
 
 @router.post("/import", status_code=201)
-async def import_project_file(file: UploadFile = File(...), db: Session = Depends(get_db)):
+async def import_project_file(request: Request, file: UploadFile = File(...), db: Session = Depends(get_db)):
     raw = await file.read(MAX_STATE_BYTES * 2 + 1)
     if len(raw) > MAX_STATE_BYTES * 2:
         raise HTTPException(413, "Project file too large")
@@ -234,7 +256,16 @@ async def import_project_file(file: UploadFile = File(...), db: Session = Depend
     if int(doc.get("format_version", 0)) > PROJECT_FILE_VERSION:
         raise HTTPException(422, "Project file was written by a newer version")
     pj = doc.get("project", {})
-    existing = db.get(Project, uuid.UUID(pj["id"])) if pj.get("id") else None
+    try:
+        existing = db.get(Project, uuid.UUID(pj["id"])) if pj.get("id") else None
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise HTTPException(422, "Invalid project id in file") from exc
+    if existing is not None:
+        # Re-opening overwrites the stored state, so it needs edit rights on that project. A caller who cannot
+        # see it gets an independent new project instead (the file's id is not trusted as an authorisation).
+        role = project_role(db, principal_of(request), existing.id)
+        if role is None or ROLE_RANK[role] < ROLE_RANK["editor"]:
+            existing = None
     if existing is not None:
         # Re-open the existing project and apply the stored state
         existing.state = doc.get("state", {})
@@ -246,6 +277,8 @@ async def import_project_file(file: UploadFile = File(...), db: Session = Depend
                          crs=_check_crs(pj.get("crs", "EPSG:4326")), state=doc.get("state", {}),
                          metadata_=pj.get("metadata", {}))
         db.add(target)
+        db.flush()
+        add_owner(db, target.id)
         db.commit()
     db.refresh(target)
     if existing is None:
@@ -266,6 +299,7 @@ def duplicate_project(project: Project = Depends(get_project), db: Session = Dep
                   metadata_=dict(project.metadata_ or {}), state={})
     db.add(new)
     db.flush()
+    add_owner(db, new.id)
     idmap: dict[str, str] = {}
     settings = get_settings()
     for d in project.datasets:

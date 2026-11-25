@@ -16,6 +16,22 @@
 - Synthetic data: `python scripts/make_sample_data.py`
 - Demo project: `python scripts/seed_demo.py`
 - Licence report: `python scripts/license_report.py`
+- Browser tests:
+  - Single-user workflows: `pytest e2e/test_e2e.py` against a running server on :8000 (`TERRAFORGE_AUTH_MODE=none`).
+  - Multi-user workflow: `pytest e2e/test_e2e_auth.py`. It starts its own server on :8011 in `local` mode and
+    needs a separate, migrated database `terraforge_e2e_auth`, which it wipes:
+    ```bash
+    sudo -u postgres createdb -O terraforge terraforge_e2e_auth
+    sudo -u postgres psql -d terraforge_e2e_auth -c "CREATE EXTENSION postgis"
+    TERRAFORGE_DATABASE_URL=postgresql+psycopg://terraforge:terraforge@localhost:5432/terraforge_e2e_auth alembic -c backend/alembic.ini upgrade head
+    ```
+- Testing multi-user code: backend tests switch modes with `monkeypatch.setenv("TERRAFORGE_AUTH_MODE", "local")`
+  followed by `get_settings.cache_clear()` (see `tests/test_auth.py`).
+- **Authorisation rule for new routes**: resolve projects, datasets, sections and runs only through
+  `api/deps.py` (`get_project`, `get_dataset`) or the existing `get_section`/`get_job`; they enforce the role. A
+  read-only POST route must be added to `_READ_ONLY_POST` in `terraforge/auth.py`. Dataset ids that arrive in a
+  request body must be checked against the authorised project. `test_every_route_denies_non_members` covers
+  every route automatically.
 
 ## Repository layout
 
@@ -25,7 +41,7 @@ backend/alembic/      migrations
 backend/tests/        pytest (real PostGIS)
 frontend/src/         api/ store/ map/ components/ utils/
 e2e/                  Playwright browser workflow test
-scripts/              sample data, demo seeding, licence report
+scripts/              sample data, demo seeding, licence report, backup/restore
 sample-data/          SYNTHETIC datasets (CC0)
 docs/                 documentation
 ```

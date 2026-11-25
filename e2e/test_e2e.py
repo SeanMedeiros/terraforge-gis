@@ -35,6 +35,8 @@ def page():
         pg = ctx.new_page()
         errors: list[str] = []
         pg.on("pageerror", lambda e: errors.append(str(e)))
+        # the server sends a strict Content-Security-Policy; any violation is a bug
+        pg.on("console", lambda m: errors.append(m.text) if "Content Security Policy" in m.text else None)
         pg.on("dialog", lambda d: d.dismiss())
         yield pg
         assert not errors, f"Uncaught page errors: {errors}"

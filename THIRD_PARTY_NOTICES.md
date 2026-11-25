@@ -34,6 +34,7 @@ TerraForge GIS uses the following major open-source components. The complete, ve
 | three.js | MIT | three.js authors |
 | laspy | BSD-2-Clause | © 2012 Grant Brown, Howard Butler and laspy contributors |
 | lazrs (LAZ codec) | MIT | © 2020–2027 Thomas Montaigu |
+| httpx (HTTP client for the bundled CLI scripts) | BSD-3-Clause | © Encode OSS Ltd. |
 | segyio | LGPL-3.0-or-later | Equinor ASA (dynamically linked library; source at github.com/equinor/segyio) |
 | libdlf | BSD-3-Clause (code); filter coefficients CC BY 4.0 — TerraForge uses Key (2009) 201-point J0 filter, © 2009 Kerry Key, for FDEM half-space responses | Dieter Werthmüller and contributors |
 | Pillow | MIT-CMU | Jeffrey A. Clark and contributors |

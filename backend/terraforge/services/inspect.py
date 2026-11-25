@@ -16,6 +16,7 @@ from pyproj import CRS as PCRS
 from rasterio.errors import NotGeoreferencedWarning
 
 from ..config import get_settings
+from ..principal import current_principal
 from .crs_service import describe
 from .storage import StorageError, resolve_inside, safe_extract_zip
 
@@ -32,18 +33,39 @@ class InspectionError(ValueError):
     pass
 
 
+_OWNER_FILE = ".owner"
+
+
+def _owner_tag() -> str:
+    p = current_principal()
+    if p is None or p.local:
+        return "local"
+    return str(p.user_id)
+
+
 def upload_dir(upload_id: str) -> Path:
+    """Directory of an upload owned by the calling account (another account's upload is "not found")."""
     try:
         uuid.UUID(upload_id)
     except ValueError as exc:
         raise StorageError("Invalid upload id") from exc
-    return resolve_inside(get_settings().uploads_dir, upload_id)
+    d = resolve_inside(get_settings().uploads_dir, upload_id)
+    p = current_principal()
+    if p is not None and not p.local:
+        try:
+            owner = (d / _OWNER_FILE).read_text().strip()
+        except OSError:
+            owner = None
+        if owner != str(p.user_id):
+            raise StorageError("Upload not found")
+    return d
 
 
 def new_upload_dir() -> tuple[str, Path]:
     uid = str(uuid.uuid4())
     d = resolve_inside(get_settings().uploads_dir, uid)
     (d / "files").mkdir(parents=True)
+    (d / _OWNER_FILE).write_text(_owner_tag())
     return uid, d
 
 
@@ -210,7 +232,7 @@ def inspect_ert(path: Path) -> dict:
     except ERTError as exc:
         raise InspectionError(f"Not a readable unified (pyGIMLi/BERT) data file: {exc}") from exc
     x = u["electrodes"][:, 0]
-    return {"kind": "ert", "format": "unified", "n_electrodes": int(len(x)), "n_data": int(len(u["data"]["a"])),
+    return {"kind": "ert", "format": "unified", "n_electrodes": len(x), "n_data": len(u["data"]["a"]),
             "fields": u["fields"], "x_range": [float(x.min()), float(x.max())],
             "has_topography": bool(float(u["electrodes"][:, 1].max() - u["electrodes"][:, 1].min()) > 0)}
 
@@ -220,9 +242,9 @@ def inspect_segy(path: Path) -> dict:
 
     try:
         h = read_headers(path)
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         raise InspectionError(f"Not a readable SEG-Y file: {exc}") from exc
-    has = lambda a, b: bool((a != 0).any() or (b != 0).any())  # noqa: E731
+    has = lambda a, b: bool((a != 0).any() or (b != 0).any())
     return {"kind": "seismic", "format": "SEG-Y", "n_traces": h["n_traces"], "n_samples": h["n_samples"], "dt_ms": h["dt_us"] / 1000.0,
             "has_cdp_xy": has(h["cdp_x"], h["cdp_y"]), "has_source_xy": has(h["src_x"], h["src_y"]), "coordinate_scalars": h["scalars"],
             "textual_header": h["text"][:3200]}

@@ -1,9 +1,10 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from ..auth import authorize_project
 from ..db import get_db
 from ..models import ProcessingRun, Project
 from ..processing.base import OperationValidationError
@@ -68,8 +69,9 @@ def list_jobs(limit: int = 100, project: Project = Depends(get_project), db: Ses
 
 
 @router.get("/api/jobs/{run_id}")
-def get_job(run_id: str, db: Session = Depends(get_db)):
+def get_job(run_id: str, request: Request, db: Session = Depends(get_db)):
     r = db.get(ProcessingRun, parse_uuid(run_id, "run id"))
-    if r is None:
+    if r is None or r.project_id is None:
         raise HTTPException(404, "Run not found")
+    authorize_project(request, db, r.project_id)
     return run_to_dict(r)

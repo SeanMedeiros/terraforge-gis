@@ -56,7 +56,16 @@ export interface ProjectSummary {
   updated_at: string;
   autosave_at: string | null;
   dataset_count?: number;
+  your_role?: ProjectRole | null;
 }
+
+export type ProjectRole = 'viewer' | 'editor' | 'owner';
+
+export interface AuthUser { id: string | null; email: string; display_name: string; is_admin: boolean; is_active?: boolean; created_at?: string | null; last_login_at?: string | null }
+export interface AuthStatus { mode: 'none' | 'local'; authenticated: boolean; setup_required?: boolean; user?: AuthUser }
+export interface ProjectMemberRow { user_id: string; email: string; display_name: string; role: ProjectRole; is_active: boolean }
+export interface MembersDoc { mode: 'none' | 'local'; your_role: ProjectRole | null; members: ProjectMemberRow[] }
+export interface AuditRow { id: number; at: string; user_email: string | null; action: string; method: string | null; path: string | null; status: number | null; project_id: string | null; ip: string | null; details: Record<string, unknown> }
 
 export interface ProjectFull extends ProjectSummary {
   state: ProjectStateDoc;

@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { AttributeTable } from './components/AttributeTable';
+import { AuthGate } from './components/Auth';
 import {
   AboutDialog, BookmarksPanel, CoordSettings, ExportDialog, FeatureForm, IdentifyPanel, ProjectProps, RecoveryDialog,
   ServiceLayerDialog, TransformTool, ValidateDialog,
@@ -134,7 +135,7 @@ export default function App() {
   const project = useStore((s) => s.project);
   return (
     <>
-      {project ? <Workspace key={project.id} /> : <StartScreen />}
+      <AuthGate>{project ? <Workspace key={project.id} /> : <StartScreen />}</AuthGate>
       <Toasts />
     </>
   );

@@ -36,7 +36,7 @@ def _db():
 @pytest.fixture(autouse=True)
 def _clean():
     with get_engine().begin() as c:
-        c.execute(text("TRUNCATE features, feature_edits, datasets, processing_runs, projects CASCADE"))
+        c.execute(text("TRUNCATE features, feature_edits, datasets, processing_runs, projects, project_members, auth_sessions, users, audit_events CASCADE"))
     yield
 
 

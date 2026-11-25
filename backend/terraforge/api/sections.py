@@ -6,13 +6,14 @@ import json
 import uuid
 
 import numpy as np
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
 from geoalchemy2.shape import from_shape
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from ..auth import authorize_project
 from ..db import get_db
 from ..geology import sections as sx
 from ..models import Dataset, Project, Section, utcnow
@@ -56,10 +57,11 @@ class InterpretationIn(BaseModel):
     features: list[dict] = Field(default_factory=list, max_length=MAX_INTERP_FEATURES)
 
 
-def get_section(section_id: str, db: Session = Depends(get_db)) -> Section:
+def get_section(section_id: str, request: Request, db: Session = Depends(get_db)) -> Section:
     s = db.get(Section, parse_uuid(section_id, "section id"))
     if s is None:
         raise HTTPException(404, "Section not found")
+    authorize_project(request, db, s.project_id)
     return s
 
 

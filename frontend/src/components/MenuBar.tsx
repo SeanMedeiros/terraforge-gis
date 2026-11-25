@@ -3,6 +3,7 @@ import { api } from '../api/client';
 import { extentHistory } from '../map/mapHolder';
 import { activeLayer, saveProject, startEditing, stopEditing, zoomToFullExtent } from '../store/projectActions';
 import { useStore } from '../store/store';
+import { UserMenu } from './Auth';
 import { downloadUrl } from './ui';
 
 interface Item { label: string; action?: () => void; shortcut?: string; disabled?: boolean; reason?: string; sep?: boolean; testId?: string }
@@ -136,6 +137,7 @@ export function MenuBar() {
         </div>
       ))}
       <span className="project-title" data-testid="project-title">{project.name}{st.dirty ? ' •' : ''}</span>
+      <UserMenu projectId={project.id} />
     </div>
   );
 }

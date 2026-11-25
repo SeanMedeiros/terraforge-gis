@@ -5,6 +5,7 @@ import type { ProjectSummary } from '../api/types';
 import { useStore } from '../store/store';
 import { openProject } from '../store/projectActions';
 import { CrsPicker } from './CrsPicker';
+import { UserMenu } from './Auth';
 import { Field } from './ui';
 
 export function StartScreen() {
@@ -32,12 +33,15 @@ export function StartScreen() {
 
   return (
     <div className="start">
+      <div className="start-top">
       <div className="start-brand">
         <svg viewBox="0 0 32 32" width="42" height="42"><rect width="32" height="32" rx="6" fill="#1d2a33" /><path d="M4 24 L12 12 L17 19 L21 14 L28 24 Z" fill="#c9a227" /><path d="M4 27 H28" stroke="#6fa3b8" strokeWidth="2" /></svg>
         <div>
           <h1>TerraForge GIS</h1>
           <p className="muted">Open-source GIS for geology and geophysics · <span data-testid="health">{health}</span></p>
         </div>
+      </div>
+      <UserMenu dark={false} />
       </div>
       <div className="start-grid">
         <section className="card">
@@ -57,11 +61,14 @@ export function StartScreen() {
               <div key={p.id} className="project-row">
                 <button className="project-open" onClick={() => openProject(p.id).catch((e) => toast('error', e.message))}>
                   <strong>{p.name}</strong>
-                  <span className="muted">{p.crs} · {p.dataset_count ?? 0} datasets · saved {new Date(p.updated_at).toLocaleString()}</span>
+                  <span className="muted">{p.crs} · {p.dataset_count ?? 0} datasets · saved {new Date(p.updated_at).toLocaleString()}
+                    {p.your_role && p.your_role !== 'owner' && <> · <span data-testid="project-role">{p.your_role}</span></>}</span>
                 </button>
-                <button className="icon-btn" title="Delete project and its datasets" onClick={async () => {
+                <button className="icon-btn" disabled={!!p.your_role && p.your_role !== 'owner'}
+                  title={p.your_role && p.your_role !== 'owner' ? 'Only project owners can delete a project' : 'Delete project and its datasets'} onClick={async () => {
                   if (!confirm(`Delete project "${p.name}" and all its datasets? This cannot be undone.`)) return;
-                  await api.deleteProject(p.id); void refresh();
+                  try { await api.deleteProject(p.id); } catch (e) { toast('error', (e as Error).message); }
+                  void refresh();
                 }}><Trash2 size={15} /></button>
               </div>
             ))}

@@ -14,7 +14,7 @@ Project license: **AGPL-3.0-or-later** (see `docs/licensing.md` for the rational
 | PROJ (bundled in pyproj wheel) | MIT | |
 | GEOS (bundled in shapely wheel) | LGPL-2.1 | dynamically linked inside the wheel |
 
-## Backend (Python) — 60 packages
+## Backend (Python) — 63 packages
 
 | Package | Version | License | AGPL-compatible |
 |---|---|---|---|
@@ -37,6 +37,8 @@ Project license: **AGPL-3.0-or-later** (see `docs/licensing.md` for the rational
 | geoana | 0.9.0 | MIT License | yes |
 | geopandas | 1.2.0 | BSD-3-Clause | yes |
 | h11 | 0.16.0 | MIT (MIT License) | yes |
+| httpcore | 1.0.9 | BSD-3-Clause | yes |
+| httpx | 0.28.1 | BSD-3-Clause (BSD License) | yes |
 | idna | 3.20 | BSD-3-Clause | yes |
 | ImageIO | 2.38.1 | BSD-2-Clause | yes |
 | kiwisolver | 1.5.1 | BSD License | yes |
@@ -74,6 +76,7 @@ Project license: **AGPL-3.0-or-later** (see `docs/licensing.md` for the rational
 | SQLAlchemy | 2.1.9 | MIT | yes |
 | starlette | 1.7.0 | BSD-3-Clause | yes |
 | tifffile | 2026.9.20 | BSD-3-Clause | yes |
+| tomli | 2.5.0 | MIT | yes |
 | typing-inspection | 0.4.4 | MIT | yes |
 | typing_extensions | 4.16.0 | PSF-2.0 | yes |
 | tzdata | 2026.6 | Apache-2.0 | yes |

@@ -28,6 +28,7 @@ from sqlalchemy.orm import Session
 from ..config import get_settings
 from ..db import session_factory
 from ..models import Dataset, ProcessingRun, Project, utcnow
+from ..principal import current_actor
 from ..services.provenance import library_versions, software_version
 from .base import ExecContext, OperationValidationError
 from .registry import get_operation
@@ -85,6 +86,7 @@ class JobRunner:
             output_dataset_ids=[],
             status="queued",
             warnings=warnings,
+            submitted_by=current_actor(),
         )
         db.add(run)
         db.commit()

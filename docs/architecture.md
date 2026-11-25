@@ -47,6 +47,8 @@
 | **Display in Web Mercator; analysis in native or ellipsoidal space** | MapLibre renders 3857. Measurements are geodesic (WGS 84), and processing runs in the dataset CRS. The two are never mixed. |
 | **Processing operations as declarative classes** | Each operation declares inputs, a Pydantic parameter model (its JSON schema drives the UI form), validation, references, limitations and a version. The job runner records provenance in `processing_runs`. |
 | **In-process thread-pool job runner** | Adequate for workstation and single-node use. Status is persisted, so restarts mark runs as `interrupted` and never re-run them silently. Replaceable by Celery/RQ behind `JobRunner`. |
+| **Authorisation at the resolver, not per route** | Every route reaches a project, dataset, section or run only through one of four resolvers, which check the caller's project role. The role needed follows from the HTTP method, plus a short explicit list of exceptions. A test sweeps every OpenAPI route with a non-member, so a new route cannot silently skip the check. An HTTP middleware establishes the account (session cookie or Bearer token) and writes the audit trail. |
+| **Local accounts with server-side sessions** rather than JWT | Sessions can be revoked at once (sign-out, password reset, deactivation). Only token hashes are stored. There are no signing keys to manage. SSO can be layered on later or provided by an authenticating proxy. |
 | **Assignment vs transformation of CRS** | Assignment is only allowed when the source has no CRS, and is recorded as `user_assigned`. Changing coordinates requires a reprojection operation, which creates a new dataset with lineage. |
 
 ## Data lifecycle

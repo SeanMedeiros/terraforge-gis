@@ -1,7 +1,9 @@
 # TerraForge GIS — self-hosted deployment.
-#   cp .env.example .env   (set a strong POSTGRES_PASSWORD)
+#   cp .env.example .env   (set a strong POSTGRES_PASSWORD and the first administrator)
 #   docker compose up -d --build
 #   open http://localhost:8000
+# Multi-user sign-in is ON by default here (TERRAFORGE_AUTH_MODE=local) because the port is published.
+# Backups: python3 scripts/backup.py create --compose   (see docs/operations.md)
 services:
   db:
     image: postgis/postgis:16-3.4
@@ -18,7 +20,10 @@ services:
     restart: unless-stopped
 
   app:
-    build: .
+    build:
+      context: .
+      network: ${TERRAFORGE_BUILD_NETWORK:-default}
+      secrets: [ca_bundle]
     depends_on:
       db:
         condition: service_healthy
@@ -28,6 +33,14 @@ services:
       TERRAFORGE_MAX_UPLOAD_BYTES: ${TERRAFORGE_MAX_UPLOAD_BYTES:-2147483648}
       TERRAFORGE_JOB_WORKERS: ${TERRAFORGE_JOB_WORKERS:-2}
       TERRAFORGE_CORS_ORIGINS: ${TERRAFORGE_CORS_ORIGINS:-http://localhost:8000}
+      TERRAFORGE_AUTH_MODE: ${TERRAFORGE_AUTH_MODE:-local}
+      TERRAFORGE_ADMIN_EMAIL: ${TERRAFORGE_ADMIN_EMAIL:-}
+      TERRAFORGE_ADMIN_PASSWORD: ${TERRAFORGE_ADMIN_PASSWORD:-}
+      TERRAFORGE_SESSION_TTL_HOURS: ${TERRAFORGE_SESSION_TTL_HOURS:-12}
+      TERRAFORGE_COOKIE_SECURE: ${TERRAFORGE_COOKIE_SECURE:-auto}
+      # Addresses of reverse proxies whose X-Forwarded-For/-Proto headers are trusted (client IP in the audit
+      # log and login throttling, HTTPS detection for Secure cookies).
+      FORWARDED_ALLOW_IPS: ${TERRAFORGE_FORWARDED_ALLOW_IPS:-127.0.0.1}
     volumes:
       - tfdata:/data
     ports:
@@ -37,3 +50,8 @@ services:
 volumes:
   pgdata:
   tfdata:
+
+secrets:
+  # Optional CA bundle for builds behind a TLS-intercepting proxy (empty file = not used)
+  ca_bundle:
+    file: ${TERRAFORGE_BUILD_CA_BUNDLE:-./docker/no-ca-bundle}

@@ -345,6 +345,18 @@ def test_shapefile_zip_upload(client, project, tmp_path):
     assert up["items"][0]["path"].endswith("faults.shp")
     ds = import_layer(client, project, up).json()
     assert ds["feature_count"] == 2 and ds["crs"]["epsg"] == 31983
+    # multi-file source: integrity check covers all components (.shp/.shx/.dbf/.prj) and detects tampering
+    v = client.get(f"/api/projects/{project['id']}/validate", params={"verify_checksums": True}).json()
+    assert not [i for i in v["issues"] if "hecksum" in i["message"]]
+    from terraforge.db import session_factory
+    from terraforge.models import Dataset
+    from terraforge.services.storage import abs_from_data
+
+    with session_factory()() as db:
+        dbf = abs_from_data(db.get(Dataset, __import__("uuid").UUID(ds["id"])).source_path).with_suffix(".dbf")
+    dbf.write_bytes(dbf.read_bytes() + b" ")
+    v = client.get(f"/api/projects/{project['id']}/validate", params={"verify_checksums": True}).json()
+    assert [i for i in v["issues"] if i["message"] == "Checksum mismatch for faults"]
 
 
 def test_3d_vector_z_preserved(client, project, tmp_path):

@@ -3,15 +3,24 @@
 ## Option A — Docker Compose (self-hosted server)
 
 ```bash
-cp .env.example .env   # set POSTGRES_PASSWORD
+cp .env.example .env   # set POSTGRES_PASSWORD, TERRAFORGE_ADMIN_EMAIL and TERRAFORGE_ADMIN_PASSWORD
 docker compose up -d --build
 ```
 
-- Then open http://localhost:8000.
-- Data persists in the `pgdata` and `tfdata` volumes.
-- To load the demo: `docker compose exec app python /app/scripts/seed_demo.py --url http://127.0.0.1:8000`.
+- Then open http://localhost:8000 and sign in as the administrator. Sign-in is on by default in this deployment.
+- Data persists in the `pgdata` and `tfdata` volumes. Back them up with `python3 scripts/backup.py create --compose`.
+- To load the demo project into your account:
+  `docker compose exec -e TERRAFORGE_PASSWORD app python /app/scripts/seed_demo.py --url http://127.0.0.1:8000 --email you@example.org`
+  (the password is asked for when `TERRAFORGE_PASSWORD` is not set).
+- Operations (accounts, TLS, backups, upgrades, hardening): [operations.md](operations.md).
 
-> Status: the Compose files have not yet been run in CI. Please report problems.
+> Verified on 2026-11-25 with Docker 29 / Compose 2:
+> - image build;
+> - migrations and health check;
+> - persistence across `down`/`up`;
+> - demo seeding inside the stack;
+> - sign-in, sharing and the audit log;
+> - backup → delete → restore.
 
 ## Option B — Native (tested on Ubuntu 24.04, Python 3.13, Node 22, PostgreSQL 16, PostGIS 3.4)
 
@@ -31,6 +40,10 @@ export TERRAFORGE_FRONTEND_DIST=$PWD/frontend/dist
 uvicorn --app-dir backend terraforge.main:app --host 127.0.0.1 --port 8000
 ```
 
+The native default is single-user mode (no sign-in), which suits a personal workstation listening on 127.0.0.1.
+For a shared server set `TERRAFORGE_AUTH_MODE=local` and create the first administrator with
+`python -m terraforge.cli create-user --admin --email you@example.org` (run from `backend/`).
+
 ## Configuration (environment variables)
 
 | Variable | Default | Meaning |
@@ -41,5 +54,11 @@ uvicorn --app-dir backend terraforge.main:app --host 127.0.0.1 --port 8000
 | TERRAFORGE_JOB_WORKERS | 2 | processing threads |
 | TERRAFORGE_CORS_ORIGINS | localhost:5173 | for development with the Vite server |
 | TERRAFORGE_FRONTEND_DIST | (unset) | serve the built web client from the API |
+| TERRAFORGE_AUTH_MODE | none (native) / local (compose) | `none` = single-user workstation without sign-in; `local` = accounts and private projects |
+| TERRAFORGE_ADMIN_EMAIL / TERRAFORGE_ADMIN_PASSWORD | (unset) | first administrator, created only while no account exists |
+| TERRAFORGE_SESSION_TTL_HOURS | 12 | absolute session lifetime |
+| TERRAFORGE_COOKIE_SECURE | auto | `auto` = Secure cookie over HTTPS; `true`/`false` force it |
+| TERRAFORGE_LOGIN_MAX_FAILURES / TERRAFORGE_LOGIN_WINDOW_MINUTES | 10 / 15 | sign-in throttling |
+| FORWARDED_ALLOW_IPS (compose: TERRAFORGE_FORWARDED_ALLOW_IPS) | 127.0.0.1 | reverse proxies trusted for X-Forwarded-For/-Proto |
 
 The application needs no internet access.

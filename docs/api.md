@@ -5,6 +5,37 @@ The live, complete OpenAPI documentation is served at **`/api/docs`** (Swagger U
 ## System
 - `GET /api/system/health`: status, PostGIS, GDAL, PROJ and library versions.
 
+## Authentication and authorisation
+With `TERRAFORGE_AUTH_MODE=local` every `/api` route needs a session, except health, `auth/status`, `auth/login`
+and the API documentation; requests without one get **401**. A project, dataset, section, run or upload the caller
+may not see answers **404**; a role that is too low answers **403**.
+
+Required project role:
+
+| Role | Requests |
+|---|---|
+| viewer | GET/HEAD, and the read-only POSTs `…/select`, `…/structural/stereonet`, `…/geomodels/preview`, `…/jobs/validate`, `…/duplicate` |
+| editor | every other change |
+| owner | `DELETE /api/projects/{id}` and changes to members |
+
+Browser sessions are cookies. Scripts sign in with `issue_token: true` and send `Authorization: Bearer <token>`.
+State-changing cookie requests must come from the same origin.
+
+- `GET /api/auth/status` returns `{mode: none|local, authenticated, setup_required, user}`.
+- `POST /api/auth/login {email, password, issue_token?}` sets the `tf_session` cookie, or returns `token`. It
+  answers 401 for bad credentials and 429 when throttled.
+- `POST /api/auth/logout` and `POST /api/auth/password {current_password, new_password}`. A password change signs
+  out the account's other sessions.
+- Administrators:
+  - `GET|POST /api/admin/users`
+  - `PATCH /api/admin/users/{id} {display_name?, is_admin?, is_active?, password?}`
+  - `GET /api/admin/audit?action=&user_email=&project_id=&limit=&offset=`
+- Members:
+  - `GET /api/projects/{id}/members` (any member) returns `{mode, your_role, members}`.
+  - `PUT /api/projects/{id}/members {email, role}` and `DELETE /api/projects/{id}/members/{user_id}` (owner only).
+    A project keeps at least one owner.
+- `GET /api/projects` lists only the caller's projects (all of them for administrators), with `your_role`.
+
 ## Projects
 - `GET|POST /api/projects`
 - `GET|PATCH|DELETE /api/projects/{id}`

@@ -166,3 +166,9 @@ def test_export_and_duplicate(client, project, imported):
     assert len(h["intervals"]["assay"]) > 10
     cols = client.get(f"/api/datasets/{nb['metadata']['derived']['collars']}").json()
     assert cols["project_id"] == dup["id"]
+
+
+def test_multi_table_source_checksum_validates(client, project, imported):
+    """Regression: the combined checksum of collar/survey/interval tables must not be reported as a mismatch."""
+    v = client.get(f"/api/projects/{project['id']}/validate", params={"verify_checksums": True}).json()
+    assert not [i for i in v["issues"] if "hecksum" in i["message"]], v["issues"]

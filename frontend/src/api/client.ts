@@ -2,7 +2,7 @@ import type {
   BhHoleDetail, BhHoleSummary, BhIssue,
   GeoSchema, QcReport, StereonetResult,
   CrsSearchItem, Dataset, FeaturePage, IdentifyResult, OperationDef, ProjectFull, ProjectStateDoc,
-  ProjectSummary, Run, UploadResult, InspectItem,
+  ProjectSummary, Run, UploadResult, InspectItem, AuthStatus, AuthUser, MembersDoc, AuditRow, ProjectRole,
   EmProfile, EmSounding, GmPreview, GmScene, GmSpec, ErtModel, ErtPseudo, GeoProfile, GeoQC, GeoSurveyMeta, SectionData, SectionDoc, SectionDisplay, SectionSettings, InterpFeature,
 } from './types';
 
@@ -20,6 +20,10 @@ async function req<T>(method: string, url: string, body?: unknown, raw = false):
     (init.headers as Record<string, string>)['Content-Type'] = 'application/json';
   }
   const r = await fetch(url, init);
+  if (r.status === 401 && !url.startsWith('/api/auth/')) {
+    // Session expired or revoked: the auth gate shows the sign-in screen; the open project stays in memory.
+    window.dispatchEvent(new Event('tf:unauthorized'));
+  }
   if (!r.ok) {
     let msg = r.statusText;
     try {
@@ -41,6 +45,18 @@ const q = (o: Record<string, string | number | boolean | undefined | null>) => {
 };
 
 export const api = {
+  authStatus: () => req<AuthStatus>('GET', '/api/auth/status'),
+  login: (email: string, password: string) => req<{ user: AuthUser }>('POST', '/api/auth/login', { email, password }),
+  logout: () => req<void>('POST', '/api/auth/logout'),
+  changePassword: (current_password: string, new_password: string) => req<void>('POST', '/api/auth/password', { current_password, new_password }),
+  listUsers: () => req<AuthUser[]>('GET', '/api/admin/users'),
+  createUser: (body: { email: string; display_name: string; password: string; is_admin: boolean }) => req<AuthUser>('POST', '/api/admin/users', body),
+  patchUser: (id: string, body: { display_name?: string; is_admin?: boolean; is_active?: boolean; password?: string }) => req<AuthUser>('PATCH', `/api/admin/users/${id}`, body),
+  auditLog: (params: { limit?: number; offset?: number; action?: string; user_email?: string; project_id?: string }) => req<AuditRow[]>('GET', `/api/admin/audit${q(params)}`),
+  members: (pid: string) => req<MembersDoc>('GET', `/api/projects/${pid}/members`),
+  putMember: (pid: string, email: string, role: ProjectRole) => req<{ members: MembersDoc['members'] }>('PUT', `/api/projects/${pid}/members`, { email, role }),
+  removeMember: (pid: string, userId: string) => req<{ members: MembersDoc['members'] }>('DELETE', `/api/projects/${pid}/members/${userId}`),
+
   health: () => req<{ status: string; version: string; postgis: string; libraries: Record<string, string> }>('GET', '/api/system/health'),
 
   listProjects: () => req<ProjectSummary[]>('GET', '/api/projects'),

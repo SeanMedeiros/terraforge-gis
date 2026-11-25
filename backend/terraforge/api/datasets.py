@@ -7,11 +7,12 @@ import uuid
 
 import numpy as np
 import rasterio
-from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
+from ..auth import principal_of, project_role
 from ..config import get_settings
 from ..db import get_db
 from ..models import Dataset, Project
@@ -25,6 +26,18 @@ from ..services.storage import StorageError, abs_from_data, resolve_inside, safe
 from .deps import get_dataset, get_project
 
 router = APIRouter(tags=["datasets"])
+
+
+def _reader(request: Request, db: Session):
+    principal = principal_of(request)
+    cache: dict = {}
+
+    def can_see(pid) -> bool:
+        if pid not in cache:
+            cache[pid] = project_role(db, principal, pid) is not None
+        return cache[pid]
+
+    return can_see
 
 
 @router.post("/api/uploads", status_code=201)
@@ -108,8 +121,8 @@ def delete_dataset(ds: Dataset = Depends(get_dataset), db: Session = Depends(get
 
 
 @router.get("/api/datasets/{dataset_id}/lineage")
-def get_lineage(ds: Dataset = Depends(get_dataset), db: Session = Depends(get_db)):
-    return lineage(db, ds.id)
+def get_lineage(request: Request, ds: Dataset = Depends(get_dataset), db: Session = Depends(get_db)):
+    return lineage(db, ds.id, can_see=_reader(request, db))
 
 
 @router.get("/api/datasets/{dataset_id}/stats")
@@ -220,10 +233,10 @@ def download_source(ds: Dataset = Depends(get_dataset)):
 
 
 @router.get("/api/datasets/{dataset_id}/provenance.json")
-def provenance_json(ds: Dataset = Depends(get_dataset), db: Session = Depends(get_db)):
+def provenance_json(request: Request, ds: Dataset = Depends(get_dataset), db: Session = Depends(get_db)):
     from fastapi.responses import JSONResponse
 
-    doc = {"dataset": dataset_out(ds), "lineage": lineage(db, ds.id)}
+    doc = {"dataset": dataset_out(ds), "lineage": lineage(db, ds.id, can_see=_reader(request, db))}
     doc["dataset"]["crs"].pop("wkt", None)
     return JSONResponse(doc, headers={"Content-Disposition": f'attachment; filename="provenance_{ds.id}.json"'})
 

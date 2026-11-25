@@ -33,10 +33,32 @@ class Settings:
             o.strip() for o in _env("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(",") if o.strip()
         )
     )
+    # Authentication: "none" = single-user local workstation (no login; every request acts as the local
+    # administrator) or "local" = multi-user accounts stored in the database (required for shared servers).
+    auth_mode: str = field(default_factory=lambda: _env("AUTH_MODE", "none").strip().lower())
+    # Absolute lifetime of a login session.
+    session_ttl_hours: float = field(default_factory=lambda: float(_env("SESSION_TTL_HOURS", "12")))
+    # "auto" marks the session cookie Secure when the request arrived over HTTPS (honouring X-Forwarded-Proto
+    # from trusted proxies); "true"/"false" force it.
+    cookie_secure: str = field(default_factory=lambda: _env("COOKIE_SECURE", "auto").strip().lower())
+    # Optional bootstrap administrator, created at start-up only when the user table is empty.
+    admin_email: str = field(default_factory=lambda: _env("ADMIN_EMAIL", "").strip())
+    admin_password: str = field(default_factory=lambda: _env("ADMIN_PASSWORD", ""), repr=False)
+    # Failed logins allowed per client address and per account within the window before HTTP 429.
+    login_max_failures: int = field(default_factory=lambda: int(_env("LOGIN_MAX_FAILURES", "10")))
+    login_window_minutes: float = field(default_factory=lambda: float(_env("LOGIN_WINDOW_MINUTES", "15")))
     # Directory containing a built frontend (served at "/" when present).
     frontend_dist: Path | None = field(
         default_factory=lambda: Path(p).resolve() if (p := _env("FRONTEND_DIST", "")) else None
     )
+
+    def __post_init__(self) -> None:
+        if self.auth_mode not in ("none", "local"):
+            raise ValueError(f"TERRAFORGE_AUTH_MODE must be 'none' or 'local', not {self.auth_mode!r}")
+        if self.cookie_secure not in ("auto", "true", "false"):
+            raise ValueError("TERRAFORGE_COOKIE_SECURE must be auto, true or false")
+        if self.session_ttl_hours <= 0:
+            raise ValueError("TERRAFORGE_SESSION_TTL_HOURS must be positive")
 
     @property
     def uploads_dir(self) -> Path:

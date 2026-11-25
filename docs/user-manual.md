@@ -349,3 +349,32 @@ From **Processing**:
 - **Zonal statistics**: statistics of a raster band inside each polygon, written to a new polygon layer.
 
 See [scientific/raster-tools.md](scientific/raster-tools.md).
+
+## 24. Accounts, sharing and the audit log (multi-user servers)
+
+On a server that requires sign-in, the first screen asks for your e-mail and password. Your name appears at the
+right of the menu bar (and on the start screen); its menu holds the account actions.
+
+- **Change password**: at least 10 characters; a long passphrase is best. Your other sessions are signed out.
+- **Sharing & members** (with a project open):
+  - Every project is private to its members.
+  - The owner adds colleagues by e-mail, as *viewer* (read only), *editor* (import, edit, process, save) or
+    *owner* (also manages members and can delete the project).
+  - A project always keeps at least one owner.
+  - A colleague's account must exist first; an administrator creates it.
+- **Viewers** can still duplicate a project (*Project → Save as copy*); the copy is theirs.
+- **The start screen** lists only your projects, showing your role where you are not the owner. Deleting is
+  available to owners only.
+- **Administration** (administrators only):
+  - **Accounts**: create an account, grant or remove administrator rights, deactivate an account (it is signed out
+    at once) or reset a password.
+  - **Audit log**: every change made through the application, with sign-ins, failed sign-ins and account changes.
+    Filter by event or account and page through older entries.
+- **Expired sessions**: when a session expires (after 12 hours by default), the sign-in screen appears. The
+  project you had open stays in the browser; sign in again to continue. Unsaved changes are also kept by
+  autosave.
+- **Provenance**: each processing run records the account that started it (*Processing history*, field
+  `submitted_by`).
+
+On a personal workstation in single-user mode there is no sign-in; the user menu shows *Local user*, and the
+account actions explain how to enable accounts.

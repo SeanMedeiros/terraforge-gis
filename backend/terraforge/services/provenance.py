@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from .. import __version__
 from ..models import Dataset, ProcessingRun, utcnow
+from ..principal import current_actor
 
 _LIBS = ["numpy", "scipy", "rasterio", "pyproj", "shapely", "geopandas", "pyogrio", "pandas", "simpeg", "discretize"]
 
@@ -68,6 +69,7 @@ def record_completed_run(
         progress=1.0,
         message=message,
         warnings=warnings or [],
+        submitted_by=current_actor(),
         created_at=now,
         started_at=now,
         finished_at=now,
@@ -77,8 +79,12 @@ def record_completed_run(
     return run
 
 
-def lineage(db: Session, dataset_id: uuid.UUID, max_depth: int = 50) -> dict:
-    """Walk the provenance graph upstream from ``dataset_id``."""
+def lineage(db: Session, dataset_id: uuid.UUID, max_depth: int = 50, can_see=None) -> dict:
+    """Walk the provenance graph upstream from ``dataset_id``.
+
+    ``can_see(project_id) -> bool`` limits the walk to projects the caller may read: a duplicated project keeps
+    references to runs of its source project, which are reported only as ``not_accessible`` otherwise.
+    """
     seen: set[str] = set()
     runs: list[dict] = []
     datasets: dict[str, dict] = {}
@@ -95,6 +101,9 @@ def lineage(db: Session, dataset_id: uuid.UUID, max_depth: int = 50) -> dict:
             if ds is None:
                 datasets[did] = {"id": did, "missing": True}
                 continue
+            if can_see is not None and not can_see(ds.project_id):
+                datasets[did] = {"id": did, "not_accessible": True}
+                continue
             datasets[did] = {
                 "id": did,
                 "name": ds.name,
@@ -106,6 +115,9 @@ def lineage(db: Session, dataset_id: uuid.UUID, max_depth: int = 50) -> dict:
             }
             if ds.produced_by_run_id:
                 run = db.get(ProcessingRun, ds.produced_by_run_id)
+                if run and can_see is not None and run.project_id != ds.project_id and not can_see(run.project_id):
+                    datasets[did]["produced_by"] = "not_accessible"
+                    run = None
                 if run:
                     runs.append(run_to_dict(run))
                     nxt.extend(run.input_dataset_ids or [])
@@ -131,6 +143,7 @@ def run_to_dict(run: ProcessingRun) -> dict:
         "message": run.message,
         "warnings": run.warnings,
         "error": run.error,
+        "submitted_by": run.submitted_by,
         "created_at": run.created_at.isoformat() if run.created_at else None,
         "started_at": run.started_at.isoformat() if run.started_at else None,
         "finished_at": run.finished_at.isoformat() if run.finished_at else None,
