@@ -216,6 +216,16 @@ State-changing cookie requests must come from the same origin.
 - `GET /api/datasets/{id}/geomodel/block.bin`: lithology ids as bytes, index i + nx·(j + ny·k); 0 = air.
 - `GET /api/datasets/{id}/geomodel/download/{model.vti|surfaces.obj|inputs.json}`.
 - `GET /api/datasets/{id}/boreholes/values?table=&field=`: distinct values of an interval field, with counts.
+- Processing `borehole.composite`: input `boreholes`.
+  - **Parameters**:
+    - `table`, `output_table`, `fields[{name, top_cut?}]`;
+    - `method` (length|domain), `length`, `residual` (merge_short|discard_short|keep|best_fit), `min_residual_fraction`, `start`;
+    - `domain_table`, `domain_field`, `domain_values`;
+    - `weighting` (length|length_density), `density_field`, `default_density`;
+    - `min_coverage`, `unsampled` (missing|zero), `bdl` (half|dl|zero|missing), `negative_is_bdl`, `replace`.
+  - **Output**: the derived map layer.
+  - **Dataset metadata**: `tables.<output>.derived` holds the run, parameters and `stale_holes`; `composites.<output>` holds the per-field balance and counts.
+  - **Editing**: derived tables cannot be edited (422).
 - `GET /api/datasets/{id}/geomodel/sources`: source classes of the model's constraints, with counts.
 - Processing `geomodel.uncertainty`:
   - input `model` (a `geomodel` dataset);

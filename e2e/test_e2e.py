@@ -1307,3 +1307,87 @@ def test_drillhole_editing_workflow(page: Page):
     expect(page.get_by_test_id("bh-corrected")).to_contain_text("2 edit(s)")
     page.get_by_test_id("bh-qc-tab").click()
     expect(page.get_by_test_id("bh-panel")).not_to_contain_text("Gap 40-45 m")
+
+
+def _api_seed_assay_project(name: str) -> str:
+    """Project with the synthetic drillholes including the assay table (API; the UI workflow under test is compositing)."""
+    import httpx
+
+    c = httpx.Client(base_url=URL, timeout=120)
+    pid = c.post("/api/projects", json={"name": name, "crs": "EPSG:31983"}).raise_for_status().json()["id"]
+    files = [SAMPLES / f"synthetic_dh_{n}.csv" for n in ("collar", "survey", "lithology", "assay")]
+    u = c.post("/api/uploads", files=[("files", (p.name, p.read_bytes())) for p in files]).raise_for_status().json()
+    path = {i["file"]: i["path"] for i in u["items"]}
+    c.post(f"/api/projects/{pid}/boreholes/import", params={"upload_id": u["upload_id"]}, json={
+        "name": "Drillholes (synthetic)", "crs": "EPSG:31983", "dip_convention": "negative_down",
+        "collar": {"path": path["synthetic_dh_collar.csv"], "hole_id": "HOLE_ID", "x": "EAST", "y": "NORTH", "z": "RL",
+                   "total_depth": "MAX_DEPTH", "azimuth": "AZI", "dip": "DIP"},
+        "survey": {"path": path["synthetic_dh_survey.csv"], "hole_id": "HOLE_ID", "depth": "DEPTH", "azimuth": "AZI", "dip": "DIP"},
+        "intervals": [{"path": path["synthetic_dh_lithology.csv"], "table": "lithology", "hole_id": "HOLE_ID",
+                       "depth_from": "FROM", "depth_to": "TO", "full_coverage": True},
+                      {"path": path["synthetic_dh_assay.csv"], "table": "assay", "hole_id": "HOLE_ID", "depth_from": "FROM",
+                       "depth_to": "TO", "units": {"Au_ppm": "ppm", "Cu_ppm": "ppm"}}]}).raise_for_status()
+    return pid
+
+
+def test_compositing_workflow(page: Page):
+    """Composite assays to 4 m inside lithological units with a Cu top-cut; summary, strip log, map layer, rerun."""
+    import httpx
+
+    name = f"E2E compositing {int(time.time())}"
+    pid = _api_seed_assay_project(name)
+    page.goto(URL)
+    page.locator(".project-open", has_text=name).click()
+    expect(page.get_by_test_id("project-title")).to_contain_text(name)
+    page.get_by_test_id("menu-drillholes").click()
+    page.get_by_test_id("menu-bh-panel").click()
+    page.get_by_test_id("bh-composite").click()
+    dlg = page.get_by_test_id("comp-dialog")
+    expect(dlg).to_contain_text("Sample table")
+    page.get_by_test_id("comp-table").select_option("assay")
+    expect(page.get_by_test_id("comp-f-Au_ppm")).to_be_checked()  # fields with units are proposed
+    expect(page.get_by_test_id("comp-f-SAMPLE")).not_to_be_checked()
+    page.get_by_test_id("comp-out").fill("comp_4m")
+    page.get_by_test_id("comp-length").fill("4")
+    page.get_by_test_id("comp-cap-Cu_ppm").fill("100")
+    page.get_by_test_id("comp-domtable").select_option("lithology")
+    page.get_by_test_id("comp-domfield").select_option("UNIT")
+    expect(page.get_by_test_id("comp-domvals")).to_contain_text("Pms")
+    page.get_by_test_id("comp-unsampled").select_option("zero")
+    expect(page.get_by_test_id("comp-check")).to_contain_text("zero grade")
+    page.get_by_test_id("comp-unsampled").select_option("missing")
+    expect(page.get_by_test_id("comp-run")).to_be_enabled(timeout=10000)
+    page.get_by_test_id("comp-run").click()
+
+    card = page.get_by_test_id("comp-comp_4m")
+    expect(card).to_contain_text("composites in 7 holes", timeout=60000)
+    expect(card).to_contain_text("SYN-DH-03: overlapping samples")  # the seeded QC overlap is reported, not composited
+    expect(page.get_by_test_id("comp-sum-comp_4m-Cu_ppm")).to_be_visible()
+    expect(page.get_by_test_id("layer-tree")).to_contain_text("comp_4m")
+    shot(page, "e2_composites_panel")
+
+    # strip log shows the composite table next to the samples
+    page.get_by_test_id("bh-hole-SYN-DH-01").click()
+    expect(page.get_by_test_id("bh-log-svg")).to_contain_text("comp_4m", timeout=15000)
+    shot(page, "e3_composites_striplog")
+    page.keyboard.press("Escape")
+
+    # accumulation balance and capping through the API
+    c = httpx.Client(base_url=URL, timeout=60)
+    bh = next(d for d in c.get(f"/api/projects/{pid}/datasets").json() if d["kind"] == "boreholes")
+    summ = bh["metadata"]["composites"]["comp_4m"]["summary"]
+    assert summ["Cu_ppm"]["capped"] >= 1
+    assert all(abs(s["accumulation_balance_relative"]) < 0.05 for s in summ.values())
+    layer_id = bh["metadata"]["derived"]["intervals"]["comp_4m"]
+
+    # run again with other parameters: same table and layer, replaced in place
+    page.get_by_test_id("comp-rerun-comp_4m").click()
+    expect(page.get_by_test_id("comp-out")).to_have_value("comp_4m")
+    page.get_by_test_id("comp-residual").select_option("best_fit")
+    expect(page.get_by_test_id("comp-check")).to_contain_text("will be replaced")
+    page.get_by_test_id("comp-run").click()
+    expect(page.get_by_test_id("comp-comp_4m")).to_contain_text("best fit", timeout=60000)
+    expect(page.get_by_test_id("layer-tree").get_by_text("comp_4m")).to_have_count(1)
+    bh = c.get(f"/api/datasets/{bh['id']}").json()
+    assert bh["metadata"]["derived"]["intervals"]["comp_4m"] == layer_id
+    assert bh["metadata"]["tables"]["comp_4m"]["derived"]["parameters"]["residual"] == "best_fit"

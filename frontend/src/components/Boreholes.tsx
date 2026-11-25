@@ -1,3 +1,4 @@
+import { CompositeTables } from './Compositing';
 import { Download, Drill, FileUp, Loader2, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api/client';
@@ -268,7 +269,9 @@ export function BoreholesPanel() {
             <div className="row gap wrap">
               <button className="btn small" onClick={() => st.openDialog('las-import', { datasetId: ds.id })} data-testid="bh-las-import">Import downhole logs (LAS)…</button>
               <button className="btn small" onClick={() => st.openDialog('bh-edit', { datasetId: ds.id, holeId: null })} data-testid="bh-add-hole">Add hole…</button>
+              <button className="btn small" onClick={() => st.openDialog('bh-composite', { datasetId: ds.id })} data-testid="bh-composite">Composite…</button>
             </div>
+            <CompositeTables ds={ds} />
             {Object.entries((ds.metadata.logs ?? {}) as Record<string, { curves: string[]; files: { hole_id: string }[] }>).map(([name, ls]) => (
               <div key={name} className="row gap small" data-testid={`bh-logset-${name}`}>
                 <span><strong>{name}</strong>: {ls.curves.join(', ')} · {ls.files.length} hole(s)</span>
@@ -306,11 +309,16 @@ export function LogViewer({ payload, onClose }: { payload: { datasetId: string; 
       const sel: Record<string, string> = {};
       for (const [t, info] of Object.entries(d.tables)) {
         const cat = info.fields.find((f) => f.type === 'string' && !/sample|id/i.test(f.name));
-        const num = info.fields.find((f) => f.type === 'real' || f.type === 'integer');
+        // composite tables start with bookkeeping fields (length, coverage, sample count): show the first grade instead
+        const num = info.fields.find((f) => (f.type === 'real' || f.type === 'integer')
+          && !((info as { derived?: unknown }).derived && (f.name === 'length' || f.name === 'n_samples' || f.name.endsWith('_cov'))));
         sel[t] = (/lith|geol|unit/i.test(t) ? cat ?? num : num ?? cat)?.name ?? '';
       }
       setFieldSel(sel);
-      setLogScale(Object.fromEntries(Object.keys(d.tables).map((t) => [t, /assay|geochem/i.test(t)])));
+      setLogScale(Object.fromEntries(Object.entries(d.tables).map(([t, info]) => {
+        const src = (info as { derived?: { source_table?: string } }).derived?.source_table ?? t;
+        return [t, /assay|geochem/i.test(src)];
+      })));
     }).catch((e) => st.toast('error', e.message));
   }, [payload.holeId]);
   if (!h) return <Modal title={`Drillhole ${payload.holeId}`} onClose={onClose}><p className="muted">Loading…</p></Modal>;

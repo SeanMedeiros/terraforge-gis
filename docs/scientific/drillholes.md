@@ -150,10 +150,80 @@ Collars, surveys and interval tables can be corrected, holes added and holes del
 - **Validated**: filling SYN-DH-05's 40–45 m gap removes its gap warning. Removing SYN-DH-03's duplicate assay
   removes both overlap errors. Raising a collar by 2.35 m raises the whole trace by exactly 2.35 m.
 
+## Compositing (`borehole.composite`)
+
+Composites regularise sample support before statistics, variography or estimation. They are written as a new
+**derived interval table** of the same dataset, plus a derived map layer. The sample table is never changed.
+
+**Composite boundaries**:
+- **Fixed length L**: composites run from the top of each *run*. A run is a maximal stretch of one domain (adjacent
+  intervals of the same value are merged) or, without domains, the sampled extent of the hole (or from the collar,
+  on request).
+- **Clipping**: runs are clipped to the sampled extent of the hole, so no empty composites are made above the first
+  or below the last sample.
+- **Domains**: a composite never crosses a domain boundary. The domain can be any categorical field of any interval
+  table (e.g. `lithology.UNIT`), and compositing can be restricted to chosen values.
+- **One per domain**: one composite per run.
+
+**Residual** (the last piece of a run shorter than L):
+- *add to previous* when shorter than f·L (default f = 0.5);
+- *discard* when shorter than f·L;
+- *keep*;
+- *best fit*: n = max(1, round(R/L)) equal composites of length R/n.
+
+**Value of a composite**: g_c = Σ g_i w_i / Σ w_i over the sampled parts of the overlapping samples, with
+w_i = l_i (length) or l_i ρ_i (length × density, i.e. mass, density per sample with a stated default). Samples
+are split at composite boundaries.
+
+**Missing data and detection limits**:
+- **Unsampled core** is *missing* by default and does not dilute. *Zero grade* is an explicit alternative, with a
+  warning.
+- **Coverage**: a composite carries a value only when the sampled fraction of its length reaches the threshold
+  (default 0.5). The fraction is stored as `<field>_cov`.
+- **Below detection** (`<DL`, or a negative number if chosen): replaced by DL/2 (default), DL or 0, or treated as
+  missing.
+- **Above an upper limit** (`>x`): used as x and counted, since these values are lower bounds.
+- **Text values** that are not numbers are counted and treated as missing. A decimal comma is accepted.
+
+**Top-cut**: an optional cap per field is applied to the samples before compositing. The number of capped samples
+and the accumulation removed are reported.
+
+**Accumulation balance**: for each field, Σ grade × weight of the samples inside the runs is compared with the same
+sum over the composites. The two are equal unless something was discarded (short residuals, low coverage); the
+difference is reported in the panel and the dataset metadata.
+
+**Quality control**:
+- holes with overlapping samples are not composited and are listed;
+- a composite length shorter than the median sample length gives a warning, because samples would be split.
+
+**Provenance**:
+- the table records the run, operation version, source and domain tables and all parameters;
+- the table is read-only in the editor;
+- editing its source or domain table, adding a hole or changing a collar adds the hole to `stale_holes` until the
+  operation is run again;
+- *Run again…* replaces the table and its layer in place (same layer id and style).
+
+**Validation** (`tests/test_compositing.py`):
+- **Hand-computed cases**: splitting, DL/2, missing versus zero for unsampled core, the coverage threshold, capping,
+  and the mass weighting 3.2 versus the length weighting 3.0.
+- **Residual rules** and the crossing of domain boundaries.
+- **Random series**: 40 random sample series × 3 residual rules. The composites tile the sampled extent and the
+  accumulation is conserved to 1e-10.
+- **Synthetic drillholes**: 4 m composites inside `lithology.UNIT`, compared with an independent pandas
+  implementation, with the overlap case reported. The tests also cover the read-only table, the stale flag, and
+  replacement in place.
+
+References:
+- Sinclair, A.J., Blackwell, G.H. (2002). *Applied Mineral Inventory Estimation*, ch. 5. Cambridge University Press.
+- Rossi, M.E., Deutsch, C.V. (2014). *Mineral Resource Estimation*, §2.5 and §4. Springer.
+
 ## Limitations
 
 - Magnetic declination is not applied to survey azimuths; the azimuth reference is only recorded.
-- No composite or interval regularisation.
+- **Compositing**:
+  - the top-cut value is the user's choice (no automatic outlier or decile analysis);
+  - composites are not recomputed automatically after edits (holes are flagged stale);
+  - categorical fields other than the domain are not carried into composites.
 - **LAS**:
   - LAS 3.0 and DLIS are not supported;
   - only measured-depth logs can be imported;

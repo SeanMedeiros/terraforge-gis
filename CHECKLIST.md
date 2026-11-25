@@ -6,7 +6,7 @@ Legend:
 - 🟡 partial (limits noted).
 - ⬜ not started.
 
-Last update: 2026-11-25 (session 16: 3-D model uncertainty).
+Last update: 2026-11-25 (session 17: downhole compositing).
 
 ## Phase 0–1 — Environment & architecture
 | Item | Status | Notes |
@@ -115,7 +115,8 @@ Last update: 2026-11-25 (session 16: 3-D model uncertainty).
 | Log tracks in the strip log (auto/forced log scale), curves beside holes in cross-sections (1 m means placed along the desurveyed trace, shared scale) | ✅ | section points verified on the trace; E2E |
 | Log export (CSV, canonical LAS 2.0, originals), duplication, deletion of log sets | ✅ | |
 | Drillhole editing: collar / survey / interval corrections, add and delete holes; reason required; history with before/after; optimistic concurrency; re-desurvey, revalidation and in-place update of derived layers; dataset → `corrected`; originals untouched | ✅ | API + E2E (gap fixed, collar raised exactly) |
-| Compositing / interval regularisation, LAS 3.0 / DLIS, bulk edits, revert-to-revision | ⬜ | |
+| Downhole compositing: fixed length (4 residual rules) or per domain, never crossing domains (any categorical interval field), length or mass weighting, coverage threshold, unsampled = missing/zero, <DL (½DL, DL, 0, missing), top-cut, accumulation balance; derived read-only table + map layer; stale flag after edits; replace in place | ✅ | hand-computed cases; conservation over random series (1e-10); independent pandas reference on synthetic holes; API + E2E |
+| LAS 3.0 / DLIS, bulk edits, revert-to-revision, automatic top-cut analysis | ⬜ | |
 | Sections data model (line in a projected CRS, width, data selection, display, interpretation), migration 0005 | ✅ | |
 | Section line drawn on the map (polylines with bends), CRS chosen explicitly (projected, metres) | ✅ | API + E2E |
 | Chainage / signed offset projection, end exclusion, polyline sections | ✅ | checked against shapely on random points |

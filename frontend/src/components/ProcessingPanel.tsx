@@ -146,7 +146,12 @@ export function useJobPoller() {
           if (run.status === 'succeeded') {
             seen.add(run.id);
             const out = await Promise.all(run.output_dataset_ids.map((id) => api.getDataset(id)));
-            addDatasetsAsLayers(out, false);
+            // an operation may update existing datasets in place (e.g. a derived table and its layer): refresh, don't duplicate
+            const shown = new Set(flattenLayers(useStore.getState().layers).map((l) => l.datasetId));
+            for (const d of out) if (shown.has(d.id)) useStore.getState().bumpTiles(d.id);
+            addDatasetsAsLayers(out.filter((d) => !shown.has(d.id)), false);
+            for (const d of out) useStore.getState().upsertDataset(d);
+            for (const id of run.input_dataset_ids ?? []) api.getDataset(id).then((d) => useStore.getState().upsertDataset(d)).catch(() => {});
             useStore.getState().toast('success', `${run.operation} finished: ${out.map((d) => d.name).join(', ')}`);
           } else if (run.status === 'failed' || run.status === 'interrupted') {
             seen.add(run.id);

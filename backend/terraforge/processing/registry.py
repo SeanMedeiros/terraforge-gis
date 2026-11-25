@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from .base import Operation
+from .boreholes import BOREHOLE_OPS
 from .em import EM_OPS
 from .geomodel import GEOMODEL_OPS
 from .pointcloud import POINTCLOUD_OPS
@@ -20,7 +21,7 @@ def register(op: Operation) -> None:
     _OPS[op.id] = op
 
 
-for _cls in (HillshadeOp, SlopeOp, AspectOp, RasterReprojectOp, VectorReprojectOp, *GEOPHYSICS_OPS, *EM_OPS, *GEOMODEL_OPS, *POINTCLOUD_OPS, *RASTER_OPS):
+for _cls in (HillshadeOp, SlopeOp, AspectOp, RasterReprojectOp, VectorReprojectOp, *GEOPHYSICS_OPS, *EM_OPS, *GEOMODEL_OPS, *POINTCLOUD_OPS, *RASTER_OPS, *BOREHOLE_OPS):
     register(_cls())
 
 

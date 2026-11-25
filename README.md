@@ -2,7 +2,7 @@
 
 **Open-source GIS for geology and geophysics.** A self-hosted web GIS (React + MapLibre, FastAPI + PostGIS + GDAL/PROJ) aimed at geological surveys, universities, consultancies and exploration teams.
 
-> Status: **v0.17 — GIS core (Phase 2), geological mapping, structural geology and map layouts (Phase 3), drillholes with downhole logs and editing, and geological cross-sections (Phase 4), magnetics, gravity, resistivity/IP, radiometrics, 2-D seismic display and electromagnetics (Phase 5), 3-D implicit geological modelling (Phase 6), lidar point clouds and raster tools (Phase 7), and production readiness (Phase 8): multi-user accounts with private projects and roles, an audit log, verified Docker Compose deployment, and checksummed backup/restore.** See [CHECKLIST.md](CHECKLIST.md) for the honest, per-feature status.
+> Status: **v0.18 — GIS core (Phase 2), geological mapping, structural geology and map layouts (Phase 3), drillholes with downhole logs and editing, and geological cross-sections (Phase 4), magnetics, gravity, resistivity/IP, radiometrics, 2-D seismic display and electromagnetics (Phase 5), 3-D implicit geological modelling (Phase 6), lidar point clouds and raster tools (Phase 7), and production readiness (Phase 8): multi-user accounts with private projects and roles, an audit log, verified Docker Compose deployment, and checksummed backup/restore.** See [CHECKLIST.md](CHECKLIST.md) for the honest, per-feature status.
 
 ![Demo project (synthetic data)](docs/img/demo-project.png)
 
@@ -70,6 +70,11 @@
   - Collar, trace and interval map layers; strip-log viewer; canonical ZIP export.
   - **Downhole logs (LAS 1.2/2.0)**: explicit depth unit and depth-reference offset, header nulls only, originals checksummed. Curves appear as strip-log tracks and beside holes in cross-sections.
   - **Corrections after import**: edit collars, surveys and intervals, or add and delete holes. A reason is required, every edit is kept in a before/after history, and the hole is re-desurveyed and revalidated with its map layers updated in place. Originals stay untouched.
+  - **Compositing**:
+    - fixed length or per domain, never crossing lithological/domain boundaries;
+    - length or mass weighting, coverage threshold, detection-limit handling and top-cuts;
+    - an accumulation (grade × length) balance on every run;
+    - results are read-only derived tables that are flagged stale when their source is edited.
 - **Geological cross-sections**:
   - Section lines drawn on the map (with bends), in an explicit projected CRS, with a projection corridor.
   - DEM profile (bilinear; NoData gaps kept).
@@ -173,9 +178,9 @@ Details: [docs/installation.md](docs/installation.md) · Development: [docs/deve
 
 | Suite | Command | Count |
 |---|---|---|
-| Backend (real PostGIS) | `cd backend && pytest` | 264 |
+| Backend (real PostGIS) | `cd backend && pytest` | 274 |
 | Frontend unit | `cd frontend && npm test` | 58 |
-| Browser end-to-end | `pytest e2e/` (server running; the multi-user test starts its own) | 17 workflows (GIS core, geology, layouts, drillholes, downhole logs, drillhole editing, cross-sections, magnetics, gravity, resistivity/IP, radiometrics, seismic, electromagnetics, 3-D model, point clouds, raster tools, multi-user accounts and sharing); fails on any CSP violation |
+| Browser end-to-end | `pytest e2e/` (server running; the multi-user test starts its own) | 18 workflows (GIS core, geology, layouts, drillholes, downhole logs, drillhole editing, compositing, cross-sections, magnetics, gravity, resistivity/IP, radiometrics, seismic, electromagnetics, 3-D model, point clouds, raster tools, multi-user accounts and sharing); fails on any CSP violation |
 
 The scientific tests check numbers, not just that code runs. Examples:
 - The UTM central meridian on the equator must land at exactly (500000, 10000000).

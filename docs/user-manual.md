@@ -173,6 +173,19 @@ The legend follows the visible layers and their current styles. See [map-layouts
    history). Change values in metres and dip positive downward, give a reason and save. The hole is desurveyed and
    validated again, and the map layers update. *Add hole…* in the panel creates a hole; *Delete hole…* removes one.
    The history keeps who changed what and why, and the original files remain unchanged.
+10. **Compositing**: *Composite…* in the drillhole panel.
+    - Choose the sample table, the fields (with an optional top-cut each) and the output table name.
+    - Choose fixed length (with the residual rule) or one composite per domain. Optionally choose a domain table and
+      field (e.g. `lithology.UNIT`) and the domain values to composite.
+    - Choose length or length × density weighting, the minimum sampled fraction, how unsampled core and values below
+      detection are treated, and whether negative numbers mean below detection.
+    - Live validation shows errors and warnings before the run.
+    - The result is a read-only interval table, shown in the strip log, cross-sections and 3-D model inputs, and a
+      map layer.
+    - The panel lists the composites, the skipped holes, the means of samples and composites, and the share of the
+      accumulation not carried into composites.
+    - After the source is edited, the affected holes are listed as out of date; *Run again…* replaces the table and
+      its layer.
 
 See [scientific/drillholes.md](scientific/drillholes.md).
 

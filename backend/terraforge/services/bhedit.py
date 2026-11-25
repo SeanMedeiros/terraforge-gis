@@ -135,6 +135,8 @@ def _apply(db: Session, ds: Dataset, c: BoreholeCollar, body: HoleEditIn, tables
     for t, rows in (body.intervals or {}).items():
         if t not in tables_meta:
             raise EditError(f"Unknown interval table {t!r} (tables: {', '.join(tables_meta) or 'none'})")
+        if tables_meta[t].get("derived"):
+            raise EditError(f"{t} is a derived table ({tables_meta[t]['derived'].get('operation')}); edit its source table and run the operation again")
         for r in rows:
             if r.depth_to <= r.depth_from:
                 raise EditError(f"{t}: invalid interval {r.depth_from:g}-{r.depth_to:g} m")
@@ -240,6 +242,17 @@ def _finish(db: Session, project: Project, ds: Dataset, hole: str, action: str, 
         meta["holes"] = int(meta.get("holes", 0)) + 1
     elif action == "delete":
         meta["holes"] = max(0, int(meta.get("holes", 0)) - 1)
+    changed_tables = set(((after or {}).get("intervals") or {}).keys()) | set(((before or {}).get("intervals") or {}).keys())
+    tabs = dict(meta.get("tables", {}))
+    for name, tm in tabs.items():
+        d = tm.get("derived")
+        if not d:
+            continue
+        sources = {d.get("source_table"), d.get("domain_table")} - {None}
+        if action == "create" or (sources & changed_tables) or (action == "update" and "collar" in (after or {})):  # total depth bounds the runs
+            if hole not in d.get("stale_holes", []):
+                tabs[name] = {**tm, "derived": {**d, "stale_holes": [*d.get("stale_holes", []), hole]}}
+    meta["tables"] = tabs
     ed = dict(meta.get("edits", {}))
     ed.update({"count": int(ed.get("count", 0)) + 1, "last_at": utcnow().isoformat(), "last_by": current_actor()})
     meta["edits"] = ed
