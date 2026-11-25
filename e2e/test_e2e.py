@@ -244,6 +244,19 @@ def test_geology_workflow(page: Page):
     page.wait_for_timeout(300)
     assert page.evaluate("() => document.querySelectorAll('[data-testid=stereo-point][fill=\"#ffd400\"]').length") == 1
     shot(page, "g2_stereonet")
+    # Kamb density contours (random data would average 3 sigma); legend and statistics are part of the figure
+    page.get_by_test_id("st-contours").select_option("kamb")
+    page.get_by_test_id("st-run").click()
+    expect(page.get_by_test_id("stereo-density")).to_be_attached(timeout=15000)
+    assert page.locator("[data-testid=stereo-density] path").count() >= 2
+    expect(page.get_by_test_id("stereo-density-legend")).to_contain_text("uniform = 3")
+    expect(page.get_by_test_id("st-stats")).to_contain_text("Kamb counting cone")
+    expect(page.get_by_test_id("st-density-max")).to_contain_text("σ at")
+    page.get_by_test_id("st-contour-units").select_option("mud")
+    page.get_by_test_id("st-run").click()
+    expect(page.get_by_test_id("stereo-density-legend")).to_contain_text("MUD", timeout=15000)
+    assert page.get_by_test_id("stereo-point").count() == 48  # points still drawn over the density
+    shot(page, "g2b_stereonet_kamb")
     page.get_by_test_id("tb-structural").click()
 
     # New geological layer from the schema and schema-validated digitising

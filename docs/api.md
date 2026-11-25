@@ -103,8 +103,13 @@ State-changing cookie requests must come from the same origin.
 - `POST /api/geology/orientation/intersection`: `{plane1: [dd, dip], plane2: [dd, dip]}`.
 - `GET /api/datasets/{id}/structural/fields`: field suggestions from schema roles or field names.
 - `POST /api/datasets/{id}/structural/stereonet`:
-  - Body: `{convention, azimuth_field, inclination_field, type_field?, types?, ids?, projection, great_circles, declination, rose_bin}`.
+  - Body: `{convention, azimuth_field, inclination_field, type_field?, types?, ids?, projection, great_circles, declination, rose_bin, contours?: none|kamb|exponential_kamb, contour_units?: sigma|mud, contour_sigma?, contour_levels?}`.
   - Returns: projected items, Fisher and eigen statistics, the α95 cone, the girdle, rose counts, and skipped records with reasons.
+  - With `contours`, `stats.density` holds:
+    - `method`, `units`, `expected_uniform` and `counting_angle_deg`/`counting_area_percent` (Kamb);
+    - `max` with its trend/plunge;
+    - `levels` and `contours[{level, paths}]` in projected coordinates;
+    - the `grid` (101 × 101, rows south→north) and a `note`.
 
 ## Cartography
 - `POST /api/cartography/grid`:

@@ -283,6 +283,13 @@ export interface GeoSchema {
 
 export interface StereoItem { id: number; trend: number; plunge: number; dip_direction?: number; dip?: number; strike_rhr?: number; type?: string | null; xy: [number, number]; great_circle?: [number, number][] }
 
+export interface StereoDensity {
+  method: 'kamb' | 'exponential_kamb'; units: 'sigma' | 'mud'; sigma: number; n: number; expected_uniform: number;
+  counting_angle_deg: number | null; counting_area_percent: number | null; max: number; max_trend: number; max_plunge: number;
+  levels: number[]; contours: { level: number; paths: [number, number][][] }[];
+  grid: { min: number; max: number; size: number; values: number[][] }; note: string;
+}
+
 export interface StereonetResult {
   n_records: number; n_plotted: number; kind: 'poles_to_planes' | 'lines'; projection: 'equal_area' | 'equal_angle'; convention: string;
   skipped: { id: number; reason: string }[]; warnings: string[];
@@ -290,6 +297,7 @@ export interface StereonetResult {
   stats: null | {
     fisher: { n: number; mean_trend: number; mean_plunge: number; resultant_length: number; mean_resultant_length: number; kappa: number | null; alpha95: number | null; xy: [number, number]; cone?: [number, number][]; mean_plane?: { dip_direction: number; dip: number } };
     eigen?: { eigenvalues: number[]; eigenvectors: [number, number][]; K: number | null; C: number | null; xy: [number, number][]; pi_axis?: { trend: number; plunge: number }; girdle?: { dip_direction: number; dip: number; xy: [number, number][] } };
+    density?: StereoDensity;
   };
   rose: null | { edges: number[]; counts: number[]; bin_size: number; quantity: string; n: number };
   rose_dip_direction?: { edges: number[]; counts: number[]; bin_size: number; n: number };

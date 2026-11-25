@@ -6,7 +6,7 @@ Legend:
 - 🟡 partial (limits noted).
 - ⬜ not started.
 
-Last update: 2026-11-25 (session 14: downhole logs (LAS) and drillhole editing).
+Last update: 2026-11-25 (session 15: Kamb density contouring).
 
 ## Phase 0–1 — Environment & architecture
 | Item | Status | Notes |
@@ -84,7 +84,8 @@ Last update: 2026-11-25 (session 14: downhole logs (LAS) and drillhole editing).
 | Fault/contact line styles by certainty; normal/thrust decorations | ☑️ | strike-slip arrows pending |
 | Lithological pattern fills (10 patterns) | ☑️ | |
 | Scale-dependent visibility | ☑️ | |
-| Density contouring (Kamb), Bingham statistics | ⬜ | |
+| Density contouring: Kamb counting cone and exponential Kamb (Vollmer), σ or MUD units, contours continuous across the rim, banded fill + legend in SVG export, small-sample warning | ✅ | calibration 3σ ± 1σ on random data, Fisher reference count, contour vertices on level; E2E |
+| Bingham statistics, eigenvector confidence regions | ⬜ | |
 | Map layout composer: page sizes, templates, print scale, title/texts | ✅ | E2E |
 | Coordinate grid in any CRS computed with PROJ, labels on all sides | ✅ | grid lines verified to 1 mm; 40.0 mm spacing at 1:25 000 checked in exported SVG |
 | Automatic legend (geological symbols, patterns, line classes, ramps, filters) | ☑️ | verified visually in SVG/PDF |

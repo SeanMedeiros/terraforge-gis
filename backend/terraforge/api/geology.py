@@ -304,6 +304,9 @@ def intersection(body: IntersectIn):
 # ------------------------------------------------------------------ structural analysis
 
 
+MIN_CONTOUR_N = 25  # below this, Kamb densities are dominated by single measurements
+
+
 class StereonetIn(BaseModel):
     convention: Literal["dip_direction/dip", "strike_rhr/dip", "trend/plunge"]
     azimuth_field: str
@@ -315,6 +318,10 @@ class StereonetIn(BaseModel):
     great_circles: bool = False
     declination: Literal["none", "field"] = Field("none", description="'field': add the declination field (role) to magnetic azimuths")
     rose_bin: float = 10.0
+    contours: Literal["none", "kamb", "exponential_kamb"] = "none"
+    contour_sigma: float = Field(3.0, ge=1.0, le=5.0, description="Expected density of uniform data, in σ (Kamb: 3)")
+    contour_units: Literal["sigma", "mud"] = Field("sigma", description="σ (Kamb) or multiples of uniform density")
+    contour_levels: list[float] | None = Field(None, max_length=30, description="Default: 2σ steps, or 1, 2, 3 … MUD")
 
 
 def _role_field(ds: Dataset, role: str) -> str | None:
@@ -422,6 +429,11 @@ def stereonet(body: StereonetIn, ds: Dataset = Depends(get_dataset), db: Session
             ed["pi_axis"] = {"trend": t3, "plunge": p3}
             ed["girdle"] = {"dip_direction": gdd, "dip": gdip, "xy": np.round(ori.project(gc[:, 0], gc[:, 1], body.projection), 5).tolist()}
         stats["eigen"] = ed
+    if body.contours != "none":
+        stats["density"] = _density(vecs, body)
+        if len(items) < MIN_CONTOUR_N:
+            warnings.append(f"Density contours of {len(items)} measurement(s) are not statistically meaningful "
+                            f"(at least {MIN_CONTOUR_N} recommended); read them as a smoothed picture of the points only.")
     out["stats"] = stats
     rose_az = np.array([i["strike_rhr"] for i in items]) if planar else tr
     out["rose"] = ori.rose_counts(rose_az, body.rose_bin, axial=True)
@@ -431,6 +443,34 @@ def stereonet(body: StereonetIn, ds: Dataset = Depends(get_dataset), db: Session
         out["rose_dip_direction"] = dr
     out["items"] = items
     return _json_safe(out)
+
+
+def _density(vecs: np.ndarray, body: StereonetIn) -> dict:
+    """Kamb / exponential-Kamb density grid and contour lines in the plot's projection (see orientation.kamb_density)."""
+    ax, d = ori.density_grid(vecs, body.projection, body.contours, body.contour_sigma)
+    vals = d.values if body.contour_units == "sigma" else d.values / d.sigma  # MUD: 1 = uniform
+    expected = d.sigma if body.contour_units == "sigma" else 1.0
+    inside = np.hypot(*np.meshgrid(ax, ax)) <= 1.0
+    vmax = float(vals[inside].max())
+    iy, ix = np.unravel_index(np.argmax(np.where(inside, vals, -np.inf)), vals.shape)
+    mt, mp = ori.unproject(np.array([ax[ix]]), np.array([ax[iy]]), body.projection)
+    if body.contour_levels:
+        levels = sorted({float(v) for v in body.contour_levels if v > 0})
+    else:
+        step = 2.0 if body.contour_units == "sigma" else 1.0
+        levels = [step * k for k in range(1, 31) if step * k < vmax]
+    contours = [{"level": lv, "paths": ori.contour_lines(ax, vals, lv)} for lv in levels]
+    return {
+        "method": d.method, "units": body.contour_units, "sigma": d.sigma, "n": d.n, "expected_uniform": expected,
+        "counting_angle_deg": d.counting_angle_deg,
+        "counting_area_percent": None if d.counting_angle_deg is None else 100.0 * (1 - math.cos(math.radians(d.counting_angle_deg))),
+        "max": vmax, "max_trend": float(mt[0]), "max_plunge": float(mp[0]),
+        "levels": levels, "contours": contours,
+        "grid": {"min": float(ax[0]), "max": float(ax[-1]), "size": int(ax.size),
+                 "values": np.round(vals, 3).tolist()},
+        "note": (f"Densities in {'σ: uniform data average ' + format(d.sigma, 'g') + 'σ with SD 1σ' if body.contour_units == 'sigma' else 'multiples of uniform density (MUD)'}"
+                 "; values are per-node and not corrected for multiple comparisons."),
+    }
 
 
 def _json_safe(o):

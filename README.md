@@ -2,7 +2,7 @@
 
 **Open-source GIS for geology and geophysics.** A self-hosted web GIS (React + MapLibre, FastAPI + PostGIS + GDAL/PROJ) aimed at geological surveys, universities, consultancies and exploration teams.
 
-> Status: **v0.15 — GIS core (Phase 2), geological mapping, structural geology and map layouts (Phase 3), drillholes with downhole logs and editing, and geological cross-sections (Phase 4), magnetics, gravity, resistivity/IP, radiometrics, 2-D seismic display and electromagnetics (Phase 5), 3-D implicit geological modelling (Phase 6), lidar point clouds and raster tools (Phase 7), and production readiness (Phase 8): multi-user accounts with private projects and roles, an audit log, verified Docker Compose deployment, and checksummed backup/restore.** See [CHECKLIST.md](CHECKLIST.md) for the honest, per-feature status.
+> Status: **v0.16 — GIS core (Phase 2), geological mapping, structural geology and map layouts (Phase 3), drillholes with downhole logs and editing, and geological cross-sections (Phase 4), magnetics, gravity, resistivity/IP, radiometrics, 2-D seismic display and electromagnetics (Phase 5), 3-D implicit geological modelling (Phase 6), lidar point clouds and raster tools (Phase 7), and production readiness (Phase 8): multi-user accounts with private projects and roles, an audit log, verified Docker Compose deployment, and checksummed backup/restore.** See [CHECKLIST.md](CHECKLIST.md) for the honest, per-feature status.
 
 ![Demo project (synthetic data)](docs/img/demo-project.png)
 
@@ -57,7 +57,7 @@
   - Fault styles by certainty, with normal and thrust decorations; lithological pattern fills; scale-dependent visibility.
 - **Structural geology**:
   - Explicit conventions with conversions (RHR strike, quadrant notation, dip direction, rake, plane intersections).
-  - Equal-area and equal-angle stereonets with Fisher mean/α95, eigen analysis (Woodcock K/C, π-axis) and rose diagrams, linked to the map selection. SVG export.
+  - Equal-area and equal-angle stereonets with Fisher mean/α95, eigen analysis (Woodcock K/C, π-axis), **Kamb and exponential-Kamb density contours** (statistically calibrated: random data give 3σ ± 1σ) and rose diagrams, linked to the map selection. SVG export.
 - **Map layouts**:
   - Print-scale map frame and a coordinate grid computed with PROJ (meridian convergence and scale factor printed).
   - Automatic legend that includes geological symbols and patterns; scale bar, north arrow, data sources, synthetic-data notice.
@@ -167,8 +167,8 @@ Details: [docs/installation.md](docs/installation.md) · Development: [docs/deve
 
 | Suite | Command | Count |
 |---|---|---|
-| Backend (real PostGIS) | `cd backend && pytest` | 254 |
-| Frontend unit | `cd frontend && npm test` | 50 |
+| Backend (real PostGIS) | `cd backend && pytest` | 260 |
+| Frontend unit | `cd frontend && npm test` | 51 |
 | Browser end-to-end | `pytest e2e/` (server running; the multi-user test starts its own) | 17 workflows (GIS core, geology, layouts, drillholes, downhole logs, drillhole editing, cross-sections, magnetics, gravity, resistivity/IP, radiometrics, seismic, electromagnetics, 3-D model, point clouds, raster tools, multi-user accounts and sharing); fails on any CSP violation |
 
 The scientific tests check numbers, not just that code runs. Examples:

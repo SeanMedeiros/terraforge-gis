@@ -23,3 +23,14 @@ describe('stereonet projections', () => {
     expect(c[0][1]).toBeCloseTo(c[30][1], 9);
   });
 });
+
+import { bandColor, bandOf } from './stereo';
+
+describe('density bands', () => {
+  it('assigns values to the band of the highest level they reach', () => {
+    const levels = [2, 4, 6];
+    expect([1.99, 2, 3.9, 4, 6, 99].map((v) => bandOf(v, levels))).toEqual([0, 1, 1, 2, 3, 3]);
+    expect(bandColor(-1)).toBe(bandColor(0));
+    expect(bandColor(99)).toBe(bandColor(7));
+  });
+});

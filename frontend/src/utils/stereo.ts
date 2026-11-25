@@ -50,3 +50,15 @@ export function smallCircleNS(angle: number, kind: Projection, n = 61): [number,
   }
   return out;
 }
+
+// Sequential ramp for density bands (light → dark); band k = values between levels[k-1] and levels[k]
+const BAND = ['#fff7d6', '#fee391', '#fec44f', '#fe9929', '#ec7014', '#cc4c02', '#993404', '#662506'];
+export const bandColor = (k: number) => BAND[Math.min(BAND.length - 1, Math.max(0, k))];
+
+/** Index of the band a value falls in: 0 below the first level (left unfilled), k ≥ 1 above levels[k-1]. */
+export function bandOf(v: number, levels: number[]): number {
+  let k = 0;
+  while (k < levels.length && v >= levels[k]) k++;
+  return k;
+}
+

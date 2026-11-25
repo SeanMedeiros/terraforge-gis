@@ -121,7 +121,11 @@ The equal-area or equal-angle stereonet shows:
 - the Fisher mean with its α95 cone;
 - the best-fit girdle and π-axis;
 - the eigenvalues, Woodcock K and C;
-- a rose diagram.
+- a rose diagram;
+- optional **density contours**: *Kamb (counting cone)* or the smoother *exponential Kamb*, in σ (random data average
+  3σ; contours every 2σ) or in multiples of uniform density. The legend under the net states the method, the uniform
+  expectation and the maximum; the statistics table gives the maximum's direction and, for Kamb, the counting-cone
+  size. The plot warns when fewer than 25 measurements are contoured.
 
 Click points to select the features on the map, and export the plots as SVG and the statistics as JSON. The **orientation converter** (*Geology ▸ Orientation converter*) translates between dip direction/dip, RHR strike/dip and quadrant notation. It also computes poles, lines from rake, and the intersection of two planes.
 

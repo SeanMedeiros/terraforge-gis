@@ -61,6 +61,44 @@ Tests:
   - Strike and trend are treated as axial: data are folded into [0, 180) and the bins mirrored. Dip directions are plotted as directions over 360°.
   - Petal radius ∝ √count, so petal area is proportional to frequency.
 
+## Density contouring (Kamb)
+
+Densities are computed on a 101 × 101 grid over the projected net and contoured by marching squares. Grid nodes
+just outside the primitive circle map to upper-hemisphere directions, which for axial data are the antipodes, so
+contours stay continuous across the rim. Distances are axial: |cos ψ| between node and datum.
+
+**Methods**:
+- **Kamb (1959), counting cone.** Count the axes within half-apex angle θ of each node. For n axes the cone covers
+  the fraction A = 1 − cos θ of the sphere, and the count under uniformity is binomial (n, A). Kamb chose A so that
+  the expected count is 3 standard deviations: nA = 3·√(nA(1 − A)), hence A = 9/(n + 9). The density is the count
+  divided by σ = √(nA(1 − A)).
+- **Exponential Kamb (Vollmer 1995).** The cone is replaced by the smooth weight exp(f(|cos ψ| − 1)) with
+  f = 2(1 + n/9). Under uniformity its mean is n/f and its standard deviation √(n(f/2 − 1))/f, so the density is
+  scaled the same way. This gives smoother contours without the cone's step edges.
+
+**Units**:
+- **σ (default)**: randomly oriented data average **3σ with a standard deviation of 1σ** at every node, so
+  (value − 3) is a per-node z-score. Default contours are at 2σ intervals (2, 4, 6 …).
+- **MUD** (multiples of uniform density) = σ value / 3, with 1 = uniform; default contours at 1, 2, 3 …
+
+The significance multiplier (3) can be changed, and custom levels can be given.
+
+**Caveats**:
+- Values are per node. They are not corrected for the many nodes tested, so isolated 5σ highs in small datasets can
+  arise by chance.
+- With fewer than 25 measurements, the API warns that contours are not statistically meaningful.
+
+**Validation** (`tests/test_kamb.py`):
+- **Calibration**: 600 random datasets of 250 axes give a mean of 3.0 ± 0.12 and a standard deviation of
+  1.0 ± 0.08, at three nodes, for both methods; 4.0 ± 0.15 with the multiplier 4.
+- **Exact count**: for n = 100 the counting half-angle is acos(100/109) = 23.43°; 10 axes inside the cone (one
+  stored as its antipode) give exactly 10/σ.
+- **Fisher sample** (n = 2000, κ = 50): the count in the cone at the true mean matches the Fisher prediction
+  n·(e^κ − e^{κ cos θ})/(e^κ − e^{−κ}) within 4√E. The density maximum lies within 2.5° of the true mean for both
+  methods.
+- **Contours**: densities recomputed at the contour vertices equal the level within 5 % (grid interpolation only).
+- **Rim continuity**: antipodal points on the rim have identical densities.
+
 ## Projections (lower hemisphere)
 
 | Net | Radius of a line with plunge p (primitive radius R) |
@@ -82,7 +120,7 @@ A test checks the equal-area property statistically: 200 000 uniformly distribut
 
 ## Limitations
 
-- Density contouring (Kamb, 1 % area) is not yet implemented.
+- Schmidt 1 %-area counting is not offered: its fixed area ignores sample size, which Kamb's method accounts for.
 - Bingham statistics and confidence regions for the eigenvectors are not yet implemented.
 - Facing and younging is stored, but overturned bedding has no dedicated symbol yet.
 
@@ -91,6 +129,8 @@ A test checks the equal-area property statistically: 200 000 uniformly distribut
 - Allmendinger, R.W., Cardozo, N., Fisher, D.M. (2012). *Structural Geology Algorithms: Vectors and Tensors*. CUP.
 - Fisher, R.A. (1953). Dispersion on a sphere. *Proc. R. Soc. A* 217, 295–305.
 - Fisher, N.I., Lewis, T., Embleton, B.J.J. (1987). *Statistical Analysis of Spherical Data*. CUP.
+- Kamb, W.B. (1959). Ice petrofabric observations from Blue Glacier, Washington, in relation to theory and experiment. *J. Geophys. Res.* 64, 1891–1909.
 - Ragan, D.M. (2009). *Structural Geology: An Introduction to Geometrical Techniques*, 4th ed. CUP.
 - Wood, A.T.A. (1994). Simulation of the von Mises Fisher distribution. *Comm. Stat. Sim. Comp.* 23, 157–164.
+- Vollmer, F.W. (1995). C program for automatic contouring of spherical orientation data using a modified Kamb method. *Computers & Geosciences* 21, 31–49.
 - Woodcock, N.H. (1977). Specification of fabric shapes using an eigenvalue method. *GSA Bull.* 88, 1231–1236.

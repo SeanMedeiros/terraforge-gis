@@ -381,3 +381,96 @@ def rose_counts(azimuths: np.ndarray, bin_size: float = 10.0, axial: bool = True
         edges = np.arange(0, 360.0 + bin_size, bin_size)
         counts, _ = np.histogram(a, bins=edges)
     return {"bin_size": bin_size, "axial": axial, "edges": edges.tolist(), "counts": counts.astype(int).tolist(), "n": int(len(a))}
+
+
+# ---------------------------------------------------------------- density contouring (Kamb)
+
+
+def unproject(x: np.ndarray, y: np.ndarray, kind: str = "equal_area") -> tuple[np.ndarray, np.ndarray]:
+    """Inverse of :func:`project` (unit radius). Points just outside the primitive circle map to negative plunges
+    (upper hemisphere), which for axial data are simply the antipodal directions; this keeps densities
+    continuous across the rim of the net."""
+    x = np.asarray(x, float)
+    y = np.asarray(y, float)
+    r = np.hypot(x, y)
+    if kind == "equal_area":
+        half = np.arcsin(np.clip(r / math.sqrt(2.0), 0, 1))
+    elif kind == "equal_angle":
+        half = np.arctan(r)
+    else:
+        raise OrientationError(f"Unknown projection {kind}")
+    plunge = 90.0 - np.degrees(2 * half)
+    trend = np.degrees(np.arctan2(x, y)) % 360.0
+    return trend, plunge
+
+
+@dataclass
+class KambDensity:
+    method: str
+    n: int
+    sigma: float  # expected density of a uniform distribution, in standard deviations (Kamb's 3σ)
+    counting_angle_deg: float | None  # half-apex angle of the counting cone (classic Kamb)
+    values: np.ndarray  # density in σ units: uniform data give `sigma` on average with a standard deviation of 1
+
+
+def kamb_density(vecs: np.ndarray, nodes: np.ndarray, method: str = "exponential_kamb", sigma: float = 3.0) -> KambDensity:
+    """Density of axial orientation data at unit-vector ``nodes``, in standard deviations (σ).
+
+    ``kamb`` (Kamb 1959): count the axes inside a cone of half-apex angle θ around each node (both ends of
+    each axis). θ is chosen so that the count expected from n uniformly distributed axes is ``sigma`` standard
+    deviations of that count: the cone covers the fraction A = 1 − cos θ of the sphere, the count is binomial
+    (n, A), and nA = s·sqrt(nA(1 − A)) gives A = s²/(n + s²).
+
+    ``exponential_kamb`` (Vollmer 1995): the cone is replaced by the smooth weight exp(f(|cos ψ| − 1)) with
+    f = 2(1 + n/s²). Its mean under uniformity is n/f and its standard deviation sqrt(n(f/2 − 1))/f, so the
+    same normalisation holds: uniform data give s on average, with standard deviation 1.
+
+    The result is count / (standard deviation of the count under uniformity), as in Kamb's contouring: values
+    around ``sigma`` are what randomly oriented data produce, and (value − sigma) is a z-score per node.
+    """
+    v = np.asarray(vecs, float)
+    n = v.shape[0]
+    if n == 0:
+        raise OrientationError("No data to contour")
+    cos = np.abs(nodes @ v.T)  # (nodes, n): axial angular distance
+    s2 = sigma * sigma
+    if method == "kamb":
+        a = s2 / (n + s2)
+        cos_theta = 1.0 - a
+        count = (cos >= cos_theta).sum(axis=1).astype(float)
+        units = math.sqrt(n * a * (1 - a))
+        angle = math.degrees(math.acos(cos_theta))
+    elif method == "exponential_kamb":
+        f = 2.0 * (1.0 + n / s2)
+        count = np.exp(f * (cos - 1.0)).sum(axis=1)
+        units = math.sqrt(n * (f / 2.0 - 1.0)) / f
+        angle = None
+    else:
+        raise OrientationError(f"Unknown contouring method {method}")
+    return KambDensity(method, n, sigma, angle, count / units)
+
+
+def density_grid(vecs: np.ndarray, kind: str = "equal_area", method: str = "exponential_kamb", sigma: float = 3.0,
+                 size: int = 101, pad: float = 0.04) -> tuple[np.ndarray, KambDensity]:
+    """Density on a regular grid over the projected net (unit radius, padded beyond the primitive circle).
+    Returns (coordinates of the grid axis, KambDensity with values shaped (size, size) indexed [row=y, col=x])."""
+    ax = np.linspace(-1 - pad, 1 + pad, size)
+    gx, gy = np.meshgrid(ax, ax)
+    t, p = unproject(gx.ravel(), gy.ravel(), kind)
+    nodes = lines_to_vectors(t, p)
+    d = kamb_density(vecs, nodes, method, sigma)
+    d.values = d.values.reshape(size, size)
+    return ax, d
+
+
+def contour_lines(ax: np.ndarray, values: np.ndarray, level: float) -> list[list[list[float]]]:
+    """Iso-lines of a grid as polylines in projected coordinates (marching squares)."""
+    from skimage.measure import find_contours
+
+    step = ax[1] - ax[0]
+    out = []
+    for c in find_contours(values, level):
+        xy = np.column_stack([ax[0] + c[:, 1] * step, ax[0] + c[:, 0] * step])
+        if len(xy) >= 2:
+            out.append(np.round(xy, 5).tolist())
+    return out
