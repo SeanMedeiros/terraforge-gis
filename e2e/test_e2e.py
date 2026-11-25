@@ -1061,3 +1061,54 @@ def test_pointcloud_workflow(page: Page):
     assert dtm["metadata"]["pointcloud_product"]["n_points_used"] > 450000
     page.get_by_test_id("tb-save").click()
     expect(page.get_by_test_id("toast-success").last).to_contain_text("saved")
+
+
+def test_raster_tools_workflow(page: Page):
+    """Phase 7: raster calculator (safe expression), contours and zonal statistics from the Processing menu."""
+    import httpx
+
+    name = f"E2E raster tools {int(time.time())}"
+    c = httpx.Client(base_url=URL, timeout=120)
+    pid = c.post("/api/projects", json={"name": name, "crs": "EPSG:31983"}).raise_for_status().json()["id"]
+    gpkg = SAMPLES / "synthetic_geology_utm23s.gpkg"
+    for f, body in ((SAMPLES / "synthetic_dem_utm23s.tif", {"name": "DEM 25 m (synthetic)"}),
+                    (gpkg, {"layer": "geological_units", "name": "Geological units (synthetic)"})):
+        u = c.post("/api/uploads", files=[("files", (f.name, f.read_bytes()))]).raise_for_status().json()
+        c.post(f"/api/projects/{pid}/datasets/import", params={"upload_id": u["upload_id"]}, json={"path": u["items"][0]["path"], **body}).raise_for_status()
+    ds = {d["name"]: d for d in c.get(f"/api/projects/{pid}/datasets").json()}
+    page.goto(URL)
+    page.locator(".project-open", has_text=name).click()
+    expect(page.get_by_test_id("project-title")).to_contain_text(name)
+    page.get_by_test_id("menu-processing").click()
+    page.get_by_test_id("menu-op-calculator").click()
+    page.get_by_test_id("input-A").select_option(ds["DEM 25 m (synthetic)"]["id"])
+    expect(page.get_by_test_id("input-B")).to_have_value("")  # optional inputs are not pre-filled
+    page.get_by_test_id("param-expression").fill("__import__('os')")
+    expect(page.locator(".err-box")).to_contain_text("not allowed", timeout=10000)
+    expect(page.get_by_test_id("run-op")).to_be_disabled()
+    page.get_by_test_id("param-expression").fill("where(A > 900, A - 900, 0)")
+    expect(page.get_by_test_id("run-op")).to_be_enabled(timeout=10000)
+    page.get_by_test_id("run-op").click()
+    expect(page.get_by_test_id("layer-tree")).to_contain_text("Calc: where(A > 900", timeout=60000)
+    page.get_by_test_id("menu-processing").click()
+    page.get_by_test_id("menu-op-contours").click()
+    page.get_by_test_id("input-raster").select_option(ds["DEM 25 m (synthetic)"]["id"])
+    page.get_by_test_id("param-interval").fill("50")
+    expect(page.locator(".warn-box", has_text="contour level")).to_be_visible(timeout=10000)
+    page.get_by_test_id("run-op").click()
+    expect(page.get_by_test_id("layer-tree")).to_contain_text("contours 50", timeout=60000)
+    page.get_by_test_id("menu-processing").click()
+    page.get_by_test_id("menu-op-zonal").click()
+    page.get_by_test_id("input-raster").select_option(ds["DEM 25 m (synthetic)"]["id"])
+    page.get_by_test_id("input-zones").select_option(ds["Geological units (synthetic)"]["id"])
+    page.get_by_test_id("run-op").click()
+    expect(page.get_by_test_id("layer-tree")).to_contain_text("zonal statistics", timeout=60000)
+    shot(page, "r2_raster_tools")
+    out = {d["name"]: d for d in c.get(f"/api/projects/{pid}/datasets").json()}
+    zs = next(d for n, d in out.items() if "zonal statistics" in n)
+    props = c.get(f"/api/datasets/{zs['id']}/features", params={"limit": 50}).json()["features"]
+    assert all(p["properties"]["zs_count"] > 0 and 500 < p["properties"]["zs_mean"] < 1500 for p in props)
+    calc = next(d for n, d in out.items() if n.startswith("Calc:"))
+    assert calc["metadata"]["calculator"]["variables"] == {"A": "DEM 25 m (synthetic)"}
+    page.get_by_test_id("tb-save").click()
+    expect(page.get_by_test_id("toast-success").last).to_contain_text("saved")

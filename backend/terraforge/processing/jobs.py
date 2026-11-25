@@ -64,6 +64,8 @@ class JobRunner:
         for spec in op.inputs:
             did = inputs.get(spec.name)
             if not did:
+                if spec.optional:
+                    continue
                 raise OperationValidationError(f"Missing input '{spec.name}'")
             ds = db.get(Dataset, uuid.UUID(did))
             if ds is None or ds.project_id != project.id:

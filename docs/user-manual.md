@@ -335,3 +335,17 @@ The model is an interpolation of your data and your pile; review the warnings. S
 5. **Rasterise**: DTM (TIN or IDW of ground points), DSM, height above ground, density or intensity, at the chosen resolution. Cells far from points stay empty.
 
 See [scientific/pointcloud.md](scientific/pointcloud.md).
+
+## 23. Raster tools
+
+From **Processing**:
+
+- **Raster calculator**: choose raster A (it defines the output grid) and, optionally, B–F.
+  - Write an expression such as `(A - B) / (A + B)` or `where(A > 900, A - 900, 0)`. `A_2` is band 2 of A.
+  - The form checks the expression as you type. Inputs on another grid are warped onto A's grid, which a warning tells you.
+- **Clip raster by polygons**: cells outside the polygons become NoData; the output is optionally cropped.
+- **Resample raster**: new cell size in the same CRS. Use `average` (continuous data) or `mode` (categories) when coarsening.
+- **Contours**: give an interval and base, or explicit levels. Every *n*-th line is flagged as an index contour.
+- **Zonal statistics**: statistics of a raster band inside each polygon, written to a new polygon layer.
+
+See [scientific/raster-tools.md](scientific/raster-tools.md).

@@ -215,6 +215,11 @@ def main() -> None:
     pc_fp = pc["metadata"]["pointcloud"]["footprint_layer"]
     print(f"Lidar: {pc['feature_count']} points, classified {pc_cl}, DTM {pc_dtm}, CHM {pc_chm}")
 
+    # Contours of the DEM and zonal statistics of elevation per mapped unit (raster tools)
+    cont_id = job("raster.contours", {"raster": dem["id"]}, {"interval": 25.0, "index_every": 4, "output_name": "Contours 25 m (synthetic DEM)"})
+    zs_id = job("raster.zonal_stats", {"raster": dem["id"], "zones": units["id"]}, {"output_name": "Elevation statistics per unit (synthetic)"})
+    print(f"Contours {cont_id}, zonal statistics {zs_id}")
+
     # 3-D geological model (GemPy) from the mapped contacts and the foliation/bedding measurements (an interpretation)
     gm_spec = {"name": "3-D model — metamorphic pile (synthetic)", "extent": [600000, 610000, 7792500, 7800000, -240, 1110], "resolution": [50, 40, 30],
                "series": [{"name": "Metamorphic pile", "kind": "stratigraphic", "relation": "erode", "units": ["Pmv", "Pms"]}], "basement": "Pmq",
@@ -305,6 +310,13 @@ def main() -> None:
                          {"min": 5, "max": 8, "color": "#fdae61"}, {"min": 8, "max": 30, "color": "#d7191c"}]),
             {"id": uid(), "type": "layer", "kind": "raster", "datasetId": cba_id, "name": "Complete Bouguer anomaly", "visible": False, "opacity": 0.85,
              "rasterStyle": {"mode": "pseudocolor", "bands": [1], "cmap": "RdBu_r", "vmin": [cs["p2"]], "vmax": [cs["p98"]], "resampling": "bilinear"}},
+        ]},
+        {"id": uid(), "type": "group", "name": "Terrain analysis", "visible": True, "expanded": False, "children": [
+            vec({"id": cont_id}, "Contours 25 m (index 100 m)", mode="categorized", field="index", stroke="#6b4f2c", strokeWidth=0.7, visible_=False,
+                categories=[{"value": True, "color": "#5a3e1b", "label": "index (100 m)"}, {"value": False, "color": "#9c7a4f", "label": "25 m"}]),
+            vec({"id": zs_id}, "Mean elevation per unit", mode="graduated", field="zs_mean", fillOpacity=0.5, visible_=False,
+                classes=[{"min": 0, "max": 800, "color": "#ffffcc"}, {"min": 800, "max": 900, "color": "#a1dab4"}, {"min": 900, "max": 1000, "color": "#41b6c4"},
+                         {"min": 1000, "max": 3000, "color": "#225ea8"}]),
         ]},
         {"id": uid(), "type": "layer", "kind": "raster", "datasetId": hs_id, "name": "Hillshade", "visible": True, "opacity": 0.55,
          "rasterStyle": {"mode": "pseudocolor", "bands": [1], "cmap": "gray", "vmin": [1], "vmax": [255], "resampling": "bilinear"}},

@@ -128,6 +128,8 @@ interface State {
   setSelection: (s: { layerId: string; ids: number[] } | null) => void;
   setEdit: (e: EditSession | null) => void;
   togglePanel: (k: keyof State['panels'], value?: boolean | string | null) => void;
+  processingOp: string | null;
+  openOperation: (id: string | null) => void;
   openDialog: (kind: string, payload?: unknown) => void;
   closeDialog: () => void;
   toast: (kind: Toast['kind'], text: string) => void;
@@ -189,6 +191,8 @@ export const useStore = create<State>((set, get) => ({
   selection: null,
   edit: null,
   panels: { attributes: null, identify: false, processing: false, history: false, bookmarks: false, structural: false, boreholes: false, sections: false, geophysics: false, ert: false, seismic: false, geomodels: false, pointclouds: false },
+  processingOp: null,
+  openOperation: (id) => set((s) => ({ processingOp: id, panels: { ...s.panels, processing: id ? true : s.panels.processing } })),
   dialog: null,
   toasts: [],
   tileVersion: {},

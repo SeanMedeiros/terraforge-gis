@@ -2,7 +2,7 @@
 
 **Open-source GIS for geology and geophysics.** A self-hosted web GIS (React + MapLibre, FastAPI + PostGIS + GDAL/PROJ) aimed at geological surveys, universities, consultancies and exploration teams.
 
-> Status: **v0.12 — GIS core (Phase 2), geological mapping, structural geology and map layouts (Phase 3), drillholes and geological cross-sections (Phase 4), magnetics, gravity, resistivity/IP, radiometrics, 2-D seismic display and electromagnetics (Phase 5), 3-D implicit geological modelling (Phase 6) and lidar point clouds (Phase 7).** The raster calculator and contours, and multi-user authentication, are planned and **not implemented yet**. See [CHECKLIST.md](CHECKLIST.md) for the honest, per-feature status.
+> Status: **v0.13 — GIS core (Phase 2), geological mapping, structural geology and map layouts (Phase 3), drillholes and geological cross-sections (Phase 4), magnetics, gravity, resistivity/IP, radiometrics, 2-D seismic display and electromagnetics (Phase 5), 3-D implicit geological modelling (Phase 6) and lidar point clouds and raster tools (Phase 7).** Multi-user authentication and production deployment (Phase 8) are planned and **not implemented yet**. See [CHECKLIST.md](CHECKLIST.md) for the honest, per-feature status.
 
 ![Demo project (synthetic data)](docs/img/demo-project.png)
 
@@ -80,6 +80,9 @@
   - Geometric factors and Edwards median depths verified against closed forms.
   - QC with reciprocal errors; pseudosections.
   - **2.5-D DC + IP inversion through SimPEG**, with topography, coverage, misfit and a mesh modelling-error check. It recovers a synthetic fault zone (17.6 vs 15 Ω·m; η 0.094 vs 0.08).
+- **Raster tools**:
+  - raster calculator with a whitelisted expression engine (A–F, bands, `where`, comparisons), warping other grids onto A's with a warning;
+  - clip by polygons, resample, contours (marching squares) and zonal statistics.
 - **Point clouds** (LAS/LAZ via laspy + lazrs):
   - Import with the file's CRS (never re-labelled), the original preserved, streamed statistics and a footprint layer.
   - Low-noise detection and progressive morphological ground filter, written to a new LAZ. On the synthetic tile: 60/60 outliers, 99.998 % ground.
@@ -145,9 +148,9 @@ Details: [docs/installation.md](docs/installation.md) · Development: [docs/deve
 
 | Suite | Command | Count |
 |---|---|---|
-| Backend (real PostGIS) | `cd backend && pytest` | 220 |
-| Frontend unit | `cd frontend && npm test` | 48 |
-| Browser end-to-end | `pytest e2e/test_e2e.py` (server running) | 13 workflows (GIS core, geology, layouts, drillholes, cross-sections, magnetics, gravity, resistivity/IP, radiometrics, seismic, electromagnetics, 3-D model, point clouds) |
+| Backend (real PostGIS) | `cd backend && pytest` | 223 |
+| Frontend unit | `cd frontend && npm test` | 49 |
+| Browser end-to-end | `pytest e2e/test_e2e.py` (server running) | 14 workflows (GIS core, geology, layouts, drillholes, cross-sections, magnetics, gravity, resistivity/IP, radiometrics, seismic, electromagnetics, 3-D model, point clouds, raster tools) |
 
 The scientific tests check numbers, not just that code runs. Examples:
 - The UTM central meridian on the equator must land at exactly (500000, 10000000).
@@ -158,7 +161,7 @@ The scientific tests check numbers, not just that code runs. Examples:
 
 ## Documentation
 
-[Architecture](docs/architecture.md) · [Database schema](docs/database.md) · [API](docs/api.md) (live OpenAPI at `/api/docs`) · [Project file format](docs/project-format.md) · [Data formats](docs/data-formats.md) · [User manual](docs/user-manual.md) · [Geological mapping](docs/geological-mapping.md) · [Map layouts](docs/map-layouts.md) · [Drillholes](docs/scientific/drillholes.md) · [Cross-sections](docs/scientific/cross-sections.md) · [Magnetics](docs/scientific/magnetics.md) · [Gravity](docs/scientific/gravity.md) · [Resistivity/IP](docs/scientific/resistivity-ip.md) · [Radiometrics](docs/scientific/radiometrics.md) · [Seismic](docs/scientific/seismic.md) · [Electromagnetics](docs/scientific/electromagnetics.md) · [3-D modelling](docs/scientific/geomodel-3d.md) · [Point clouds](docs/scientific/pointcloud.md) · [Scientific methods](docs/scientific/) · [Licensing](docs/licensing.md) · [Dependency licenses](docs/dependency-licenses.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
+[Architecture](docs/architecture.md) · [Database schema](docs/database.md) · [API](docs/api.md) (live OpenAPI at `/api/docs`) · [Project file format](docs/project-format.md) · [Data formats](docs/data-formats.md) · [User manual](docs/user-manual.md) · [Geological mapping](docs/geological-mapping.md) · [Map layouts](docs/map-layouts.md) · [Drillholes](docs/scientific/drillholes.md) · [Cross-sections](docs/scientific/cross-sections.md) · [Magnetics](docs/scientific/magnetics.md) · [Gravity](docs/scientific/gravity.md) · [Resistivity/IP](docs/scientific/resistivity-ip.md) · [Radiometrics](docs/scientific/radiometrics.md) · [Seismic](docs/scientific/seismic.md) · [Electromagnetics](docs/scientific/electromagnetics.md) · [3-D modelling](docs/scientific/geomodel-3d.md) · [Point clouds](docs/scientific/pointcloud.md) · [Raster tools](docs/scientific/raster-tools.md) · [Scientific methods](docs/scientific/) · [Licensing](docs/licensing.md) · [Dependency licenses](docs/dependency-licenses.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
 
 ## License
 

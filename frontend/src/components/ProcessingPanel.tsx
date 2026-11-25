@@ -30,6 +30,7 @@ export function ProcessingPanel() {
   const [val, setVal] = useState<{ valid: boolean; errors: string[]; warnings: string[] } | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => { api.operations().then(setOps).catch((e) => st.toast('error', e.message)); }, []);
+  useEffect(() => { if (st.processingOp) { setOpId(st.processingOp); st.openOperation(null); } }, [st.processingOp]);
   const op = ops.find((o) => o.id === opId);
   const datasets = Object.values(st.datasets);
 
@@ -42,11 +43,12 @@ export function ProcessingPanel() {
     const act = flattenLayers(st.layers).find((l) => l.id === st.activeLayerId);
     const inp: Record<string, string> = {};
     for (const i of op.inputs) {
+      if (i.optional) continue;
       const cand = act?.datasetId && st.datasets[act.datasetId]?.kind === i.kind ? act.datasetId : datasets.find((d) => d.kind === i.kind)?.id;
       if (cand) inp[i.name] = cand;
     }
     setInputs(inp);
-  }, [opId]);
+  }, [opId, op !== undefined]);  // also once the operation list has loaded (panel opened on a preselected operation)
 
   useEffect(() => {
     if (!op || !st.project) return;
@@ -90,8 +92,8 @@ export function ProcessingPanel() {
             <p className="small">{op.description}</p>
             {op.inputs.map((i) => (
               <Field key={i.name} label={`Input: ${i.description}`}>
-                <select value={inputs[i.name] ?? ''} onChange={(e) => setInputs({ ...inputs, [i.name]: e.target.value })} data-testid={`input-${i.name}`}>
-                  <option value="">—</option>
+                <select value={inputs[i.name] ?? ''} onChange={(e) => { const n = { ...inputs }; if (e.target.value) n[i.name] = e.target.value; else delete n[i.name]; setInputs(n); }} data-testid={`input-${i.name}`}>
+                  <option value="">{i.optional ? '— not used —' : '—'}</option>
                   {datasets.filter((d) => d.kind === i.kind).map((d) => <option key={d.id} value={d.id}>{d.name} ({d.crs.code ?? d.crs.name})</option>)}
                 </select>
               </Field>
@@ -110,7 +112,7 @@ export function ProcessingPanel() {
                 <Field key={k} label={label}><input type="number" step={t.type === 'integer' ? 1 : 'any'} value={params[k] === null || params[k] === undefined ? '' : String(params[k])}
                   onChange={(e) => setParams({ ...params, [k]: e.target.value === '' ? (t.nullable ? null : undefined) : Number(e.target.value) })} data-testid={`param-${k}`} /></Field>
               );
-              return <Field key={k} label={label}><input value={(params[k] as string) ?? ''} onChange={(e) => setParams({ ...params, [k]: e.target.value || (t.nullable ? null : '') })} /></Field>;
+              return <Field key={k} label={label}><input value={(params[k] as string) ?? ''} onChange={(e) => setParams({ ...params, [k]: e.target.value || (t.nullable ? null : '') })} data-testid={`param-${k}`} /></Field>;
             })}
             {val && !val.valid && val.errors.map((e, i) => <div key={i} className="err-box small">{e}</div>)}
             {val?.warnings.map((w, i) => <div key={i} className="warn-box small">{w}</div>)}

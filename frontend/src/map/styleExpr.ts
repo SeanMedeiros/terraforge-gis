@@ -45,7 +45,11 @@ export function colorExpression(style: VectorStyle, base: 'fill' | 'stroke'): Ex
       pairs.push(c.value as string | number | boolean, c.color);
     }
     if (pairs.length) {
-      expr = ['match', ['get', style.field], ...pairs, fallback] as unknown as ExpressionSpecification;
+      // MapLibre match labels must be strings or numbers: boolean categories are compared as strings
+      const hasBool = pairs.some((v, i) => i % 2 === 0 && typeof v === 'boolean');
+      expr = (hasBool
+        ? ['match', ['to-string', ['get', style.field]], ...pairs.map((v, i) => (i % 2 === 0 ? String(v) : v)), fallback]
+        : ['match', ['get', style.field], ...pairs, fallback]) as unknown as ExpressionSpecification;
     }
   } else if (style.mode === 'graduated' && style.field && style.classes?.length && base === 'fill') {
     const cls = style.classes;

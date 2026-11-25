@@ -30,6 +30,7 @@ class InputSpec:
     kind: str  # "raster" | "vector"
     description: str
     geometry_types: list[str] | None = None
+    optional: bool = False
 
 
 @dataclass

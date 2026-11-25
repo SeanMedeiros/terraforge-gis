@@ -27,6 +27,10 @@ describe('colorExpression', () => {
     const e = colorExpression({ ...base, mode: 'categorized', field: 'u', categories: [{ value: 'a', color: '#f00' }, { value: 'a', color: '#0f0' }, { value: 'b', color: '#00f' }] }, 'fill') as unknown[];
     expect(e[3]).toEqual(['match', ['get', 'u'], 'a', '#f00', 'b', '#00f', '#111111']);
   });
+  it('boolean categories are matched as strings (MapLibre labels cannot be booleans)', () => {
+    const e = colorExpression({ ...base, mode: 'categorized', field: 'index', categories: [{ value: true, color: '#000' }, { value: false, color: '#999' }] }, 'fill') as unknown[];
+    expect(e[3]).toEqual(['match', ['to-string', ['get', 'index']], 'true', '#000', 'false', '#999', '#111111']);
+  });
   it('graduated builds step thresholds', () => {
     const classes = equalIntervalClasses(0, 90, 3, ['#000', '#888', '#fff']);
     expect(classes.map((c) => c.min)).toEqual([0, 30, 60]);

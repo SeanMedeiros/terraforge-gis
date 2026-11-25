@@ -90,7 +90,7 @@ export interface OperationDef {
   category: string;
   description: string;
   version: string;
-  inputs: { name: string; kind: 'raster' | 'vector'; description: string }[];
+  inputs: { name: string; kind: 'raster' | 'vector' | 'pointcloud'; description: string; optional?: boolean; geometry_types?: string[] | null }[];
   parameters_schema: { properties: Record<string, JsonSchemaProp>; required?: string[] };
   output_kind: string;
   references: string[];

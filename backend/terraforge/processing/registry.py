@@ -6,6 +6,7 @@ from .base import Operation
 from .em import EM_OPS
 from .geomodel import GEOMODEL_OPS
 from .pointcloud import POINTCLOUD_OPS
+from .rasterops import RASTER_OPS
 from .geophysics import GEOPHYSICS_OPS
 from .reproject import RasterReprojectOp, VectorReprojectOp
 from .terrain import AspectOp, HillshadeOp, SlopeOp
@@ -19,7 +20,7 @@ def register(op: Operation) -> None:
     _OPS[op.id] = op
 
 
-for _cls in (HillshadeOp, SlopeOp, AspectOp, RasterReprojectOp, VectorReprojectOp, *GEOPHYSICS_OPS, *EM_OPS, *GEOMODEL_OPS, *POINTCLOUD_OPS):
+for _cls in (HillshadeOp, SlopeOp, AspectOp, RasterReprojectOp, VectorReprojectOp, *GEOPHYSICS_OPS, *EM_OPS, *GEOMODEL_OPS, *POINTCLOUD_OPS, *RASTER_OPS):
     register(_cls())
 
 

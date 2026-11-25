@@ -104,6 +104,12 @@ export function MenuBar() {
     Processing: [
       { label: 'Toolbox', action: () => st.togglePanel('processing', true) },
       { label: 'History & provenance', action: () => st.togglePanel('history', true) },
+      { sep: true, label: '' },
+      { label: 'Raster calculator…', action: () => st.openOperation('raster.calculator'), testId: 'menu-op-calculator' },
+      { label: 'Clip raster by polygons…', action: () => st.openOperation('raster.clip'), testId: 'menu-op-clip' },
+      { label: 'Resample raster…', action: () => st.openOperation('raster.resample'), testId: 'menu-op-resample' },
+      { label: 'Contours…', action: () => st.openOperation('raster.contours'), testId: 'menu-op-contours' },
+      { label: 'Zonal statistics…', action: () => st.openOperation('raster.zonal_stats'), testId: 'menu-op-zonal' },
     ],
     Help: [
       { label: 'About TerraForge GIS', action: () => st.openDialog('about') },

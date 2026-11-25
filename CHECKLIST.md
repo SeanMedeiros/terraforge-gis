@@ -63,7 +63,7 @@ Last update: 2026-11-24 (session 8: Phase 5 — resistivity / IP).
 | Hillshade / slope / aspect (Horn) | ✅ | analytic reference tests; block processing equivalence test |
 | Raster reprojection | ✅ | |
 | Vector reprojection | ✅ | compared with pyproj to 1e-10 |
-| Raster calculator, clip, resample, contours | ⬜ | Phase 7 (next) |
+| Raster calculator, clip, resample, contours | ✅ | Phase 7 — see below |
 
 ## Phase 3 — Geological mapping & structural geology
 | Item | Status | Notes |
@@ -197,12 +197,15 @@ Last update: 2026-11-24 (session 8: Phase 5 — resistivity / IP).
 | DTM (TIN/IDW), DSM, height above ground, density, intensity rasters | ✅ | DTM RMSE 2.2 cm vs true bare earth |
 | Point-cloud panel and three.js viewer (colour by elevation/class/intensity/return, class filter, V.E., PNG) | ☑️ | E2E (rendering checked) |
 | Vegetation/building classification, high noise, tiling of very large clouds, PDAL pipelines | ⬜ | |
-| Raster calculator, clip, resample, contours | ⬜ | **next** |
+| Raster calculator (whitelisted expression engine, A–F, alignment by warping with warning) | ✅ | injection attempts rejected; plane tests |
+| Clip by polygons, resample (kernels and aggregations), contours (marching squares), zonal statistics | ✅ | analytic tests (exact cells, plane, cone) |
+| Processing menu entries, optional inputs in the generic form; boolean categories in vector styles fixed | ☑️ | E2E raster tools |
+| Raster mosaic, histogram matching, focal/neighbourhood statistics, polygonise, viewshed | ⬜ | |
 
 ## Later phases
 | Phase | Status |
 |---|---|
-| 7 Advanced raster processing (calculator, clip, resample, contours) | ⬜ **next** |
+| 8 Production readiness (authentication, Docker Compose run, backups) | ⬜ **next** |
 | 8 Production readiness (auth, backups, packaging) | ⬜ |
 
 ## Deployment

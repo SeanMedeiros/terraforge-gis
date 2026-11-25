@@ -134,6 +134,16 @@ The live, complete OpenAPI documentation is served at **`/api/docs`** (Swagger U
   - `radiometrics.ternary` (inputs `k, th, u`; `{p_low, p_high}`) → RGBA COG, limits in `metadata.ternary`;
   - `radiometrics.grid_ratio` (inputs `numerator, denominator`; `{min_denominator}`).
 
+## Raster tools (processing operations)
+- `raster.calculator`:
+  - inputs `A` (required), `B`–`F` (optional);
+  - parameters `{expression, resampling: nearest|bilinear|cubic}`.
+- `raster.clip`: inputs `raster`, `mask` (polygons); parameters `{band, crop, all_touched, nodata}`.
+- `raster.resample`: parameters `{resolution, method}`.
+- `raster.contours`: parameters `{band, interval, base, levels, index_every}`. Output: a LineString layer with `elev`, `index`, `closed`.
+- `raster.zonal_stats`: inputs `raster`, `zones`; parameters `{band, all_touched, prefix}`.
+- Operation descriptions (`GET /api/processing/operations`) now flag optional inputs (`"optional": true`). Validation and execution accept them missing.
+
 ## Point clouds
 - Import via `POST /api/projects/{id}/datasets/import?upload_id=` (`.las`/`.laz`; `assign_crs` only if the file has no CRS). This creates a `pointcloud` dataset and a footprint layer.
 - `GET /api/datasets/{id}/pointcloud/preview.bin?max_points=`: little-endian binary.

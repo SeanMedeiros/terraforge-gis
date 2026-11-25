@@ -33,6 +33,8 @@ def validate_job(body: JobRequest, project: Project = Depends(get_project), db: 
         p = op.Params.model_validate(body.parameters)
         resolved = {}
         for spec in op.inputs:
+            if spec.optional and not body.inputs.get(spec.name):
+                continue
             ds = db.get(Dataset, parse_uuid(body.inputs.get(spec.name, ""), spec.name))
             if ds is None or ds.project_id != project.id or ds.kind != spec.kind:
                 raise OperationValidationError(f"Input '{spec.name}' must be a {spec.kind} dataset of this project")
