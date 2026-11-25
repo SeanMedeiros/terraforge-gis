@@ -292,3 +292,27 @@ See [scientific/seismic.md](scientific/seismic.md).
 5. Grid a channel; *Interpolate log10(value)* is preselected for σa and ρa.
 
 Apparent values describe a homogeneous half-space; they are not a layered model. See [scientific/electromagnetics.md](scientific/electromagnetics.md).
+
+## 21. 3-D geological model
+
+1. *Geology ▸ 3-D geological model builder*. Choose the **DEM**: it defines the model CRS, the elevation of mapped data and the air above ground. The extent and z range are filled from the DEM; set the number of cells.
+2. **Pile**: series youngest first, units youngest first in each series, and the **basement**. The interface points of a unit mark its **base**. Choose whether each series erodes or onlaps older ones. Faults are separate series placed above the series they offset.
+3. **Constraints**:
+   - mapped contacts between unit polygons (*Colours from layer* takes the unit colours);
+   - structural measurements, assigned to one surface and filtered by type;
+   - downhole contacts, mapping logged values to units;
+   - section interpretations, whose lines carry a `unit` property;
+   - fault traces, with dip and dip direction;
+   - contact lines and points.
+4. **Check constraints** lists the points and orientations per surface, the warnings and any blocking problem. **Compute model** is enabled only after a successful check.
+5. The job creates:
+   - the model (panel *3-D models*);
+   - the modelled geological map, as a layer.
+6. **3-D view**:
+   - topography coloured by the modelled map, unit bases, faults, input points and orientations, drillholes;
+   - a block slice along x, y or z;
+   - vertical exaggeration, opacity, PNG export.
+
+   Downloads: VTI (ParaView), OBJ and the exact inputs (JSON). *Edit & recompute* reopens the builder with the same specification.
+
+The model is an interpolation of your data and your pile; review the warnings. See [scientific/geomodel-3d.md](scientific/geomodel-3d.md).

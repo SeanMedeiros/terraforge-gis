@@ -12,6 +12,7 @@ import { BoreholeImportWizard, BoreholesPanel, LogViewer } from './components/Bo
 import { GeophysicsPanel, ProfileViewer } from './components/Geophysics';
 import { ErtImportDialog, ErtPanel, ErtViewer } from './components/ERT';
 import { EmViewer } from './components/EM';
+import { GeoModelBuilder, GeoModelPanel, GeoModelViewer } from './components/GeoModel';
 import { SeismicImportDialog, SeismicPanel, SeismicViewer } from './components/Seismic';
 import { NewSectionDialog, SectionsPanel, SectionViewer, loadSections } from './components/Sections';
 import { LayerPanel } from './components/LayerPanel';
@@ -64,6 +65,8 @@ function DialogHost() {
     case 'seis-view': return <SeismicViewer payload={p} onClose={close} />;
     case 'geo-profile': return <ProfileViewer payload={p} onClose={close} />;
     case 'em-view': return <EmViewer payload={p} onClose={close} />;
+    case 'gm-builder': return <GeoModelBuilder payload={p} onClose={close} />;
+    case 'gm-view': return <GeoModelViewer payload={p} onClose={close} />;
     case 'section-new': return <NewSectionDialog payload={p} onClose={close} />;
     case 'section-view': return <SectionViewer payload={p} onClose={close} />;
     default: return null;
@@ -103,10 +106,11 @@ function Workspace() {
           </div>
           {panels.attributes && <AttributeTable layerId={panels.attributes} />}
         </div>
-        {(panels.processing || panels.history || panels.bookmarks || panels.structural || panels.boreholes || panels.sections || panels.geophysics || panels.ert || panels.seismic) && (
+        {(panels.processing || panels.history || panels.bookmarks || panels.structural || panels.boreholes || panels.sections || panels.geophysics || panels.ert || panels.seismic || panels.geomodels) && (
           <div className="right-dock">
             {panels.ert && <ErtPanel />}
             {panels.seismic && <SeismicPanel />}
+            {panels.geomodels && <GeoModelPanel />}
             {panels.geophysics && <GeophysicsPanel />}
             {panels.sections && <SectionsPanel />}
             {panels.boreholes && <BoreholesPanel />}

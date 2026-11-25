@@ -206,6 +206,26 @@ def main() -> None:
     }).raise_for_status()
     rho_id = job("em.tdem_apparent_resistivity", {"survey": tdem_ds["id"]}, {"method": "halfspace", "output_name": "TDEM ρa — half-space (synthetic)"})
     print(f"EM: FDEM σa {sig_id} (grid {sig_grid}), TDEM ρa {rho_id}")
+
+    # 3-D geological model (GemPy) from the mapped contacts and the foliation/bedding measurements (an interpretation)
+    gm_spec = {"name": "3-D model — metamorphic pile (synthetic)", "extent": [600000, 610000, 7792500, 7800000, -240, 1110], "resolution": [50, 40, 30],
+               "series": [{"name": "Metamorphic pile", "kind": "stratigraphic", "relation": "erode", "units": ["Pmv", "Pms"]}], "basement": "Pmq",
+               "colors": {"Pmq": "#e8d9a8", "Pms": "#b8c9a1", "Pmv": "#7fa58a"},
+               "sources": [{"type": "map_units", "dataset_id": units["id"], "unit_field": "unit_code", "spacing_m": 100},
+                           {"type": "orientations", "dataset_id": struct["id"], "unit": "Pms", "convention": "dip_direction", "azimuth_field": "dip_direction",
+                            "dip_field": "dip", "azimuth_reference": "true_north", "filter_field": "structure_type", "filter_values": ["foliation", "bedding"]}]}
+    r = c.post(f"/api/projects/{pid}/jobs", json={"operation": "geomodel.compute", "inputs": {"dem": dem["id"]}, "parameters": gm_spec})
+    if r.status_code >= 400:
+        sys.exit(f"geomodel rejected: {r.text}")
+    for _ in range(1200):
+        jj = c.get(f"/api/jobs/{r.json()['id']}").json()
+        if jj["status"] in ("succeeded", "failed"):
+            break
+        time.sleep(0.5)
+    if jj["status"] != "succeeded":
+        sys.exit(f"geomodel failed: {jj.get('error')}")
+    gm_id, gm_map_id = jj["output_dataset_ids"]
+    print(f"3-D model {gm_id} (geological map {gm_map_id})")
     sgs = c.get(f"/api/datasets/{sig_grid}").json()["metadata"]["stats"][0]
 
     uniq = c.get(f"/api/datasets/{units['id']}/unique-values", params={"field": "unit_code"}).json()
@@ -246,6 +266,8 @@ def main() -> None:
                          {"min": 0.3, "max": 1, "color": "#ec7014"}, {"min": 1, "max": 10, "color": "#8c2d04"}]),
         ]},
         {"id": uid(), "type": "group", "name": "Geology", "visible": True, "expanded": True, "children": [
+            vec({"id": gm_map_id}, "Modelled geological map (3-D model)", mode="categorized", field="unit", fillOpacity=0.55, strokeWidth=0.4, visible_=False,
+                categories=[{"value": u, "color": col, "label": u} for u, col in gm_spec["colors"].items()]),
             vec(faults, "Faults", mode="fault", fault={"typeField": "fault_type", "certaintyField": "certainty",
                                                        "sideField": "hanging_wall_side", "color": "#c92a2a", "width": 2.4}),
             vec(units, "Geological units", mode="categorized", field="unit_code", fillOpacity=0.55, strokeWidth=0.8,

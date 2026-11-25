@@ -83,6 +83,10 @@ export function MenuBar() {
       { label: 'New geological layer…', action: () => st.openDialog('new-geo-layer'), testId: 'menu-new-geo-layer' },
       { label: 'Structural analysis (stereonet, rose)', action: () => st.togglePanel('structural', true), testId: 'menu-structural' },
       { label: 'Orientation converter…', action: () => st.openDialog('orientation'), testId: 'menu-orientation' },
+      { sep: true, label: '' },
+      { label: '3-D geological model builder…', action: () => st.openDialog('gm-builder', null), testId: 'menu-gm-builder' },
+      { label: '3-D models (view, export, recompute)', action: () => st.togglePanel('geomodels', true), testId: 'menu-gm-panel' },
+      { sep: true, label: '' },
       { label: 'Schema & QC of active layer…', disabled: act?.kind !== 'vector', reason: 'Select a vector layer', action: () => act && st.openDialog('layer-props', { layerId: act.id, tab: 'geology' }) },
     ],
     Geophysics: [

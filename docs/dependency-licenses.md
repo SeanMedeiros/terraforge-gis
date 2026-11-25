@@ -14,7 +14,7 @@ Project license: **AGPL-3.0-or-later** (see `docs/licensing.md` for the rational
 | PROJ (bundled in pyproj wheel) | MIT | |
 | GEOS (bundled in shapely wheel) | LGPL-2.1 | dynamically linked inside the wheel |
 
-## Backend (Python) — 48 packages
+## Backend (Python) — 58 packages
 
 | Package | Version | License | AGPL-compatible |
 |---|---|---|---|
@@ -31,20 +31,25 @@ Project license: **AGPL-3.0-or-later** (see `docs/licensing.md` for the rational
 | discretize | 0.13.0 | MIT License | yes |
 | fastapi | 0.165.0 | MIT | yes |
 | fonttools | 4.67.0 | MIT | yes |
+| gempy | 2026.0.3 | EUPL-1.2 (European Union Public Licence 1.2 (EUPL 1.2)) | yes |
+| gempy_engine | 2026.0.3.post1 | EUPL-1.2 (European Union Public Licence 1.2 (EUPL 1.2)) | yes |
 | GeoAlchemy2 | 0.21.0 | MIT | yes |
 | geoana | 0.9.0 | MIT License | yes |
 | geopandas | 1.2.0 | BSD-3-Clause | yes |
 | h11 | 0.16.0 | MIT (MIT License) | yes |
 | idna | 3.20 | BSD-3-Clause | yes |
+| ImageIO | 2.38.1 | BSD-2-Clause | yes |
 | kiwisolver | 1.5.1 | BSD License | yes |
+| lazy-loader | 0.6 | BSD-3-Clause | yes |
 | libdlf | 0.3.0 | BSD-3-Clause | yes |
 | Mako | 1.4.3 | MIT | yes |
 | MarkupSafe | 3.0.3 | BSD-3-Clause | yes |
 | matplotlib | 3.11.2 | Python Software Foundation License | yes |
+| networkx | 3.7 | BSD-3-Clause | yes |
 | numpy | 2.5.3 | BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0 | yes |
 | opentelemetry-api | 1.45.0 | Apache-2.0 | yes |
 | packaging | 26.3 | Apache-2.0 OR BSD-2-Clause | yes |
-| pandas | 3.0.5 | BSD License | yes |
+| pandas | 2.3.3 | BSD License | yes |
 | pillow | 12.3.0 | MIT-CMU | yes |
 | psycopg | 3.3.9 | LGPL-3.0-only | yes |
 | pydantic | 2.13.5 | MIT | yes |
@@ -54,8 +59,11 @@ Project license: **AGPL-3.0-or-later** (see `docs/licensing.md` for the rational
 | pyparsing | 3.3.3 | MIT | yes |
 | pyproj | 3.8.0 | MIT | yes |
 | python-dateutil | 2.9.0.post0 | Dual License (BSD License; Apache Software License) | yes |
+| python-dotenv | 1.2.3 | BSD-3-Clause | yes |
 | python-multipart | 0.0.32 | Apache-2.0 | yes |
+| pytz | 2026.6 | MIT (MIT License) | yes |
 | rasterio | 1.5.2 | BSD-3-Clause | yes |
+| scikit-image | 0.26.0 | BSD License | yes |
 | scipy | 1.18.1 | BSD License | yes |
 | segyio | 1.9.15 | LGPL-3.0-or-later | yes |
 | shapely | 2.2.0 | BSD-3-Clause | yes |
@@ -63,11 +71,13 @@ Project license: **AGPL-3.0-or-later** (see `docs/licensing.md` for the rational
 | six | 1.17.0 | MIT (MIT License) | yes |
 | SQLAlchemy | 2.1.9 | MIT | yes |
 | starlette | 1.7.0 | BSD-3-Clause | yes |
+| tifffile | 2026.9.20 | BSD-3-Clause | yes |
 | typing-inspection | 0.4.4 | MIT | yes |
 | typing_extensions | 4.16.0 | PSF-2.0 | yes |
+| tzdata | 2026.6 | Apache-2.0 | yes |
 | uvicorn | 0.54.0 | BSD-3-Clause | yes |
 
-## Frontend (JavaScript, production dependencies) — 45 packages
+## Frontend (JavaScript, production dependencies) — 46 packages
 
 | Package | Version | License | AGPL-compatible |
 |---|---|---|---|
@@ -113,6 +123,7 @@ Project license: **AGPL-3.0-or-later** (see `docs/licensing.md` for the rational
 | specificity | 0.4.1 | MIT | yes |
 | svg2pdf.js | 2.9.0 | MIT | yes |
 | svgpath | 2.6.0 | MIT | yes |
+| three | 0.187.0 | MIT | yes |
 | tinyqueue | 3.0.0 | ISC | yes |
 | wkt-parser | 1.9.0 | MIT | yes |
 | zustand | 5.1.0 | MIT | yes |

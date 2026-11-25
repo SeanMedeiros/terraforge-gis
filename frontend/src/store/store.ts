@@ -90,7 +90,7 @@ interface State {
   tool: Tool;
   selection: { layerId: string; ids: number[] } | null;
   edit: EditSession | null;
-  panels: { attributes: string | null; identify: boolean; processing: boolean; history: boolean; bookmarks: boolean; structural: boolean; boreholes: boolean; sections: boolean; geophysics: boolean; ert: boolean; seismic: boolean };
+  panels: { attributes: string | null; identify: boolean; processing: boolean; history: boolean; bookmarks: boolean; structural: boolean; boreholes: boolean; sections: boolean; geophysics: boolean; ert: boolean; seismic: boolean; geomodels: boolean };
   dialog: { kind: string; payload?: unknown } | null;
   toasts: Toast[];
   tileVersion: Record<string, number>;
@@ -188,7 +188,7 @@ export const useStore = create<State>((set, get) => ({
   tool: 'pan',
   selection: null,
   edit: null,
-  panels: { attributes: null, identify: false, processing: false, history: false, bookmarks: false, structural: false, boreholes: false, sections: false, geophysics: false, ert: false, seismic: false },
+  panels: { attributes: null, identify: false, processing: false, history: false, bookmarks: false, structural: false, boreholes: false, sections: false, geophysics: false, ert: false, seismic: false, geomodels: false },
   dialog: null,
   toasts: [],
   tileVersion: {},
@@ -216,7 +216,7 @@ export const useStore = create<State>((set, get) => ({
       selection: null,
       edit: null,
       tool: 'pan',
-      panels: { attributes: null, identify: false, processing: false, history: false, bookmarks: false, structural: false, boreholes: false, sections: false, geophysics: false, ert: false, seismic: false },
+      panels: { attributes: null, identify: false, processing: false, history: false, bookmarks: false, structural: false, boreholes: false, sections: false, geophysics: false, ert: false, seismic: false, geomodels: false },
       jumpRequest: st.view ? { view: st.view, n: jumpSeq++ } : null,
       sections: [],
     });

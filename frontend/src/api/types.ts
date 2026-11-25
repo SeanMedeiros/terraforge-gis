@@ -17,7 +17,7 @@ export interface Dataset {
   id: string;
   project_id: string;
   name: string;
-  kind: 'vector' | 'raster' | 'boreholes' | 'ert' | 'ert_model' | 'seismic';
+  kind: 'vector' | 'raster' | 'boreholes' | 'ert' | 'ert_model' | 'seismic' | 'geomodel';
   data_status: 'raw' | 'corrected' | 'processed' | 'interpreted';
   source_filename: string | null;
   source_format: string | null;
@@ -422,4 +422,28 @@ export interface ErtModel {
   x_nodes: number[]; z_nodes: number[]; rho: (number | null)[][]; coverage: (number | null)[][]; eta: (number | null)[][] | null;
   electrodes: { x: number[]; z: number[] }; observed_rhoa: number[]; predicted_rhoa: number[]; pseudo_x: number[]; median_depth: number[];
   meta: { settings: Record<string, any>; chi2_history: number[]; ip: Record<string, any> | null; warnings: string[]; n_data_used: number; line: Record<string, any>; crs_name: string };
+}
+
+export interface GmSeries { name: string; kind: 'stratigraphic' | 'fault'; relation: 'erode' | 'onlap'; units: string[] }
+export type GmSource =
+  | { type: 'map_units'; dataset_id: string; unit_field: string; spacing_m: number }
+  | { type: 'contact_lines'; dataset_id: string; unit_field?: string | null; unit?: string | null; spacing_m: number }
+  | { type: 'points'; dataset_id: string; unit_field?: string | null; unit?: string | null; z_field?: string | null }
+  | { type: 'orientations'; dataset_id: string; unit: string; convention: 'dip_direction' | 'strike_rhr'; azimuth_field: string; dip_field: string;
+      azimuth_reference: 'true_north' | 'grid_north'; filter_field?: string | null; filter_values: string[] }
+  | { type: 'drillholes'; dataset_id: string; table: string; field: string; mapping: Record<string, string> }
+  | { type: 'section'; section_id: string; unit_property: string; spacing_m: number }
+  | { type: 'fault_traces'; dataset_id: string; fault: string; dip_direction?: number | null; dip?: number | null; azimuth_reference: 'true_north' | 'grid_north';
+      filter_field?: string | null; filter_values: string[]; spacing_m: number };
+export interface GmSpec { name: string; extent: number[]; resolution: number[]; series: GmSeries[]; basement: string; colors: Record<string, string>; sources: GmSource[] }
+export interface GmPreview { ok: boolean; error: string | null; warnings: string[]; constraints: { points: Record<string, number>; orientations: Record<string, number>; by_source: Record<string, number> } | null;
+  points?: { x: number; y: number; z: number; surface: string; source: string }[] }
+export interface GmScene {
+  name: string; extent: number[]; resolution: number[]; cell_size: number[]; units: Record<string, string>; colors: Record<string, string>; crs: string;
+  axes: { x: number[]; y: number[]; z: number[] };
+  surfaces: { name: string; series: string; kind: 'interface' | 'fault'; vertices: number[]; faces: number[] }[];
+  points: { x: number; y: number; z: number; surface: string; source: string }[];
+  orientations: { x: number; y: number; z: number; gx: number; gy: number; gz: number; surface: string; source: string }[];
+  topography: { x: number[]; y: number[]; z: (number | null)[][] } | null;
+  boreholes: { hole_id: string; trace: number[][]; intervals: { unit: string | null; value: unknown; from: number; to: number; xyz: number[][] }[] }[];
 }

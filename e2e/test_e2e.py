@@ -933,3 +933,77 @@ def test_electromagnetics_workflow(page: Page):
     page.locator("[data-testid=em-viewer] button[aria-label=Close]").click()
     page.get_by_test_id("tb-save").click()
     expect(page.get_by_test_id("toast-success").last).to_contain_text("saved")
+
+
+def test_geomodel_workflow(page: Page):
+    """Phase 6: build a 3-D model in the UI from mapped contacts and structural data, check constraints, compute (GemPy),
+    view it in 3-D (surfaces, slice, legend) and get the modelled geological map as a layer."""
+    import httpx
+
+    name = f"E2E 3D model {int(time.time())}"
+    c = httpx.Client(base_url=URL, timeout=120)
+    pid = c.post("/api/projects", json={"name": name, "crs": "EPSG:31983"}).raise_for_status().json()["id"]
+    gpkg = SAMPLES / "synthetic_geology_utm23s.gpkg"
+    for f, body in ((SAMPLES / "synthetic_dem_utm23s.tif", {"name": "DEM 25 m (synthetic)"}),
+                    (gpkg, {"layer": "geological_units", "name": "Geological units (synthetic)"}),
+                    (gpkg, {"layer": "structural_measurements", "name": "Structures (synthetic)"})):
+        u = c.post("/api/uploads", files=[("files", (f.name, f.read_bytes()))]).raise_for_status().json()
+        c.post(f"/api/projects/{pid}/datasets/import", params={"upload_id": u["upload_id"]}, json={"path": u["items"][0]["path"], **body}).raise_for_status()
+    ds = {d["name"]: d for d in c.get(f"/api/projects/{pid}/datasets").json()}
+
+    page.goto(URL)
+    page.locator(".project-open", has_text=name).click()
+    expect(page.get_by_test_id("project-title")).to_contain_text(name)
+    page.get_by_test_id("menu-geology").click()
+    page.get_by_test_id("menu-gm-builder").click()
+    expect(page.get_by_test_id("gm-ext-4")).to_have_value("-240", timeout=15000)  # z range from the DEM statistics
+    page.get_by_test_id("gm-name").fill("Model A (synthetic)")
+    for i, v in enumerate(("32", "24", "20")):
+        page.get_by_test_id(f"gm-res-{i}").fill(v)
+    page.get_by_test_id("gm-series-name-0").fill("Metamorphic pile")
+    page.get_by_test_id("gm-series-units-0").fill("Pmv, Pms")
+    page.get_by_test_id("gm-basement").fill("Pmq")
+    page.get_by_test_id("gm-add-map_units").click()
+    page.get_by_test_id("gm-src-0-ds").select_option(ds["Geological units (synthetic)"]["id"])
+    page.get_by_test_id("gm-src-0-field").select_option("unit_code")
+    page.get_by_test_id("gm-src-0-colours").click()
+    page.get_by_test_id("gm-add-orientations").click()
+    page.get_by_test_id("gm-src-1-ds").select_option(ds["Structures (synthetic)"]["id"])
+    page.get_by_test_id("gm-src-1-unit").select_option("Pms")
+    page.get_by_test_id("gm-src-1-az").select_option("dip_direction")
+    page.get_by_test_id("gm-src-1-dip").select_option("dip")
+    page.get_by_test_id("gm-src-1-ff").select_option("structure_type")
+    page.get_by_test_id("gm-src-1-fv").fill("foliation, bedding")
+    expect(page.get_by_test_id("gm-run")).to_be_disabled()  # constraints must be checked first
+    page.get_by_test_id("gm-preview").click()
+    res = page.get_by_test_id("gm-preview-result")
+    expect(res).to_contain_text("sufficient", timeout=60000)
+    expect(res).to_contain_text("Ng")  # granite not in the pile: stated
+    shot(page, "d1_model_builder")
+    page.get_by_test_id("gm-run").click()
+    expect(page.get_by_test_id("layer-tree")).to_contain_text("geological map (model)", timeout=300000)
+    expect(page.get_by_test_id("gm-panel")).to_contain_text("Model A (synthetic)")
+    page.get_by_test_id("gm-open-view").click()
+    expect(page.get_by_test_id("gm-canvas").locator("canvas")).to_be_visible(timeout=30000)
+    expect(page.get_by_test_id("gm-legend")).to_contain_text("Pmq")
+    page.get_by_test_id("gm-show-slice").check()
+    page.get_by_test_id("gm-slice-axis").select_option("x")
+    page.wait_for_timeout(2500)
+    shot(page, "d2_model_3d")
+    # the canvas really renders (not a blank clear colour)
+    png = page.get_by_test_id("gm-canvas").screenshot()
+    from io import BytesIO
+
+    from PIL import Image
+
+    im = Image.open(BytesIO(png)).convert("RGB")
+    assert len(set(im.getdata())) > 50
+    with page.expect_download() as dl:
+        page.get_by_test_id("gm-png").click()
+    assert Path(dl.value.path()).stat().st_size > 10000
+    page.locator("[data-testid=gm-viewer] button[aria-label=Close]").click()
+    model = next(d for d in c.get(f"/api/projects/{pid}/datasets").json() if d["kind"] == "geomodel")
+    g = model["metadata"]["geomodel"]
+    assert g["colors"]["Pms"] == "#b8c9a1" and g["constraints"]["orientations"]["Pms"] > 30
+    page.get_by_test_id("tb-save").click()
+    expect(page.get_by_test_id("toast-success").last).to_contain_text("saved")

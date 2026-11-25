@@ -124,7 +124,7 @@ Last update: 2026-11-24 (session 8: Phase 5 — resistivity / IP).
 | Sections in project export file, project import and duplication (dataset ids remapped) | ✅ | |
 | Section line overlay on the map (A / A′ labels, corridor) | ☑️ | E2E |
 | Multiple sections side by side, fence diagrams, section-to-3D | ⬜ | Phase 6 |
-| 3D drillhole visualisation | ⬜ | Phase 6 |
+| 3D drillhole visualisation | ☑️ | in the 3-D model viewer, for drillhole sets used as model constraints |
 
 ## Phase 5 — Geophysics
 | Item | Status | Notes |
@@ -176,11 +176,22 @@ Last update: 2026-11-24 (session 8: Phase 5 — resistivity / IP).
 | EM profiles/soundings viewer, per-channel QC, log10 gridding, demo | ☑️ | E2E |
 | 1-D EM inversion, AEM system geometry/waveforms, susceptibility, VCP half-space | ⬜ | |
 
+## Phase 6 — 3-D geological modelling
+| Feature | Status | Notes |
+|---|---|---|
+| Engine audit: GemPy 2026.0.3 / gempy_engine (EUPL-1.2, NumPy backend), LoopStructural (MIT) evaluated | ✅ | AGPL compatibility via the EUPL appendix |
+| Adapter: series (erode/onlap/fault), basement, dense grid, topography (air), geological map, lithology ids | ✅ | analytic planes, fault and unconformity tests |
+| Surface extraction (marching cubes per fault block, unit-contact filter) | ✅ | ≤ 0.05 m on planes; area within 1 % (no holes); no triangle across faults |
+| Constraints: map-unit contacts, contact lines, points, orientations (true→grid), drillhole contacts, section interpretations, fault traces | ✅ | drillhole contact z exact; map agreement 97 % |
+| Preview with refusals/warnings; job with provenance of every source | ✅ | |
+| Outputs: model.npz, VTI, OBJ, inputs.json, modelled geological map layer | ✅ | |
+| UI: builder, models panel, three.js viewer (topography, surfaces, slices, points, orientations, drillholes, V.E., PNG) | ☑️ | E2E (canvas rendering checked) |
+| Uncertainty/stochastic models, finite faults, intrusions, fault–fault relation editor | ⬜ | |
+
 ## Later phases
 | Phase | Status |
 |---|---|
-| 6 3D modelling (GemPy adapter) | ⬜ **next** |
-| 7 Advanced processing, point clouds (PDAL) | ⬜ |
+| 7 Advanced processing, point clouds (PDAL) | ⬜ **next** |
 | 8 Production readiness (auth, backups, packaging) | ⬜ |
 
 ## Deployment

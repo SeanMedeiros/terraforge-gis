@@ -134,6 +134,18 @@ The live, complete OpenAPI documentation is served at **`/api/docs`** (Swagger U
   - `radiometrics.ternary` (inputs `k, th, u`; `{p_low, p_high}`) → RGBA COG, limits in `metadata.ternary`;
   - `radiometrics.grid_ratio` (inputs `numerator, denominator`; `{min_denominator}`).
 
+## 3-D geological model
+- `GET /api/projects/{id}/geomodels/defaults?dem_id=`: extent from the DEM bounds, with the z range from the DEM statistics (−1000 m below the minimum); default resolution.
+- `POST /api/projects/{id}/geomodels/preview?dem_id=` (body: model specification): collects the constraints exactly as the job does. Returns `{ok, error, warnings, constraints: {points, orientations, by_source}, points, orientations}`.
+- Processing `geomodel.compute`:
+  - input `dem`; parameters `{name, extent[6], resolution[3], series[{name, kind: stratigraphic|fault, relation: erode|onlap, units[]}], basement, colors, sources[]}`;
+  - source types: `map_units`, `contact_lines`, `points`, `orientations`, `drillholes`, `section`, `fault_traces`;
+  - outputs a `geomodel` dataset and the modelled geological map (vector).
+- `GET /api/datasets/{id}/geomodel/scene`: axes, units, colours, surfaces (flat vertex/face arrays), inputs, topography, desurveyed drillholes with mapped intervals.
+- `GET /api/datasets/{id}/geomodel/block.bin`: lithology ids as bytes, index i + nx·(j + ny·k); 0 = air.
+- `GET /api/datasets/{id}/geomodel/download/{model.vti|surfaces.obj|inputs.json}`.
+- `GET /api/datasets/{id}/boreholes/values?table=&field=`: distinct values of an interval field, with counts.
+
 ## Electromagnetics
 - Registration: `PUT /api/datasets/{id}/geophysics` with `method = electromagnetics` and `channel_kind ∈ {em_response, apparent_conductivity, apparent_resistivity}`. The `em` block contains:
   - `system: fdem | tdem`;

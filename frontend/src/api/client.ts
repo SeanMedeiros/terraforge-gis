@@ -3,7 +3,7 @@ import type {
   GeoSchema, QcReport, StereonetResult,
   CrsSearchItem, Dataset, FeaturePage, IdentifyResult, OperationDef, ProjectFull, ProjectStateDoc,
   ProjectSummary, Run, UploadResult, InspectItem,
-  EmProfile, EmSounding, ErtModel, ErtPseudo, GeoProfile, GeoQC, GeoSurveyMeta, SectionData, SectionDoc, SectionDisplay, SectionSettings, InterpFeature,
+  EmProfile, EmSounding, GmPreview, GmScene, GmSpec, ErtModel, ErtPseudo, GeoProfile, GeoQC, GeoSurveyMeta, SectionData, SectionDoc, SectionDisplay, SectionSettings, InterpFeature,
 } from './types';
 
 export class ApiError extends Error {
@@ -144,6 +144,12 @@ export const api = {
   geoLines: (datasetId: string) => req<{ line: string; n: number; min: number | null; max: number | null }[]>('GET', `/api/datasets/${datasetId}/geophysics/lines`),
   emProfile: (datasetId: string, line: string | null) => req<EmProfile>('GET', `/api/datasets/${datasetId}/em/profile${q({ line })}`),
   emSounding: (datasetId: string, fid: number) => req<EmSounding>('GET', `/api/datasets/${datasetId}/em/sounding${q({ fid })}`),
+  gmDefaults: (projectId: string, demId: string) => req<{ extent: number[]; resolution: number[]; crs: string }>('GET', `/api/projects/${projectId}/geomodels/defaults${q({ dem_id: demId })}`),
+  gmPreview: (projectId: string, demId: string, spec: GmSpec) => req<GmPreview>('POST', `/api/projects/${projectId}/geomodels/preview${q({ dem_id: demId })}`, spec),
+  gmScene: (datasetId: string) => req<GmScene>('GET', `/api/datasets/${datasetId}/geomodel/scene`),
+  gmBlockUrl: (datasetId: string) => `/api/datasets/${datasetId}/geomodel/block.bin`,
+  gmDownloadUrl: (datasetId: string, name: 'model.vti' | 'surfaces.obj' | 'inputs.json') => `/api/datasets/${datasetId}/geomodel/download/${name}`,
+  bhValues: (datasetId: string, table: string, field: string) => req<{ value: string; count: number }[]>('GET', `/api/datasets/${datasetId}/boreholes/values${q({ table, field })}`),
   importSeismic: (projectId: string, uploadId: string, body: Record<string, unknown>) => req<Dataset>('POST', `/api/projects/${projectId}/seismic/import?upload_id=${uploadId}`, body),
   seismicAxes: (datasetId: string) => req<{ distance_m: number[]; cdp: number[]; dt_ms: number; n_samples: number; domain: 'time' | 'depth' }>('GET', `/api/datasets/${datasetId}/seismic/axes`),
   seismicSpectrum: (datasetId: string, p: Record<string, string | number | null | undefined>) => req<{ frequency_hz: number[]; amplitude_db: number[] }>('GET', `/api/datasets/${datasetId}/seismic/spectrum${q(p)}`),

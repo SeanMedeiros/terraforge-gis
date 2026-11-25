@@ -29,6 +29,9 @@ TerraForge GIS uses the following major open-source components. The complete, ve
 | SciPy | BSD-3-Clause | SciPy developers |
 | SimPEG | MIT | SimPEG developers (Cockett et al., 2015) |
 | discretize, pymatsolver, geoana | MIT | SimPEG developers |
+| GemPy, gempy_engine | EUPL-1.2 | © 2020–2023 The GemPy Engine Developers (used unmodified as libraries; source at github.com/gempy-project) |
+| scikit-image | BSD-3-Clause | the scikit-image team |
+| three.js | MIT | three.js authors |
 | segyio | LGPL-3.0-or-later | Equinor ASA (dynamically linked library; source at github.com/equinor/segyio) |
 | libdlf | BSD-3-Clause (code); filter coefficients CC BY 4.0 — TerraForge uses Key (2009) 201-point J0 filter, © 2009 Kerry Key, for FDEM half-space responses | Dieter Werthmüller and contributors |
 | Pillow | MIT-CMU | Jeffrey A. Clark and contributors |

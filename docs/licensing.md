@@ -21,12 +21,17 @@
 See `dependency-licenses.md`, generated from the installed packages.
 
 - All Python and JavaScript runtime dependencies are permissive or weak-copyleft: MIT, BSD, Apache-2.0, ISC, PSF, MPL-2.0, LGPL-3.0 (psycopg). Each is compatible with AGPL-3.0.
+- **GemPy 2026.0.3 and gempy_engine 2026.0.3.post1** (EUPL-1.2), checked for this exact version at integration time:
+  - TerraForge imports them as unmodified libraries.
+  - EUPL-1.2 Art. 5 and its Appendix list AGPL-3.0 among the compatible licences. A combined work distributed under AGPL-3.0-or-later is therefore permitted.
+  - Their copyright and licence notices are kept (`THIRD_PARTY_NOTICES.md`, the packages' `dist-info`).
+  - They run on the NumPy backend. PyTorch (BSD-3) is optional and not installed.
+- **three.js** (MIT) is used for the 3-D viewer.
 - **PostGIS** (GPL-2.0-or-later) runs inside a separate PostgreSQL server and is accessed over SQL. It is not linked into TerraForge.
 - **Candidate future dependencies**, checked before adoption:
 
 | Library | Licence | Compatibility |
 |---|---|---|
-| GemPy | EUPL-1.2 | GPL-3.0 and AGPL-3.0 are on EUPL's compatibility list. Must be re-verified for the exact version at integration time. |
 | pyGIMLi | Apache-2.0 | compatible with (A)GPL-3 |
 | SimPEG | MIT | compatible |
 | ObsPy | LGPL-3.0 | compatible |
