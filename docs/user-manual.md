@@ -316,3 +316,22 @@ Apparent values describe a homogeneous half-space; they are not a layered model.
    Downloads: VTI (ParaView), OBJ and the exact inputs (JSON). *Edit & recompute* reopens the builder with the same specification.
 
 The model is an interpolation of your data and your pile; review the warnings. See [scientific/geomodel-3d.md](scientific/geomodel-3d.md).
+
+## 22. Point clouds (LAS/LAZ)
+
+1. **Layer ▸ Add data** with a `.las` or `.laz` file. The wizard shows:
+   - the point count;
+   - the LAS version and point format;
+   - the CRS read from the file. If the file has none, select it. A CRS different from the file's is refused.
+
+   The import keeps the original file, computes statistics and adds a **footprint** layer.
+2. **Tools ▸ Point clouds** shows:
+   - density;
+   - the z range;
+   - points per class;
+   - warnings, for example a missing vertical datum.
+3. **3-D view**: colour by elevation, class, intensity or return number. Hide classes, change the point size and vertical exaggeration, export a PNG. The view shows a reproducible subset of at most 1.5 M points and says so.
+4. **Classify ground**: low-noise removal, then the progressive morphological filter. Set the maximum window larger than the largest building. A new LAZ is written: 2 ground, 1 other, 7 low noise.
+5. **Rasterise**: DTM (TIN or IDW of ground points), DSM, height above ground, density or intensity, at the chosen resolution. Cells far from points stay empty.
+
+See [scientific/pointcloud.md](scientific/pointcloud.md).

@@ -10,6 +10,7 @@
 | Delimited text with coordinates | .csv .txt .tsv .xyz | pandas | ✅ | X/Y(/Z) columns chosen in the wizard; the **CRS must be stated** |
 | GeoTIFF / COG | .tif .tiff | GDAL via rasterio | ✅ | converted to a COG working copy (DEFLATE, 256-px blocks, overviews) |
 | Drillhole tables (collar / survey / intervals) | .csv, .txt | pandas | ✅ | separate tables, column mapping, explicit dip convention and units; see scientific/drillholes.md |
+| LAS / LAZ point clouds | .las .laz | laspy + lazrs | ✅ | LAS 1.0–1.4, all point formats; CRS from the WKT/GeoTIFF VLRs (or stated if absent; never re-labelled); original preserved; streamed statistics; see scientific/pointcloud.md |
 | ASCII grid, ERDAS IMG, JPEG2000, VRT, NetCDF, Surfer GRD | .asc .img .jp2 .vrt .nc .grd | GDAL | ⬜ | depends on the drivers in the rasterio wheel |
 
 Behaviour on import:
@@ -29,5 +30,6 @@ Behaviour on import:
 | Shapefile (.zip) | field names longer than 10 characters are shortened **explicitly**; `field_name_mapping.csv` is included |
 | CSV | geometry as WKT; a `.prj` with the CRS is written alongside |
 | GeoTIFF (COG) | rasters, native CRS |
+| LAZ | classified copies of point clouds (all dimensions and VLRs kept) and the original LAS/LAZ |
 
 Every vector export includes a `tf_fid` column (TerraForge feature id) so that features can be traced back.

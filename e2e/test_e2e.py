@@ -1007,3 +1007,57 @@ def test_geomodel_workflow(page: Page):
     assert g["colors"]["Pms"] == "#b8c9a1" and g["constraints"]["orientations"]["Pms"] > 30
     page.get_by_test_id("tb-save").click()
     expect(page.get_by_test_id("toast-success").last).to_contain_text("saved")
+
+
+def test_pointcloud_workflow(page: Page):
+    """Phase 7: import a LAZ through the wizard (CRS from the file), statistics, 3-D view, ground classification,
+    DTM and height-above-ground rasters on the map."""
+    import httpx
+
+    name = f"E2E lidar {int(time.time())}"
+    c = httpx.Client(base_url=URL, timeout=120)
+    pid = c.post("/api/projects", json={"name": name, "crs": "EPSG:31983"}).raise_for_status().json()["id"]
+    page.goto(URL)
+    page.locator(".project-open", has_text=name).click()
+    expect(page.get_by_test_id("project-title")).to_contain_text(name)
+    page.get_by_test_id("tb-import").click()
+    page.get_by_test_id("file-input").set_input_files(str(SAMPLES / "synthetic_lidar_unclassified_utm23s.laz"))
+    expect(page.get_by_test_id("import-pc-note")).to_contain_text("480,000 points", timeout=60000)
+    page.get_by_test_id("do-import").click()
+    expect(page.get_by_test_id("import-summary")).to_be_visible(timeout=120000)
+    page.get_by_test_id("import-close").click()
+    expect(page.get_by_test_id("layer-tree")).to_contain_text("footprint")
+    expect(page.get_by_test_id("pc-summary")).to_contain_text("480,000")
+    expect(page.get_by_test_id("pc-classes")).to_contain_text("unclassified")
+    page.get_by_test_id("pc-classify").click()
+    expect(page.get_by_test_id("pc-dataset").locator("option")).to_have_count(2, timeout=120000)
+    page.get_by_test_id("pc-dataset").select_option(label="synthetic_lidar_unclassified_utm23s — ground classified")
+    expect(page.get_by_test_id("pc-classes")).to_contain_text("low noise")
+    expect(page.get_by_test_id("pc-summary")).to_contain_text("60 low noise")
+    page.get_by_test_id("pc-rasterize").click()
+    expect(page.get_by_test_id("layer-tree")).to_contain_text("DTM 2 m", timeout=120000)
+    page.get_by_test_id("pc-product").select_option("chm")
+    page.get_by_test_id("pc-rasterize").click()
+    expect(page.get_by_test_id("layer-tree")).to_contain_text("CHM 2 m", timeout=120000)
+    page.get_by_test_id("pc-open-view").click()
+    expect(page.get_by_test_id("pc-canvas").locator("canvas")).to_be_visible(timeout=30000)
+    expect(page.get_by_test_id("pc-viewer")).to_contain_text("points shown", timeout=30000)
+    page.get_by_test_id("pc-colour").select_option("class")
+    page.wait_for_timeout(2500)
+    shot(page, "l1_pointcloud_classes")
+    from io import BytesIO
+
+    from PIL import Image
+
+    im = Image.open(BytesIO(page.get_by_test_id("pc-canvas").screenshot())).convert("RGB")
+    cols = set(im.getdata())
+    assert {(160, 82, 45), (189, 189, 189)} <= cols  # ground (#a0522d) and class-1 (#bdbdbd) points actually drawn
+    page.get_by_test_id("pc-class-2").uncheck()  # hide ground: buildings and trees remain
+    page.wait_for_timeout(1500)
+    shot(page, "l2_pointcloud_nonground")
+    page.locator("[data-testid=pc-viewer] button[aria-label=Close]").click()
+    ds = c.get(f"/api/projects/{pid}/datasets").json()
+    dtm = next(d for d in ds if d["name"].endswith("DTM 2 m"))
+    assert dtm["metadata"]["pointcloud_product"]["n_points_used"] > 450000
+    page.get_by_test_id("tb-save").click()
+    expect(page.get_by_test_id("toast-success").last).to_contain_text("saved")

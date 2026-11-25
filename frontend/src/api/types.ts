@@ -17,7 +17,7 @@ export interface Dataset {
   id: string;
   project_id: string;
   name: string;
-  kind: 'vector' | 'raster' | 'boreholes' | 'ert' | 'ert_model' | 'seismic' | 'geomodel';
+  kind: 'vector' | 'raster' | 'boreholes' | 'ert' | 'ert_model' | 'seismic' | 'geomodel' | 'pointcloud';
   data_status: 'raw' | 'corrected' | 'processed' | 'interpreted';
   source_filename: string | null;
   source_format: string | null;
@@ -111,7 +111,8 @@ export interface JsonSchemaProp {
 }
 
 export interface InspectItem {
-  kind: 'vector' | 'raster' | 'table' | 'ert' | 'seismic';
+  kind: 'vector' | 'raster' | 'table' | 'ert' | 'seismic' | 'pointcloud';
+  point_count?: number; version?: string; point_format?: number; mins?: number[]; maxs?: number[]; system_identifier?: string;
   n_traces?: number; n_samples?: number; dt_ms?: number; has_cdp_xy?: boolean; has_source_xy?: boolean; textual_header?: string;
   n_electrodes?: number; n_data?: number; x_range?: [number, number]; has_topography?: boolean;
   file: string;

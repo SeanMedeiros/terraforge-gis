@@ -134,6 +134,16 @@ The live, complete OpenAPI documentation is served at **`/api/docs`** (Swagger U
   - `radiometrics.ternary` (inputs `k, th, u`; `{p_low, p_high}`) → RGBA COG, limits in `metadata.ternary`;
   - `radiometrics.grid_ratio` (inputs `numerator, denominator`; `{min_denominator}`).
 
+## Point clouds
+- Import via `POST /api/projects/{id}/datasets/import?upload_id=` (`.las`/`.laz`; `assign_crs` only if the file has no CRS). This creates a `pointcloud` dataset and a footprint layer.
+- `GET /api/datasets/{id}/pointcloud/preview.bin?max_points=`: little-endian binary.
+  - Header: `uint32 n, float64 ox, float64 oy`.
+  - Then the arrays, in order: `n×float32 x, y` (relative to ox/oy), `n×float32 z`, `n×uint8 class`, `n×uint16 intensity`, `n×uint8 return number`.
+- `GET /api/datasets/{id}/pointcloud/download`: the stored LAS/LAZ.
+- Processing:
+  - `pointcloud.classify_ground`: parameters `{remove_low_noise, low_noise_threshold_m, low_noise_k, cell_m, max_window_m, slope, dh0_m, dh_max_m, keep_existing_classes}`; writes a new LAZ dataset.
+  - `pointcloud.rasterize`: parameters `{product: dtm|dsm|chm|density|intensity, resolution_m, method: tin|idw, classes, max_gap_m}`; writes a raster.
+
 ## 3-D geological model
 - `GET /api/projects/{id}/geomodels/defaults?dem_id=`: extent from the DEM bounds, with the z range from the DEM statistics (−1000 m below the minimum); default resolution.
 - `POST /api/projects/{id}/geomodels/preview?dem_id=` (body: model specification): collects the constraints exactly as the job does. Returns `{ok, error, warnings, constraints: {points, orientations, by_source}, points, orientations}`.

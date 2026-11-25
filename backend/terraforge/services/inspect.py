@@ -24,6 +24,7 @@ RASTER_EXT = {".tif", ".tiff", ".asc", ".nc", ".vrt", ".img", ".grd", ".jp2"}
 TABLE_EXT = {".csv", ".txt", ".xyz", ".tsv"}
 ERT_EXT = {".ohm", ".dat"}  # unified data format (pyGIMLi/BERT)
 SEGY_EXT = {".sgy", ".segy"}
+POINTCLOUD_EXT = {".las", ".laz"}
 SIDE_CAR_ONLY = {".shx", ".dbf", ".prj", ".cpg", ".qix", ".sbn", ".sbx", ".aux", ".xml", ".ovr", ".tfw"}
 
 
@@ -55,7 +56,7 @@ def candidate_files(d: Path) -> list[Path]:
             safe_extract_zip(z, dest, get_settings().max_upload_bytes * 4)
         extracted += sorted(p for p in dest.rglob("*") if p.is_file())
     allf = [p for p in files if p.suffix.lower() != ".zip"] + extracted
-    return [p for p in allf if p.suffix.lower() in VECTOR_EXT | RASTER_EXT | TABLE_EXT | ERT_EXT | SEGY_EXT]
+    return [p for p in allf if p.suffix.lower() in VECTOR_EXT | RASTER_EXT | TABLE_EXT | ERT_EXT | SEGY_EXT | POINTCLOUD_EXT]
 
 
 def json_safe(v: Any) -> Any:
@@ -96,6 +97,8 @@ def classify(path: Path) -> str:
         return "ert"
     if ext in SEGY_EXT:
         return "seismic"
+    if ext in POINTCLOUD_EXT:
+        return "pointcloud"
     if ext == ".json":
         # GeoJSON vs. arbitrary JSON: rely on GDAL to decide
         return "vector"
@@ -236,6 +239,10 @@ def inspect_path(path: Path, layer: str | None = None) -> dict:
             res = inspect_ert(path)
         elif kind == "seismic":
             res = inspect_segy(path)
+        elif kind == "pointcloud":
+            from .pointcloud import inspect_pointcloud
+
+            res = inspect_pointcloud(path)
         else:
             res = inspect_vector(path, layer)
     except (InspectionError, StorageError):

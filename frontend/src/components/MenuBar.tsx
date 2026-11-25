@@ -64,6 +64,7 @@ export function MenuBar() {
       { label: 'Measure distance', action: () => st.setTool('measure-line') },
       { label: 'Measure area', action: () => st.setTool('measure-area') },
       { label: 'Select features', action: () => st.setTool('select') },
+      { label: 'Point clouds (LAS/LAZ): 3-D view, ground, DTM/DSM', action: () => st.togglePanel('pointclouds', true), testId: 'menu-pc-panel' },
       { sep: true, label: '' },
       { label: 'Coordinate transformation…', action: () => st.openDialog('transform') },
       { label: 'Coordinate display settings…', action: () => st.openDialog('coord-settings') },

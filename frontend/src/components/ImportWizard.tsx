@@ -69,6 +69,11 @@ export function ImportWizard({ onClose }: { onClose: () => void }) {
     }
     setResults({ ok, errors });
     if (ok.length) addDatasetsAsLayers(ok);
+    for (const d of ok.filter((x) => x.kind === 'pointcloud')) {
+      const fp = (d.metadata as any).pointcloud?.footprint_layer as string | undefined;
+      if (fp) addDatasetsAsLayers([await api.getDataset(fp)]);
+      st.togglePanel('pointclouds', true);
+    }
     setBusy(false);
     setStep('done');
   };
@@ -110,6 +115,12 @@ export function ImportWizard({ onClose }: { onClose: () => void }) {
                 <p><strong>Resistivity / IP data</strong> (unified data format): {it.n_electrodes} electrodes, {it.n_data} quadripoles{it.has_topography ? ', with topography' : ''}.</p>
                 <p className="small muted">These are not map features: the line must be georeferenced (start point and azimuth) and the conventions stated.</p>
                 <button className="btn primary" onClick={() => { st.openDialog('ert-import', { uploadId: up.upload_id, item: it }); }} data-testid="import-open-ert">Continue in the resistivity/IP import…</button>
+              </div>
+            )}
+            {it.kind === 'pointcloud' && (
+              <div className="box" data-testid="import-pc-note">
+                <p><strong>Point cloud</strong> {it.file}: {fmtNum(it.point_count ?? 0)} points, LAS {it.version}, point format {it.point_format}{it.system_identifier ? ` · ${it.system_identifier}` : ''}.</p>
+                <p className="small muted">The original file is preserved; statistics are computed by streaming and a reproducible subset is kept for the 3-D view. A footprint layer is added to the map.</p>
               </div>
             )}
             {it.kind === 'seismic' && (

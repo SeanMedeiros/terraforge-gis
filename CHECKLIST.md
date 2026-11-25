@@ -63,7 +63,7 @@ Last update: 2026-11-24 (session 8: Phase 5 — resistivity / IP).
 | Hillshade / slope / aspect (Horn) | ✅ | analytic reference tests; block processing equivalence test |
 | Raster reprojection | ✅ | |
 | Vector reprojection | ✅ | compared with pyproj to 1e-10 |
-| Raster calculator, clip, resample, contours | ⬜ | Phase 7 |
+| Raster calculator, clip, resample, contours | ⬜ | Phase 7 (next) |
 
 ## Phase 3 — Geological mapping & structural geology
 | Item | Status | Notes |
@@ -188,10 +188,21 @@ Last update: 2026-11-24 (session 8: Phase 5 — resistivity / IP).
 | UI: builder, models panel, three.js viewer (topography, surfaces, slices, points, orientations, drillholes, V.E., PNG) | ☑️ | E2E (canvas rendering checked) |
 | Uncertainty/stochastic models, finite faults, intrusions, fault–fault relation editor | ⬜ | |
 
+## Phase 7 — Point clouds and advanced processing
+| Feature | Status | Notes |
+|---|---|---|
+| Engine audit: PDAL (native library unavailable) → laspy 2.7 (BSD-2) + lazrs 0.9 (MIT) | ✅ | licence report 0 to review |
+| LAS/LAZ inspection and import: CRS rules, original preserved, streamed statistics, reproducible preview, footprint layer | ✅ | CRS refusals tested |
+| Low-noise outliers (k-NN) and PMF ground filter (Zhang 2003) → new LAZ | ✅ | 60/60 outliers, 0 false positives; 99.998 % ground, 0 % commission |
+| DTM (TIN/IDW), DSM, height above ground, density, intensity rasters | ✅ | DTM RMSE 2.2 cm vs true bare earth |
+| Point-cloud panel and three.js viewer (colour by elevation/class/intensity/return, class filter, V.E., PNG) | ☑️ | E2E (rendering checked) |
+| Vegetation/building classification, high noise, tiling of very large clouds, PDAL pipelines | ⬜ | |
+| Raster calculator, clip, resample, contours | ⬜ | **next** |
+
 ## Later phases
 | Phase | Status |
 |---|---|
-| 7 Advanced processing, point clouds (PDAL) | ⬜ **next** |
+| 7 Advanced raster processing (calculator, clip, resample, contours) | ⬜ **next** |
 | 8 Production readiness (auth, backups, packaging) | ⬜ |
 
 ## Deployment

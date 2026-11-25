@@ -207,6 +207,14 @@ def main() -> None:
     rho_id = job("em.tdem_apparent_resistivity", {"survey": tdem_ds["id"]}, {"method": "halfspace", "output_name": "TDEM ρa — half-space (synthetic)"})
     print(f"EM: FDEM σa {sig_id} (grid {sig_grid}), TDEM ρa {rho_id}")
 
+    # Lidar tile (SYNTHETIC, delivered unclassified): import, ground classification, DTM and height above ground
+    pc = imp(upload(SAMPLES / "synthetic_lidar_unclassified_utm23s.laz"), name="Lidar tile (synthetic)")
+    pc_cl = job("pointcloud.classify_ground", {"cloud": pc["id"]}, {"output_name": "Lidar tile — ground classified (synthetic)"})
+    pc_dtm = job("pointcloud.rasterize", {"cloud": pc_cl}, {"product": "dtm", "resolution_m": 2.0, "output_name": "Lidar DTM 2 m (synthetic)"})
+    pc_chm = job("pointcloud.rasterize", {"cloud": pc_cl}, {"product": "chm", "resolution_m": 2.0, "output_name": "Lidar height above ground 2 m (synthetic)"})
+    pc_fp = pc["metadata"]["pointcloud"]["footprint_layer"]
+    print(f"Lidar: {pc['feature_count']} points, classified {pc_cl}, DTM {pc_dtm}, CHM {pc_chm}")
+
     # 3-D geological model (GemPy) from the mapped contacts and the foliation/bedding measurements (an interpretation)
     gm_spec = {"name": "3-D model — metamorphic pile (synthetic)", "extent": [600000, 610000, 7792500, 7800000, -240, 1110], "resolution": [50, 40, 30],
                "series": [{"name": "Metamorphic pile", "kind": "stratigraphic", "relation": "erode", "units": ["Pmv", "Pms"]}], "basement": "Pmq",
@@ -273,6 +281,13 @@ def main() -> None:
             vec(units, "Geological units", mode="categorized", field="unit_code", fillOpacity=0.55, strokeWidth=0.8,
                 patternField="pattern", patternColor="#4a4a4a",
                 categories=[{"value": u["value"], "color": color.get(u["value"], "#cccccc"), "label": u["value"]} for u in uniq]),
+        ]},
+        {"id": uid(), "type": "group", "name": "Lidar", "visible": True, "expanded": False, "children": [
+            vec({"id": pc_fp}, "Lidar tile footprint", fill="#ffffff", fillOpacity=0.0, stroke="#f08c00", strokeWidth=2),
+            {"id": uid(), "type": "layer", "kind": "raster", "datasetId": pc_chm, "name": "Height above ground (lidar)", "visible": False, "opacity": 0.9,
+             "rasterStyle": {"mode": "pseudocolor", "bands": [1], "cmap": "viridis", "vmin": [0], "vmax": [15], "resampling": "nearest"}},
+            {"id": uid(), "type": "layer", "kind": "raster", "datasetId": pc_dtm, "name": "Lidar DTM 2 m", "visible": False, "opacity": 1,
+             "rasterStyle": {"mode": "pseudocolor", "bands": [1], "cmap": "terrain", "vmin": [dem_stats["p2"]], "vmax": [dem_stats["p98"]], "resampling": "bilinear"}},
         ]},
         {"id": uid(), "type": "group", "name": "Geophysics", "visible": True, "expanded": True, "children": [
             vec({"id": rho_id}, "TDEM soundings (ρa)", pointRadius=4.5, fill="#f59f00", stroke="#1d2a33", strokeWidth=1),

@@ -14,7 +14,7 @@ Project license: **AGPL-3.0-or-later** (see `docs/licensing.md` for the rational
 | PROJ (bundled in pyproj wheel) | MIT | |
 | GEOS (bundled in shapely wheel) | LGPL-2.1 | dynamically linked inside the wheel |
 
-## Backend (Python) — 58 packages
+## Backend (Python) — 60 packages
 
 | Package | Version | License | AGPL-compatible |
 |---|---|---|---|
@@ -40,6 +40,8 @@ Project license: **AGPL-3.0-or-later** (see `docs/licensing.md` for the rational
 | idna | 3.20 | BSD-3-Clause | yes |
 | ImageIO | 2.38.1 | BSD-2-Clause | yes |
 | kiwisolver | 1.5.1 | BSD License | yes |
+| laspy | 2.7.0 | BSD-2-Clause | yes |
+| lazrs | 0.9.0 | MIT | yes |
 | lazy-loader | 0.6 | BSD-3-Clause | yes |
 | libdlf | 0.3.0 | BSD-3-Clause | yes |
 | Mako | 1.4.3 | MIT | yes |

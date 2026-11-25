@@ -600,6 +600,91 @@ def tdem(out: Path, geology_path: Path) -> None:
         "forward_model": "SimPEG Simulation1DLayered, circular loop of equal area", "noise": "3 % + 0.001 pV/(A·m⁴)"}, indent=2))
 
 
+LIDAR_BOX = (603800.0, 604400.0, 7796000.0, 7796400.0)  # 600 m × 400 m inside the DEM
+
+
+def lidar(out: Path, dem_path: Path) -> None:
+    """SYNTHETIC airborne lidar tile (LAS 1.4, point format 6, LAZ), delivered UNCLASSIFIED (class 1).
+
+    Bare earth = the synthetic DEM (bilinear) + 3 cm noise; 2 points/m² uniformly. Six rotated flat-roofed buildings
+    (12–35 m, 5–14 m high: roof returns), 400 trees (crown radius 2–5 m, 6–18 m high: 65 % of the pulses inside a crown
+    return from the canopy, the others reach the ground as last returns) and 60 isolated low outliers 5–25 m below
+    the ground. The true class of every point (2 ground, 5 high vegetation, 6 building, 7 low noise) is stored
+    separately in synthetic_lidar_truth.npz, in point order. CRS EPSG:31983 as an OGC WKT VLR; heights are the DEM's.
+    """
+    import laspy
+    from scipy.ndimage import map_coordinates
+
+    rng = np.random.default_rng(SEED + 31)
+    x0, x1, y0, y1 = LIDAR_BOX
+    n = int((x1 - x0) * (y1 - y0) * 2)
+    x = rng.uniform(x0, x1, n)
+    y = rng.uniform(y0, y1, n)
+    with rasterio.open(dem_path) as d:
+        arr = d.read(1).astype(float)
+        inv = ~d.transform
+    col, row = inv * (x, y)
+    ground = map_coordinates(arr, [row - 0.5, col - 0.5], order=1, mode="nearest")
+    z = ground + rng.normal(0, 0.03, n)
+    cls = np.full(n, 2, np.uint8)
+    ret = np.ones(n, np.uint8)
+    nret = np.ones(n, np.uint8)
+    # buildings
+    bmask = np.zeros(n, bool)
+    for _ in range(6):
+        cx, cy = rng.uniform(x0 + 60, x1 - 60), rng.uniform(y0 + 60, y1 - 60)
+        w, l, h, a = rng.uniform(12, 35), rng.uniform(12, 35), rng.uniform(5, 14), rng.uniform(0, np.pi)
+        u = (x - cx) * np.cos(a) + (y - cy) * np.sin(a)
+        v = -(x - cx) * np.sin(a) + (y - cy) * np.cos(a)
+        inside = (np.abs(u) < w / 2) & (np.abs(v) < l / 2) & ~bmask
+        if inside.any():
+            z[inside] = ground[inside].min() + h + rng.normal(0, 0.03, inside.sum())
+            cls[inside] = 6
+            bmask |= inside
+    # trees
+    tx, ty = rng.uniform(x0, x1, 400), rng.uniform(y0, y1, 400)
+    from scipy.spatial import cKDTree
+
+    tree = cKDTree(np.column_stack([tx, ty]))
+    R = rng.uniform(2, 5, 400)
+    H = rng.uniform(6, 18, 400)
+    dist, it = tree.query(np.column_stack([x, y]), k=1)
+    in_crown = (dist < R[it]) & ~bmask
+    hit = in_crown & (rng.random(n) < 0.65)
+    frac = (dist / R[it]) ** 2
+    z[hit] = ground[hit] + H[it][hit] * (1 - 0.6 * frac[hit]) * rng.uniform(0.6, 1.0, hit.sum())
+    cls[hit] = 5
+    nret[in_crown] = 2
+    ret[in_crown & ~hit] = 2
+    # isolated low outliers
+    low = rng.choice(np.where(cls == 2)[0], 60, replace=False)
+    z[low] = ground[low] - rng.uniform(5, 25, 60)
+    cls[low] = 7
+    inten = {2: 800, 5: 350, 6: 1500, 7: 200}
+    intensity = np.array([inten[c] for c in (2, 5, 6, 7)])[np.searchsorted([2, 5, 6, 7], cls)] + rng.normal(0, 60, n)
+    order = np.argsort(x + 1e-3 * y, kind="stable")  # flight-line-like ordering
+    hdr = laspy.LasHeader(point_format=6, version="1.4")
+    hdr.offsets = [x0, y0, 0.0]
+    hdr.scales = [0.01, 0.01, 0.01]
+    from pyproj import CRS as _CRS
+
+    hdr.add_crs(_CRS.from_user_input(CRS))
+    hdr.system_identifier = "TerraForge SYNTHETIC"
+    hdr.generating_software = "make_sample_data.py"
+    las = laspy.LasData(hdr)
+    las.x, las.y, las.z = x[order], y[order], z[order]
+    las.intensity = np.clip(intensity[order], 0, 65535).astype(np.uint16)
+    las.return_number = ret[order]
+    las.number_of_returns = nret[order]
+    las.classification = np.ones(n, np.uint8)  # delivered unclassified
+    las.gps_time = np.arange(n, dtype=float) * 1e-5
+    las.point_source_id = np.ones(n, np.uint16)
+    las.write(out / "synthetic_lidar_unclassified_utm23s.laz")
+    np.savez_compressed(out / "synthetic_lidar_truth.npz", classification=cls[order],
+                        note=np.array("SYNTHETIC truth: class per point in file order (2 ground, 5 high vegetation, 6 building, 7 low noise); "
+                                      "the bare earth is synthetic_dem_utm23s.tif (bilinear)"))
+
+
 def seismic(out: Path, geology_path: Path) -> None:
     """SYNTHETIC post-stack 2-D seismic line (SEG-Y rev 1, IEEE float) along section A–A' of the demo.
 
@@ -680,6 +765,7 @@ def main() -> None:
     seismic(out, g)
     fdem(out, g)
     tdem(out, g)
+    lidar(out, out / "synthetic_dem_utm23s.tif")
     write_readme(out)
     print(f"Synthetic sample data written to {out}")
 
@@ -722,6 +808,10 @@ def write_readme(out: Path) -> None:
         "the moment in pV/(A·m⁴), gates G01–G20 from 0.01 to 2 ms; two-layer earth (50 ohm.m regolith 15–35 m over the mapped bedrock, "
         "conductive fault zone) forward-modelled with SimPEG 1-D; noise 3 % + 0.001. System: synthetic_tdem_system.json; model: "
         "synthetic_tdem_model_truth.csv |\n"
+        "| synthetic_lidar_unclassified_utm23s.laz | airborne lidar tile (LAS 1.4, point format 6, LAZ), 480 000 points (2/m²) over "
+        "600 m × 400 m inside the DEM, delivered UNCLASSIFIED: bare earth = the synthetic DEM + 3 cm noise, six flat-roofed buildings, "
+        "400 trees (crown and ground returns), 60 isolated low outliers; CRS EPSG:31983 as a WKT VLR. The true class of every point "
+        "is in synthetic_lidar_truth.npz (file order) |\n"
         "| synthetic_gravity_model_truth.csv | the geological and regional gravity (mGal) used to build the survey, for validating reductions |\n\n"
         "License: CC0-1.0 (public domain dedication).\n"
     )

@@ -468,6 +468,10 @@ def import_from_upload(db: Session, project: Project, upload_id: str, req) -> Da
     if not path.is_file():
         raise ImportErrorTF("File not found in upload")
     kind = classify(path)
+    if kind == "pointcloud":
+        from .pointcloud import import_pointcloud
+
+        return import_pointcloud(db, project, path, name=req.name, assign_crs=req.assign_crs, upload_id=upload_id)
     if kind == "raster":
         return import_raster(db, project, path, name=req.name, assign_crs=req.assign_crs, upload_id=upload_id)
     if kind == "table":
