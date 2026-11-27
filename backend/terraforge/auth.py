@@ -77,6 +77,8 @@ _READ_ONLY_POST = [re.compile(p) for p in (
     rf"^/api/projects/{_UUID}/geomodels/preview$",
     rf"^/api/projects/{_UUID}/jobs/validate$",
     rf"^/api/projects/{_UUID}/duplicate$",  # reads the source; the copy belongs to the caller
+    rf"^/api/datasets/{_UUID}/boreholes/variogram/(experimental|map)$",
+    rf"^/api/projects/{_UUID}/variograms/fit$",
 )]
 _OWNER_ONLY = [
     (re.compile(rf"^/api/projects/{_UUID}$"), {"DELETE"}),

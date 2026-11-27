@@ -196,6 +196,19 @@ See [scientific/drillholes.md](scientific/drillholes.md).
     - The top-cut proposal follows Parrish's rule and is only a starting point. *Composite with this top-cut…* opens
       the compositing dialog with the cap filled in.
     - Each chart can be exported as SVG; the whole result as JSON.
+12. **Variography**: *Variography…* in the drillhole panel.
+    - Choose the table (composite tables are proposed first, with their domain), the field and the domain value, an
+      optional top-cut, and which pairs to use.
+    - Set the model rotation (azimuth, dip, rake of the major axis; the axis directions are shown below), then
+      *Model axes* to compute variograms along the three axes. Directions, tolerances, bandwidths and the lag can be
+      edited.
+    - *Compute variograms* draws each direction with the model curve. Point size shows the number of pairs, and the
+      dashed line is the data variance.
+    - *Compute map* draws a variogram map in a chosen plane with the model range ellipses.
+    - *Fit sills and ranges* fits the nugget, sills and ranges (each can be fixed). The warnings say when a range has
+      no data along its axis, when a parameter reached its bound, or when the sill is far from the variance.
+    - *Save version* stores the model, the experimental variograms and the fit under a name. Saving again adds a
+      version, and *Load* restores a saved model.
 
 ## 14. Geological cross-sections
 

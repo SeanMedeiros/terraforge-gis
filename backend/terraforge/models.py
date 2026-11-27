@@ -283,6 +283,27 @@ class Section(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
 
+class VariogramModel(Base):
+    """A saved variogram model. Saving under an existing name adds a new version; versions are never overwritten."""
+
+    __tablename__ = "variogram_models"
+    __table_args__ = (UniqueConstraint("project_id", "name", "version", name="uq_variogram_name_version"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=new_uuid)
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(255))
+    version: Mapped[int] = mapped_column(Integer)
+    dataset_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("datasets.id", ondelete="SET NULL"), nullable=True)
+    source: Mapped[dict] = mapped_column(JSONB)  # table, field, domain, value handling, data summary
+    model: Mapped[dict] = mapped_column(JSONB)  # nugget, structures, rotation, axis vectors
+    experimental: Mapped[dict] = mapped_column(JSONB)  # directional variograms and their parameters
+    fit: Mapped[dict | None] = mapped_column(JSONB, nullable=True)  # fit settings and statistics
+    notes: Mapped[str] = mapped_column(Text, default="")
+    created_by: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    software_version: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 # ---------------------------------------------------------------- authentication, authorisation, audit
 
 

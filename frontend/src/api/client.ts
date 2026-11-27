@@ -118,6 +118,16 @@ export const api = {
     req<{ coordinates: number[][]; pipeline: string; accuracy_m: number | null; source_crs: string; target_crs: string }>('POST', '/api/crs/transform', { source_crs, target_crs, coordinates }),
 
   operations: () => req<OperationDef[]>('GET', '/api/processing/operations'),
+  vgExperimental: (datasetId: string, body: Record<string, unknown>) =>
+    req<import('../components/Variography').ExperimentalResult>('POST', `/api/datasets/${datasetId}/boreholes/variogram/experimental`, body),
+  vgMap: (datasetId: string, body: Record<string, unknown>) =>
+    req<import('../components/Variography').MapResult>('POST', `/api/datasets/${datasetId}/boreholes/variogram/map`, body),
+  vgFit: (projectId: string, body: Record<string, unknown>) =>
+    req<import('../components/Variography').FitResult>('POST', `/api/projects/${projectId}/variograms/fit`, body),
+  vgList: (projectId: string) => req<import('../components/Variography').SavedModel[]>('GET', `/api/projects/${projectId}/variograms`),
+  vgSave: (projectId: string, body: Record<string, unknown>) => req<import('../components/Variography').SavedModel>('POST', `/api/projects/${projectId}/variograms`, body),
+  vgVersions: (id: string) => req<import('../components/Variography').SavedModel[]>('GET', `/api/variograms/${id}/versions`),
+  vgDelete: (id: string) => req<void>('DELETE', `/api/variograms/${id}`),
   validateJob: (projectId: string, operation: string, inputs: Record<string, string>, parameters: Record<string, unknown>) =>
     req<{ valid: boolean; errors: string[]; warnings: string[] }>('POST', `/api/projects/${projectId}/jobs/validate`, { operation, inputs, parameters }),
   submitJob: (projectId: string, operation: string, inputs: Record<string, string>, parameters: Record<string, unknown>) =>

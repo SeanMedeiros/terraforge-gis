@@ -219,6 +219,19 @@ State-changing cookie requests must come from the same origin.
 - `GET /api/datasets/{id}/boreholes/stats?table=&field=`: exploratory statistics (read-only).
   - **Optional parameters**: `domain_table`, `domain_field`, `weighting` (length|count), `bdl`, `negative_is_bdl`, `lag`, `n_lags`, `bins`, `log_histogram`.
   - **Response**: `counts`, `parameters` (incl. the lag used) and, per domain in `groups` (plus `All`): `describe`, `histogram`, `probability`, `deciles`, `top_cut`, `caps`, `variogram`.
+- **Variography** (the three POSTs below are read-only):
+  - `POST /api/datasets/{id}/boreholes/variogram/experimental`
+    - body: `{table, field, domain_table?, domain_field?, domain_value?, bdl, negative_is_bdl, top_cut?, directions[{azimuth, dip, angle_tol, bandwidth?, label}], lag?, n_lags, lag_tol, pairs (all|between_holes|within_holes)}`;
+    - returns `{directions[{…, lags[{lag, h, pairs, gamma}]}], lag, data{n, mean, variance, holes, unit}, counts}`.
+  - `POST /api/datasets/{id}/boreholes/variogram/map`
+    - body: data fields plus `plane` (horizontal|vertical_ns|vertical_ew|major_semi|major_minor|semi_minor), `azimuth`, `dip`, `rake`, `cell?`, `n_cells`, `plane_tol?`;
+    - returns `{gamma[v][u], pairs, cell, n_cells}`.
+  - `POST /api/projects/{pid}/variograms/fit`
+    - body: `{experimental, model{nugget, structures[{type, sill, ranges[3]}], azimuth, dip, rake}, fix_nugget, fix_sills, fix_ranges, weighting (pairs|cressie), min_pairs, data_variance?, evaluate_only}`;
+    - returns `{model (with axes), weighted_rmse, relative_rmse, warnings, ranges_fitted, curves}`.
+  - Versioned models:
+    - `GET` and `POST /api/projects/{pid}/variograms`: list the latest version per name with its version count, or save a new version;
+    - `GET /api/variograms/{id}`, `GET /api/variograms/{id}/versions`, `DELETE /api/variograms/{id}` (one version).
 - Processing `borehole.composite`: input `boreholes`.
   - **Parameters**:
     - `table`, `output_table`, `fields[{name, top_cut?}]`;

@@ -131,3 +131,9 @@ The LAS originals are stored in `datasets/<borehole dataset>/logs/<log set>/`.
 
 `datasets.kind` is `varchar(32)`. The kinds are vector, raster, boreholes, ert, ert_model, seismic, geomodel,
 geomodel_uncertainty and pointcloud.
+
+## Variogram models (migration 0011)
+
+`variogram_models` holds saved variogram models: `id`, `project_id` (cascade), `name`, `version` (unique per project
+and name), `dataset_id` (set null), `source`, `model`, `experimental`, `fit` (JSONB), `notes`, `created_by`,
+`software_version` and `created_at`. Saving under an existing name inserts a new version; rows are never updated.

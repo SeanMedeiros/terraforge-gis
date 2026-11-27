@@ -34,10 +34,10 @@ def _majority_domain(f: float, t: float, doms: list[tuple[float, float, str]]) -
     return best[0], len(acc) > 1
 
 
-def grade_statistics(db: Session, ds: Dataset, *, table: str, field: str, domain_table: str | None = None,
-                     domain_field: str | None = None, weighting: str = "length", bdl: str = "half",
-                     negative_is_bdl: bool = True, lag: float | None = None, n_lags: int = 20, bins: int = 30,
-                     log_histogram: bool = True) -> dict:
+def load_values(db: Session, ds: Dataset, *, table: str, field: str, domain_table: str | None = None,
+                domain_field: str | None = None, bdl: str = "half", negative_is_bdl: bool = True,
+                weighting: str = "length") -> tuple[list[tuple], dict, dict]:
+    """Numeric values of one interval field: ([(hole_id, from, to, value, domain, collar_id)], counts, tables)."""
     meta = ds.metadata_ or {}
     tables = meta.get("tables", {})
     if table not in tables:
@@ -93,10 +93,19 @@ def grade_statistics(db: Session, ds: Dataset, *, table: str, field: str, domain
                 counts["straddling_domain_boundary"] += straddle
             if dom is None:  # still part of "All"; excluded from the per-domain groups
                 counts["no_domain"] += 1
-        recs.append((by_id[cid], f, t, pv.value, dom))
+        recs.append((by_id[cid], f, t, pv.value, dom, cid))
     if not recs:
         raise StatsError("No numeric values in this field")
-    lengths_all = [t - f for _, f, t, _, _ in recs]
+    return recs, counts, tables
+
+
+def grade_statistics(db: Session, ds: Dataset, *, table: str, field: str, domain_table: str | None = None,
+                     domain_field: str | None = None, weighting: str = "length", bdl: str = "half",
+                     negative_is_bdl: bool = True, lag: float | None = None, n_lags: int = 20, bins: int = 30,
+                     log_histogram: bool = True) -> dict:
+    recs, counts, tables = load_values(db, ds, table=table, field=field, domain_table=domain_table, domain_field=domain_field,
+                                       bdl=bdl, negative_is_bdl=negative_is_bdl, weighting=weighting)
+    lengths_all = [r[2] - r[1] for r in recs]
     lag_used = float(lag) if lag else float(statistics.median(lengths_all))
 
     groups: dict[str, list] = {"All": recs}

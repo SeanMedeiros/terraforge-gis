@@ -1446,3 +1446,59 @@ def test_grade_statistics_workflow(page: Page):
         expect(page.get_by_test_id("comp-f-Au_ppm")).to_be_checked()
     else:
         expect(page.get_by_test_id("gs-proposal")).to_contain_text("no cap indicated")
+
+
+def test_variography_workflow(page: Page):
+    """Directional variograms of composites in one domain, model fit, variogram map, versioned save."""
+    import httpx
+
+    name = f"E2E variography {int(time.time())}"
+    pid = _api_seed_assay_project(name)
+    c = httpx.Client(base_url=URL, timeout=120)
+    bh = next(d for d in c.get(f"/api/projects/{pid}/datasets").json() if d["kind"] == "boreholes")
+    job = c.post(f"/api/projects/{pid}/jobs", json={"operation": "borehole.composite", "inputs": {"boreholes": bh["id"]}, "parameters": {
+        "table": "assay", "output_table": "comp_4m", "fields": [{"name": "Au_ppm"}], "length": 4,
+        "domain_table": "lithology", "domain_field": "UNIT"}}).raise_for_status().json()
+    for _ in range(120):
+        if c.get(f"/api/jobs/{job['id']}").json()["status"] in ("succeeded", "failed"):
+            break
+        time.sleep(0.5)
+    open_app(page)
+    page.locator(".project-open", has_text=name).click()
+    expect(page.get_by_test_id("project-title")).to_contain_text(name)
+    page.get_by_test_id("menu-drillholes").click()
+    page.get_by_test_id("menu-bh-panel").click()
+    page.get_by_test_id("bh-vario").click()
+    expect(page.get_by_test_id("vg-dialog")).to_be_visible()
+    expect(page.get_by_test_id("vg-table")).to_have_value("comp_4m")  # composites are proposed first, with their domain
+    expect(page.get_by_test_id("vg-domvalue")).to_be_visible(timeout=10000)
+    page.get_by_test_id("vg-domvalue").select_option("Pms")
+    # orient the model along the holes (≈ 300°/60°) and use its axes as directions
+    page.get_by_test_id("vg-az").fill("300")
+    page.get_by_test_id("vg-dip").fill("60")
+    expect(page.get_by_test_id("vg-axes")).to_contain_text("major 300.0°/60.0°")
+    page.get_by_test_id("vg-use-axes").click()
+    page.get_by_test_id("vg-dir-1-angle_tol").fill("45")
+    page.get_by_test_id("vg-dir-2-angle_tol").fill("45")
+    page.get_by_test_id("vg-compute").click()
+    expect(page.get_by_test_id("vg-data")).to_contain_text("values in", timeout=20000)
+    expect(page.get_by_test_id("vg-plot-major")).to_be_visible()
+    assert page.get_by_test_id("vg-plot-major").locator("circle").count() >= 5
+    page.get_by_test_id("vg-fit").click()
+    expect(page.get_by_test_id("vg-fit-info")).to_contain_text("weighted RMSE", timeout=20000)
+    # two Pms holes about a kilometre apart: no pairs across holes at these lags, so only the down-hole range is fitted
+    expect(page.get_by_test_id("vg-fit-info")).to_contain_text("Ranges fitted: major")
+    expect(page.get_by_test_id("vg-fit-warning").first).to_contain_text("not fitted")
+    page.get_by_test_id("vg-plane").select_option("vertical_ew")
+    page.get_by_test_id("vg-map-compute").click()
+    expect(page.get_by_test_id("vg-map")).to_be_visible(timeout=20000)
+    page.get_by_test_id("vg-name").fill("Au Pms composites")
+    page.get_by_test_id("vg-save").click()
+    expect(page.get_by_test_id("vg-saved")).to_contain_text("v1", timeout=10000)
+    page.get_by_test_id("vg-save").click()
+    expect(page.get_by_test_id("vg-saved")).to_contain_text("v2 of 2", timeout=10000)
+    shot(page, "e5_variography")
+    saved = c.get(f"/api/projects/{pid}/variograms").json()
+    assert saved[0]["name"] == "Au Pms composites" and saved[0]["source"]["domain_value"] == "Pms"
+    assert saved[0]["model"]["axes"]["major"]["azimuth"] == pytest.approx(300) and saved[0]["fit"]["weighted_rmse"] >= 0
+    page.keyboard.press("Escape")

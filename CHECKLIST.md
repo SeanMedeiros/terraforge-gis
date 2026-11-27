@@ -6,7 +6,7 @@ Legend:
 - 🟡 partial (limits noted).
 - ⬜ not started.
 
-Last update: 2026-11-25 (session 18: grade statistics).
+Last update: 2026-11-26 (session 19: 3-D variography).
 
 ## Phase 0–1 — Environment & architecture
 | Item | Status | Notes |
@@ -117,7 +117,8 @@ Last update: 2026-11-25 (session 18: grade statistics).
 | Drillhole editing: collar / survey / interval corrections, add and delete holes; reason required; history with before/after; optimistic concurrency; re-desurvey, revalidation and in-place update of derived layers; dataset → `corrected`; originals untouched | ✅ | API + E2E (gap fixed, collar raised exactly) |
 | Downhole compositing: fixed length (4 residual rules) or per domain, never crossing domains (any categorical interval field), length or mass weighting, coverage threshold, unsampled = missing/zero, <DL (½DL, DL, 0, missing), top-cut, accumulation balance; derived read-only table + map layer; stale flag after edits; replace in place | ✅ | hand-computed cases; conservation over random series (1e-10); independent pandas reference on synthetic holes; API + E2E |
 | Grade statistics by domain (samples or composites): length-weighted moments/quantiles, histogram, log-probability plot with lognormal fit, Parrish decile analysis, top-cut proposal (top percentile = 10 % of capped metal) and cap table, downhole experimental variogram with nugget estimate; SVG/JSON export; proposal → compositing dialog | ✅ | hand cases; lognormal recovery; analytic variograms (nugget, exponential, nugget+exponential); API vs source CSV; E2E |
-| LAS 3.0 / DLIS, bulk edits, revert-to-revision, 3-D directional variograms and model fitting, declustering | ⬜ | |
+| 3-D variography: directional experimental variograms of desurveyed interval centres (angle tolerance, bandwidth, lag tolerance, pair restriction by hole), variogram maps in 6 planes with model range ellipses, nested anisotropic models (sph/exp/gau, documented rotation convention), weighted least-squares fit with identifiability and bound warnings, versioned saved models | ✅ | exact lattice cases; known anisotropic model recovered from simulated Gaussian fields; rotated-model recovery; TS mirror cross-checked; API + E2E |
+| LAS 3.0 / DLIS, bulk edits, revert-to-revision, declustering, kriging into block models | ⬜ | |
 | Sections data model (line in a projected CRS, width, data selection, display, interpretation), migration 0005 | ✅ | |
 | Section line drawn on the map (polylines with bends), CRS chosen explicitly (projected, metres) | ✅ | API + E2E |
 | Chainage / signed offset projection, end exclusion, polyline sections | ✅ | checked against shapely on random points |
