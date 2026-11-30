@@ -2,7 +2,7 @@
 
 **Open-source GIS for geology and geophysics.** A self-hosted web GIS (React + MapLibre, FastAPI + PostGIS + GDAL/PROJ) aimed at geological surveys, universities, consultancies and exploration teams.
 
-> Status: **v0.20 — GIS core (Phase 2), geological mapping, structural geology and map layouts (Phase 3), drillholes with downhole logs and editing, and geological cross-sections (Phase 4), magnetics, gravity, resistivity/IP, radiometrics, 2-D seismic display and electromagnetics (Phase 5), 3-D implicit geological modelling (Phase 6), lidar point clouds and raster tools (Phase 7), and production readiness (Phase 8): multi-user accounts with private projects and roles, an audit log, verified Docker Compose deployment, and checksummed backup/restore.** See [CHECKLIST.md](CHECKLIST.md) for the honest, per-feature status.
+> Status: **v0.21 — GIS core (Phase 2), geological mapping, structural geology and map layouts (Phase 3), drillholes with downhole logs and editing, and geological cross-sections (Phase 4), magnetics, gravity, resistivity/IP, radiometrics, 2-D seismic display and electromagnetics (Phase 5), 3-D implicit geological modelling (Phase 6), lidar point clouds and raster tools (Phase 7), and production readiness (Phase 8): multi-user accounts with private projects and roles, an audit log, verified Docker Compose deployment, and checksummed backup/restore.** See [CHECKLIST.md](CHECKLIST.md) for the honest, per-feature status.
 
 ![Demo project (synthetic data)](docs/img/demo-project.png)
 
@@ -85,6 +85,11 @@
     - weighted fitting that reports what the data cannot constrain;
     - versioned saved models;
     - validated by recovering a known model from simulated Gaussian fields.
+  - **Block models by kriging** (ordinary/simple):
+    - saved variogram versions, anisotropic search and block discretisation;
+    - kriging variance, slope of regression and kriging efficiency;
+    - cross-validation;
+    - 3-D block viewer, swath plots, cut-off curve and CSV/VTI export.
 - **Geological cross-sections**:
   - Section lines drawn on the map (with bends), in an explicit projected CRS, with a projection corridor.
   - DEM profile (bilinear; NoData gaps kept).
@@ -188,9 +193,9 @@ Details: [docs/installation.md](docs/installation.md) · Development: [docs/deve
 
 | Suite | Command | Count |
 |---|---|---|
-| Backend (real PostGIS) | `cd backend && pytest` | 287 |
+| Backend (real PostGIS) | `cd backend && pytest` | 295 |
 | Frontend unit | `cd frontend && npm test` | 64 |
-| Browser end-to-end | `pytest e2e/` (server running; the multi-user test starts its own) | 20 workflows (GIS core, geology, layouts, drillholes, downhole logs, drillhole editing, compositing, grade statistics, variography, cross-sections, magnetics, gravity, resistivity/IP, radiometrics, seismic, electromagnetics, 3-D model, point clouds, raster tools, multi-user accounts and sharing); fails on any CSP violation |
+| Browser end-to-end | `pytest e2e/` (server running; the multi-user test starts its own) | 21 workflows (GIS core, geology, layouts, drillholes, downhole logs, drillhole editing, compositing, grade statistics, variography, block models, cross-sections, magnetics, gravity, resistivity/IP, radiometrics, seismic, electromagnetics, 3-D model, point clouds, raster tools, multi-user accounts and sharing); fails on any CSP violation |
 
 The scientific tests check numbers, not just that code runs. Examples:
 - The UTM central meridian on the equator must land at exactly (500000, 10000000).

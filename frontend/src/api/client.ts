@@ -118,6 +118,9 @@ export const api = {
     req<{ coordinates: number[][]; pipeline: string; accuracy_m: number | null; source_crs: string; target_crs: string }>('POST', '/api/crs/transform', { source_crs, target_crs, coordinates }),
 
   operations: () => req<OperationDef[]>('GET', '/api/processing/operations'),
+  bmSamples: (id: string) => req<{ x: number[]; y: number[]; z: number[]; value: number[]; hole: string[] }>('GET', `/api/datasets/${id}/blockmodel/samples`),
+  bmSwath: <T,>(id: string, axis: string, bands = 15) => req<T>('GET', `/api/datasets/${id}/blockmodel/swath${q({ axis, bands })}`),
+  bmCutoff: <T,>(id: string, n = 30) => req<T>('GET', `/api/datasets/${id}/blockmodel/cutoff${q({ n })}`),
   vgExperimental: (datasetId: string, body: Record<string, unknown>) =>
     req<import('../components/Variography').ExperimentalResult>('POST', `/api/datasets/${datasetId}/boreholes/variogram/experimental`, body),
   vgMap: (datasetId: string, body: Record<string, unknown>) =>

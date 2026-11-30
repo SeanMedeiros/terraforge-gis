@@ -6,7 +6,7 @@ Legend:
 - 🟡 partial (limits noted).
 - ⬜ not started.
 
-Last update: 2026-11-26 (session 19: 3-D variography).
+Last update: 2026-11-30 (session 20: kriging into block models; CI).
 
 ## Phase 0–1 — Environment & architecture
 | Item | Status | Notes |
@@ -118,7 +118,8 @@ Last update: 2026-11-26 (session 19: 3-D variography).
 | Downhole compositing: fixed length (4 residual rules) or per domain, never crossing domains (any categorical interval field), length or mass weighting, coverage threshold, unsampled = missing/zero, <DL (½DL, DL, 0, missing), top-cut, accumulation balance; derived read-only table + map layer; stale flag after edits; replace in place | ✅ | hand-computed cases; conservation over random series (1e-10); independent pandas reference on synthetic holes; API + E2E |
 | Grade statistics by domain (samples or composites): length-weighted moments/quantiles, histogram, log-probability plot with lognormal fit, Parrish decile analysis, top-cut proposal (top percentile = 10 % of capped metal) and cap table, downhole experimental variogram with nugget estimate; SVG/JSON export; proposal → compositing dialog | ✅ | hand cases; lognormal recovery; analytic variograms (nugget, exponential, nugget+exponential); API vs source CSV; E2E |
 | 3-D variography: directional experimental variograms of desurveyed interval centres (angle tolerance, bandwidth, lag tolerance, pair restriction by hole), variogram maps in 6 planes with model range ellipses, nested anisotropic models (sph/exp/gau, documented rotation convention), weighted least-squares fit with identifiability and bound warnings, versioned saved models | ✅ | exact lattice cases; known anisotropic model recovered from simulated Gaussian fields; rotated-model recovery; TS mirror cross-checked; API + E2E |
-| LAS 3.0 / DLIS, bulk edits, revert-to-revision, declustering, kriging into block models | ⬜ | |
+| Block models by ordinary/simple kriging with a saved variogram version: regular grid, optional restriction to 3-D geological-model units, anisotropic search (min/max, max per hole), block discretisation, kriging variance, slope of regression, kriging efficiency, LOO cross-validation; 3-D block viewer with cut-off and clipping, swath plots, cut-off curve; CSV/VTI | ✅ | exactness; independent variogram-form solver (1e-9); block variance vs Monte Carlo; CV on simulated fields (MSSE 1.0 ± 0.1); job = direct kriging; API + E2E |
+| LAS 3.0 / DLIS, bulk edits, revert-to-revision, declustering, octant search, indicator/co-kriging, change of support | ⬜ | |
 | Sections data model (line in a projected CRS, width, data selection, display, interpretation), migration 0005 | ✅ | |
 | Section line drawn on the map (polylines with bends), CRS chosen explicitly (projected, metres) | ✅ | API + E2E |
 | Chainage / signed offset projection, end exclusion, polyline sections | ✅ | checked against shapely on random points |

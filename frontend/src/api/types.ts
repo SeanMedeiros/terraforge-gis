@@ -17,7 +17,7 @@ export interface Dataset {
   id: string;
   project_id: string;
   name: string;
-  kind: 'vector' | 'raster' | 'boreholes' | 'ert' | 'ert_model' | 'seismic' | 'geomodel' | 'geomodel_uncertainty' | 'pointcloud';
+  kind: 'vector' | 'raster' | 'boreholes' | 'ert' | 'ert_model' | 'seismic' | 'geomodel' | 'geomodel_uncertainty' | 'pointcloud' | 'block_model';
   data_status: 'raw' | 'corrected' | 'processed' | 'interpreted';
   source_filename: string | null;
   source_format: string | null;

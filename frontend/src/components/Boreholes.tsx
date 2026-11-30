@@ -1,3 +1,4 @@
+import { BlockModelList } from './BlockModel';
 import { CompositeTables } from './Compositing';
 import { Download, Drill, FileUp, Loader2, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -272,8 +273,10 @@ export function BoreholesPanel() {
               <button className="btn small" onClick={() => st.openDialog('bh-composite', { datasetId: ds.id })} data-testid="bh-composite">Composite…</button>
               <button className="btn small" onClick={() => st.openDialog('bh-stats', { datasetId: ds.id })} data-testid="bh-stats">Statistics…</button>
               <button className="btn small" onClick={() => st.openDialog('bh-vario', { datasetId: ds.id })} data-testid="bh-vario">Variography…</button>
+              <button className="btn small" onClick={() => st.openDialog('bm-krige', { datasetId: ds.id })} data-testid="bh-krige">Block model…</button>
             </div>
             <CompositeTables ds={ds} />
+            <BlockModelList ds={ds} />
             {Object.entries((ds.metadata.logs ?? {}) as Record<string, { curves: string[]; files: { hole_id: string }[] }>).map(([name, ls]) => (
               <div key={name} className="row gap small" data-testid={`bh-logset-${name}`}>
                 <span><strong>{name}</strong>: {ls.curves.join(', ')} · {ls.files.length} hole(s)</span>

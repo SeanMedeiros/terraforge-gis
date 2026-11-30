@@ -1502,3 +1502,59 @@ def test_variography_workflow(page: Page):
     assert saved[0]["name"] == "Au Pms composites" and saved[0]["source"]["domain_value"] == "Pms"
     assert saved[0]["model"]["axes"]["major"]["azimuth"] == pytest.approx(300) and saved[0]["fit"]["weighted_rmse"] >= 0
     page.keyboard.press("Escape")
+
+
+def test_block_model_workflow(page: Page):
+    """Kriging composites into a block model with a saved variogram; 3-D blocks, cut-off, swath plot, downloads."""
+    import httpx
+
+    name = f"E2E block model {int(time.time())}"
+    pid = _api_seed_assay_project(name)
+    c = httpx.Client(base_url=URL, timeout=120)
+    bh = next(d for d in c.get(f"/api/projects/{pid}/datasets").json() if d["kind"] == "boreholes")
+    job = c.post(f"/api/projects/{pid}/jobs", json={"operation": "borehole.composite", "inputs": {"boreholes": bh["id"]}, "parameters": {
+        "table": "assay", "output_table": "comp_4m", "fields": [{"name": "Au_ppm"}], "length": 4}}).raise_for_status().json()
+    for _ in range(120):
+        if c.get(f"/api/jobs/{job['id']}").json()["status"] in ("succeeded", "failed"):
+            break
+        time.sleep(0.5)
+    c.post(f"/api/projects/{pid}/variograms", json={
+        "name": "Au all composites", "dataset_id": bh["id"], "source": {"table": "comp_4m", "field": "Au_ppm"},
+        "model": {"nugget": 0.0002, "structures": [{"type": "spherical", "sill": 0.0008, "ranges": [300, 300, 60]}], "azimuth": 0, "dip": 0, "rake": 0},
+        "experimental": {}, "fit": None}).raise_for_status()
+    open_app(page)
+    page.locator(".project-open", has_text=name).click()
+    expect(page.get_by_test_id("project-title")).to_contain_text(name)
+    page.get_by_test_id("menu-drillholes").click()
+    page.get_by_test_id("menu-bh-panel").click()
+    page.get_by_test_id("bh-krige").click()
+    expect(page.get_by_test_id("bm-source")).to_contain_text("comp_4m.Au_ppm")
+    expect(page.get_by_test_id("bm-range-0")).to_have_value("300")  # search defaults to the variogram ranges
+    for i, v in enumerate(("50", "50", "20")):
+        page.get_by_test_id(f"bm-bs-{i}").fill(v)
+    page.get_by_test_id("bm-min").fill("3")
+    expect(page.get_by_test_id("bm-run")).to_be_enabled(timeout=10000)
+    page.get_by_test_id("bm-run").click()
+    stats = page.get_by_test_id("bm-stats").first
+    expect(stats).to_contain_text("blocks estimated", timeout=120000)
+    expect(page.get_by_test_id("bm-cv").first).to_contain_text("mean squared standardised error")
+    page.get_by_test_id("bm-open-view").first.click()
+    expect(page.get_by_test_id("bm-viewer")).to_be_visible()
+    expect(page.get_by_test_id("bm-count")).to_contain_text("blocks shown", timeout=20000)
+    expect(page.get_by_test_id("bm-swath")).to_be_visible()
+    expect(page.get_by_test_id("bm-cutoff")).to_be_visible()
+    before = int(page.get_by_test_id("bm-count").inner_text().split()[0].replace(",", ""))
+    page.get_by_test_id("bm-cut").press("End")  # only the richest blocks
+    expect(page.get_by_test_id("bm-cut-value")).to_contain_text("ppm")
+    after = int(page.get_by_test_id("bm-count").inner_text().split()[0].replace(",", ""))
+    assert 0 < after < before
+    page.get_by_test_id("bm-cut").press("Home")  # back to all blocks for the screenshot
+    expect(page.get_by_test_id("bm-count")).to_contain_text(f"{before:,} blocks shown")
+    box = page.get_by_test_id("bm-canvas").bounding_box()
+    assert box["height"] > 200 and box["width"] > 300  # the 3-D canvas fills its panel
+    shot(page, "e6_block_model")
+    bm = next(d for d in c.get(f"/api/projects/{pid}/datasets").json() if d["kind"] == "block_model")
+    assert before == bm["metadata"]["block_model"]["stats"]["blocks_estimated"]
+    csv = c.get(f"/api/datasets/{bm['id']}/blockmodel/download/blocks.csv").text.splitlines()
+    assert len(csv) == 2 + before
+    page.keyboard.press("Escape")

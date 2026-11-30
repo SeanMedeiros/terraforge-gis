@@ -209,6 +209,19 @@ See [scientific/drillholes.md](scientific/drillholes.md).
       no data along its axis, when a parameter reached its bound, or when the sill is far from the variance.
     - *Save version* stores the model, the experimental variograms and the fit under a name. Saving again adds a
       version, and *Load* restores a saved model.
+13. **Block model by kriging**: *Block model…* in the drillhole panel.
+    - Choose a saved variogram version. The data (table, field, domain, top-cut) come from it.
+    - Set the block size and discretisation, and optionally a 3-D geological model and the units the blocks must lie
+      in.
+    - Choose ordinary or simple kriging and the search: ellipsoid ranges (default: the variogram ranges), minimum
+      and maximum samples, and maximum per hole. Leave-one-out cross-validation runs by default.
+    - The panel shows the number of estimated blocks, the means of blocks and data, the mean slope of regression and
+      kriging efficiency, the cross-validation result (mean squared standardised error ≈ 1 when the model fits) and
+      any warnings.
+    - *View* opens the 3-D blocks (colour by estimate, kriging variance, slope, efficiency, samples or distance; a
+      cut-off filter; x/y/z clipping; vertical exaggeration; samples), a swath plot along x, y or z, and the curve of
+      volume and mean grade above cut-off.
+    - Downloads: CSV of the estimated blocks and VTI for ParaView.
 
 ## 14. Geological cross-sections
 

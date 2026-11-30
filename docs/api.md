@@ -219,6 +219,17 @@ State-changing cookie requests must come from the same origin.
 - `GET /api/datasets/{id}/boreholes/stats?table=&field=`: exploratory statistics (read-only).
   - **Optional parameters**: `domain_table`, `domain_field`, `weighting` (length|count), `bdl`, `negative_is_bdl`, `lag`, `n_lags`, `bins`, `log_histogram`.
   - **Response**: `counts`, `parameters` (incl. the lag used) and, per domain in `groups` (plus `All`): `describe`, `histogram`, `probability`, `deciles`, `top_cut`, `caps`, `variogram`.
+- **Block models**:
+  - Processing `blockmodel.krige`:
+    - inputs: `boreholes` and, optionally, `model` (a geomodel);
+    - parameters: `{name, variogram_id, block_size[3], extent?[6], padding, units?, method (ok|sk), sk_mean?, search{ranges?[3], azimuth?, dip?, rake?, min_samples, max_samples, max_per_hole?}, discretisation[3], cross_validation}`;
+    - output: a `block_model` dataset; `metadata.block_model` holds the grid, statistics, cross-validation, warnings, the variogram version and the search.
+  - Read-only endpoints under `/api/datasets/{id}/blockmodel/`:
+    - `field.bin?field=`: float32 per block, x fastest, NaN = no value;
+    - `samples`: the data used;
+    - `swath?axis=&bands=`;
+    - `cutoff?n=`;
+    - `download/{blocks.csv|blocks.vti|blocks.npz}`.
 - **Variography** (the three POSTs below are read-only):
   - `POST /api/datasets/{id}/boreholes/variogram/experimental`
     - body: `{table, field, domain_table?, domain_field?, domain_value?, bdl, negative_is_bdl, top_cut?, directions[{azimuth, dip, angle_tol, bandwidth?, label}], lag?, n_lags, lag_tol, pairs (all|between_holes|within_holes)}`;

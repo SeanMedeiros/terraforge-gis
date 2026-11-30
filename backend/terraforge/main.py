@@ -31,6 +31,7 @@ from .api import (
     seismic,
     tiles,
     variography,
+    blockmodel,
 )
 from .auth import auth_middleware, bootstrap_admin
 from .config import get_settings
@@ -86,7 +87,7 @@ def create_app() -> FastAPI:
     # Authentication/authorisation context and audit trail for every /api request (see terraforge.auth).
     app.middleware("http")(auth_middleware)
     app.middleware("http")(security_headers)
-    for r in (auth_api.router, projects.router, datasets.router, features.router, tiles.router, crs.router, processing.router, geology.router, cartography.router, boreholes.router, sections.router, geophysics.router, ert.router, seismic.router, em.router, geomodel.router, pointcloud.router, variography.router):
+    for r in (auth_api.router, projects.router, datasets.router, features.router, tiles.router, crs.router, processing.router, geology.router, cartography.router, boreholes.router, sections.router, geophysics.router, ert.router, seismic.router, em.router, geomodel.router, pointcloud.router, variography.router, blockmodel.router):
         app.include_router(r)
 
     @app.get("/api/system/health")
