@@ -205,4 +205,4 @@ The scientific tests check numbers, not just that code runs. Examples:
 
 ## License
 
-Apache-2.0. See [LICENSE](LICENSE), [NOTICE](NOTICE), [docs/licensing.md](docs/licensing.md) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Sample data: CC0-1.0, synthetic.
+Copyright 2026 Sean Carlos Medeiros Souza and the TerraForge GIS contributors. Licensed under Apache-2.0. See [LICENSE](LICENSE), [NOTICE](NOTICE), [docs/licensing.md](docs/licensing.md) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Sample data: CC0-1.0, synthetic.
