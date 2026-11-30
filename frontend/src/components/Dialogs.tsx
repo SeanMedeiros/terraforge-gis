@@ -258,7 +258,7 @@ export function AboutDialog({ onClose }: { onClose: () => void }) {
   useEffect(() => { api.health().then(setH).catch(() => undefined); }, []);
   return (
     <Modal title="About TerraForge GIS" onClose={onClose}>
-      <p><strong>TerraForge GIS</strong> {h?.version} — open-source GIS for geology and geophysics. Licensed under AGPL-3.0-or-later.</p>
+      <p><strong>TerraForge GIS</strong> {h?.version} — open-source GIS for geology and geophysics. Licensed under Apache-2.0.</p>
       <p className="small">Built on MapLibre GL JS, React, FastAPI, PostgreSQL/PostGIS, GDAL, PROJ, Rasterio, GeoPandas, Shapely and NumPy. See THIRD_PARTY_NOTICES.md.</p>
       {h && <KV rows={Object.entries({ PostGIS: h.postgis, ...h.libraries })} />}
     </Modal>

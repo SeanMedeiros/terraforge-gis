@@ -15,7 +15,7 @@ Last update: 2026-11-26 (session 19: 3-D variography).
 | Architecture document | ✅ | docs/architecture.md |
 | Database schema + Alembic migration | ✅ | `0001_initial_schema` |
 | Dependency licence audit | ✅ | scripts/license_report.py → docs/dependency-licenses.md |
-| Licence choice | ✅ | AGPL-3.0-or-later, docs/licensing.md |
+| Licence choice | ✅ | Apache-2.0 (changed from AGPL-3.0 on 2026-11-30), docs/licensing.md |
 
 ## Phase 2 — Functional GIS foundation
 | Item | Status | Notes |
@@ -189,7 +189,7 @@ Last update: 2026-11-26 (session 19: 3-D variography).
 ## Phase 6 — 3-D geological modelling
 | Feature | Status | Notes |
 |---|---|---|
-| Engine audit: GemPy 2026.0.3 / gempy_engine (EUPL-1.2, NumPy backend), LoopStructural (MIT) evaluated | ✅ | AGPL compatibility via the EUPL appendix |
+| Engine audit: GemPy 2026.0.3 / gempy_engine (EUPL-1.2, NumPy backend), LoopStructural (MIT) evaluated | ✅ | used as an unmodified library; EUPL notices kept |
 | Adapter: series (erode/onlap/fault), basement, dense grid, topography (air), geological map, lithology ids | ✅ | analytic planes, fault and unconformity tests |
 | Surface extraction (marching cubes per fault block, unit-contact filter) | ✅ | ≤ 0.05 m on planes; area within 1 % (no holes); no triangle across faults |
 | Constraints: map-unit contacts, contact lines, points, orientations (true→grid), drillhole contacts, section interpretations, fault traces | ✅ | drillhole contact z exact; map agreement 97 % |

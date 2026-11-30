@@ -26,4 +26,4 @@
 
 ## Licensing
 
-Contributions are accepted under AGPL-3.0-or-later. New dependencies must be added to `scripts/license_report.py` and the report regenerated.
+Contributions are accepted under the Apache License 2.0 (inbound = outbound, Apache-2.0 §5). New dependencies must be added to `scripts/license_report.py` and the report regenerated.

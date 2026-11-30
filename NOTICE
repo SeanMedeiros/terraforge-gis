@@ -1,0 +1,13 @@
+TerraForge GIS
+Copyright 2026 the TerraForge GIS contributors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+It uses third-party open-source software under its own licences, including
+GemPy and gempy_engine (EUPL-1.2), psycopg and segyio (LGPL-3.0), certifi
+(MPL-2.0) and many MIT, BSD, ISC and Apache-2.0 packages. Their copyright and
+licence notices are listed in THIRD_PARTY_NOTICES.md and
+docs/dependency-licenses.md; those licences continue to apply to those
+components.
+
+Sample data in sample-data/ is synthetic and released under CC0-1.0.
