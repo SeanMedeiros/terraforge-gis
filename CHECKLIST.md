@@ -52,7 +52,7 @@ Last update: 2026-11-26 (session 19: 3-D variography).
 | XYZ / WMS service layers | 🟡 | manual URL and layer name; no GetCapabilities browser yet |
 | WFS, WMTS, OGC API, STAC | ⬜ | |
 | Multiple map views | ⬜ | |
-| Authentication / multi-user | ⬜ | single-user/trusted-network deployment only (see SECURITY.md) |
+| Authentication / multi-user | ✅ | accounts, project roles, audit log and sharing (`TERRAFORGE_AUTH_MODE=local`); see Phase 8 and SECURITY.md |
 
 ## Processing engine
 | Item | Status | Notes |
