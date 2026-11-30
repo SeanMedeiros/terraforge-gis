@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "splash",
+  "description": "The bundled splash page may listen to launcher status events. The application itself is served by the local TerraForge server and has no access to Tauri commands (no remote capability).",
+  "windows": ["main"],
+  "permissions": ["core:event:default", "core:default"]
+}

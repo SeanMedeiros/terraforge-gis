@@ -47,6 +47,8 @@ class Settings:
     # Failed logins allowed per client address and per account within the window before HTTP 429.
     login_max_failures: int = field(default_factory=lambda: int(_env("LOGIN_MAX_FAILURES", "10")))
     login_window_minutes: float = field(default_factory=lambda: float(_env("LOGIN_WINDOW_MINUTES", "15")))
+    # Desktop application: random per-session token required on every request (see terraforge.desktop_guard).
+    desktop_token: str = field(default_factory=lambda: _env("DESKTOP_TOKEN", ""), repr=False)
     # Directory containing a built frontend (served at "/" when present).
     frontend_dist: Path | None = field(
         default_factory=lambda: Path(p).resolve() if (p := _env("FRONTEND_DIST", "")) else None

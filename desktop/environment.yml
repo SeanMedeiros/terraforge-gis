@@ -1,0 +1,36 @@
+# Runtime environment bundled with the TerraForge GIS desktop application.
+# conda-forge provides relocatable PostgreSQL + PostGIS and the geospatial stack on Linux, Windows and macOS.
+# Python packages that conda-forge does not carry at the pinned versions are installed with pip by the build script
+# (scripts/build_env.py), together with the TerraForge backend itself.
+name: terraforge-desktop
+channels:
+  - conda-forge
+dependencies:
+  - python=3.12
+  - postgresql=17  # private desktop cluster; current GDAL needs libpq ≥ 17
+  - postgis>=3.5  # do not pin lower: older PostGIS builds pull GDAL/GEOS too old for shapely 2.1
+  - numpy
+  - scipy
+  - pandas
+  - matplotlib-base
+  - pillow
+  - scikit-image
+  - gdal
+  - rasterio
+  - pyproj>=3.6
+  - shapely>=2.1  # shapely.transform(..., interleaved=False)
+  - geopandas-base
+  - pyogrio
+  - psycopg
+  - sqlalchemy>=2
+  - geoalchemy2
+  - alembic
+  - fastapi
+  - uvicorn
+  - pydantic>=2.7
+  - python-multipart
+  - httpx
+  - laspy
+  - lasio
+  - segyio
+  - pip

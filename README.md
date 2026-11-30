@@ -2,7 +2,7 @@
 
 **Open-source GIS for geology and geophysics.** A self-hosted web GIS (React + MapLibre, FastAPI + PostGIS + GDAL/PROJ) aimed at geological surveys, universities, consultancies and exploration teams.
 
-> Status: **v0.21 — GIS core (Phase 2), geological mapping, structural geology and map layouts (Phase 3), drillholes with downhole logs and editing, and geological cross-sections (Phase 4), magnetics, gravity, resistivity/IP, radiometrics, 2-D seismic display and electromagnetics (Phase 5), 3-D implicit geological modelling (Phase 6), lidar point clouds and raster tools (Phase 7), and production readiness (Phase 8): multi-user accounts with private projects and roles, an audit log, verified Docker Compose deployment, and checksummed backup/restore.** See [CHECKLIST.md](CHECKLIST.md) for the honest, per-feature status.
+> Status: **v0.22 — GIS core (Phase 2), geological mapping, structural geology and map layouts (Phase 3), drillholes with downhole logs and editing, and geological cross-sections (Phase 4), magnetics, gravity, resistivity/IP, radiometrics, 2-D seismic display and electromagnetics (Phase 5), 3-D implicit geological modelling (Phase 6), lidar point clouds and raster tools (Phase 7), and production readiness (Phase 8): multi-user accounts with private projects and roles, an audit log, verified Docker Compose deployment, and checksummed backup/restore.** See [CHECKLIST.md](CHECKLIST.md) for the honest, per-feature status.
 
 ![Demo project (synthetic data)](docs/img/demo-project.png)
 
@@ -156,6 +156,12 @@
   - `scripts/backup.py`: database + dataset files with a SHA-256 manifest, verify, and restore with schema checks.
   - Strict Content-Security-Policy and security headers.
 
+## Desktop application
+
+A single-user, offline desktop application (Tauri) bundles its own PostgreSQL/PostGIS and Python runtime. Installers
+for Linux, Windows and macOS are built by the **Desktop** CI workflow. See [docs/desktop.md](docs/desktop.md) for
+how it works, its security model and the licences of the bundled software.
+
 ## Quick start (Docker Compose)
 
 ```bash
@@ -193,7 +199,7 @@ Details: [docs/installation.md](docs/installation.md) · Development: [docs/deve
 
 | Suite | Command | Count |
 |---|---|---|
-| Backend (real PostGIS) | `cd backend && pytest` | 295 |
+| Backend (real PostGIS) | `cd backend && pytest` | 303 |
 | Frontend unit | `cd frontend && npm test` | 64 |
 | Browser end-to-end | `pytest e2e/` (server running; the multi-user test starts its own) | 21 workflows (GIS core, geology, layouts, drillholes, downhole logs, drillhole editing, compositing, grade statistics, variography, block models, cross-sections, magnetics, gravity, resistivity/IP, radiometrics, seismic, electromagnetics, 3-D model, point clouds, raster tools, multi-user accounts and sharing); fails on any CSP violation |
 

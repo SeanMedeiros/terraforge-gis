@@ -1,5 +1,16 @@
 # Installation
 
+## Option 0 — Desktop application (single user, offline)
+
+Download the installer for your system from the GitHub release or the **Desktop** workflow artifacts:
+- `.deb` or AppImage on Linux;
+- `.exe` on Windows;
+- `.dmg` on macOS arm64 or x64.
+
+It contains its own database (PostgreSQL + PostGIS) and needs no other software. The installers are not signed yet:
+on first start, confirm the Windows SmartScreen warning, or use right-click ▸ Open on macOS. See
+[desktop.md](desktop.md).
+
 ## Option A — Docker Compose (self-hosted server)
 
 ```bash

@@ -23,7 +23,7 @@ dependencies = [
   "lazrs==0.9.0",
   "lasio==0.34",
   "pandas>=2.1",
-  "shapely>=2.0",
+  "shapely>=2.1",
   "pyproj>=3.6",
   "pyogrio>=0.9",
   "geopandas>=1.0",

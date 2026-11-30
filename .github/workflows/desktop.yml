@@ -1,0 +1,95 @@
+name: Desktop
+
+# Builds the desktop application (Tauri + bundled conda-forge runtime with PostgreSQL/PostGIS) on Linux, Windows
+# and macOS, tests the launcher as an ordinary user, and on Linux installs the .deb and starts the application.
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+    paths: ["desktop/**", "backend/terraforge/desktop*.py", ".github/workflows/desktop.yml"]
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Linux x64, os: ubuntu-22.04, bundles: "deb,appimage", python: "desktop/src-tauri/resources/runtime/bin/python" }
+          - { name: Windows x64, os: windows-2022, bundles: "nsis", python: "desktop/src-tauri/resources/runtime/python.exe" }
+          - { name: macOS arm64, os: macos-14, bundles: "dmg", python: "desktop/src-tauri/resources/runtime/bin/python" }
+          - { name: macOS x64, os: macos-13, bundles: "dmg", python: "desktop/src-tauri/resources/runtime/bin/python" }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev libayatana-appindicator3-dev patchelf xvfb imagemagick
+      - name: Frontend
+        run: cd frontend && npm ci && npm run build
+      - name: Runtime environment (conda-forge PostgreSQL/PostGIS + Python stack)
+        run: python desktop/scripts/build_env.py --out desktop/src-tauri/resources/runtime
+      - name: Launcher smoke test (private cluster, migrations, server, token guard, API) — twice
+        run: |
+          "${{ matrix.python }}" -m terraforge.desktop --smoke --data-dir "$RUNNER_TEMP/tf-smoke"
+          "${{ matrix.python }}" -m terraforge.desktop --smoke --data-dir "$RUNNER_TEMP/tf-smoke"
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri
+      - name: Rust tests
+        run: cd desktop/src-tauri && cargo test --release
+      - name: Build the installer
+        run: cd desktop && npm ci && npx tauri build --bundles ${{ matrix.bundles }}
+      - name: Install the .deb and start the application (Xvfb)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y ./desktop/src-tauri/target/release/bundle/deb/*.deb
+          export TERRAFORGE_DESKTOP_DATA="$RUNNER_TEMP/tf-app"
+          xvfb-run -a -s "-screen 0 1440x900x24" bash -c '
+            terraforge-desktop > "$RUNNER_TEMP/app.log" 2>&1 & APP=$!
+            for i in $(seq 1 180); do grep -q "Server ready" "$TERRAFORGE_DESKTOP_DATA/logs/launcher.log" 2>/dev/null && break; sleep 1; done
+            sleep 15; import -window root "$RUNNER_TEMP/desktop-linux.png"
+            kill $APP; for i in $(seq 1 60); do kill -0 $APP 2>/dev/null || break; sleep 1; done'
+          grep -q "Server ready" "$TERRAFORGE_DESKTOP_DATA/logs/launcher.log"
+          for i in $(seq 1 60); do grep -q "PostgreSQL stopped" "$TERRAFORGE_DESKTOP_DATA/logs/launcher.log" && break; sleep 1; done
+          grep -q "PostgreSQL stopped" "$TERRAFORGE_DESKTOP_DATA/logs/launcher.log"
+          cat "$TERRAFORGE_DESKTOP_DATA/logs/launcher.log"
+      - name: Upload installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: terraforge-desktop-${{ runner.os }}-${{ runner.arch }}
+          path: |
+            desktop/src-tauri/target/release/bundle/deb/*.deb
+            desktop/src-tauri/target/release/bundle/appimage/*.AppImage
+            desktop/src-tauri/target/release/bundle/nsis/*.exe
+            desktop/src-tauri/target/release/bundle/dmg/*.dmg
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload screenshot and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-logs-${{ runner.os }}-${{ runner.arch }}
+          path: |
+            ${{ runner.temp }}/desktop-linux.png
+            ${{ runner.temp }}/app.log
+            ${{ runner.temp }}/tf-smoke/logs/
+            ${{ runner.temp }}/tf-app/logs/
+          if-no-files-found: ignore

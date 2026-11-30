@@ -6,7 +6,7 @@ Legend:
 - 🟡 partial (limits noted).
 - ⬜ not started.
 
-Last update: 2026-11-30 (session 20: kriging into block models; CI).
+Last update: 2026-11-30 (session 21: desktop application).
 
 ## Phase 0–1 — Environment & architecture
 | Item | Status | Notes |
@@ -234,7 +234,8 @@ Last update: 2026-11-30 (session 20: kriging into block models; CI).
 | Fixed: multi-file source checksums (drillhole tables, shapefile parts) falsely reported as mismatches | ✅ | regression tests incl. tamper detection |
 | Operations guide, security policy, configuration reference | ☑️ | docs/operations.md, SECURITY.md |
 | SSO (OIDC/LDAP), MFA, shared rate limiting across processes, audit retention tooling | ⬜ | documented limitations |
-| Desktop packaging (Tauri), release signing | ⬜ | |
+| Desktop application (Tauri): bundled conda-forge runtime with private PostgreSQL 17/PostGIS cluster, launcher (initdb, SCRAM, 127.0.0.1, migrations, clean shutdown on stdin close), per-session access token, navigation and download handling, licence manifest with copyleft source URLs/checksums; CI for Linux (.deb/AppImage), Windows (NSIS), macOS arm64/x64 (.dmg) | 🟡 | Linux: runtime built, full backend suite passes with the bundled Python, .deb built, relocated runtime finds PostgreSQL/PostGIS, app starts launcher and reports errors (local); success path and other OSes verified in the Desktop CI workflow |
+| Installer signing (Windows certificate, Apple notarization), automatic updates | ⬜ | |
 
 ## Deployment
 | Item | Status | Notes |

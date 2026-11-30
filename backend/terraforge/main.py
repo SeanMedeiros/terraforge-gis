@@ -34,6 +34,7 @@ from .api import (
     blockmodel,
 )
 from .auth import auth_middleware, bootstrap_admin
+from .desktop_guard import desktop_guard
 from .config import get_settings
 from .db import get_engine
 from .processing.jobs import get_runner, shutdown_runner
@@ -87,6 +88,7 @@ def create_app() -> FastAPI:
     # Authentication/authorisation context and audit trail for every /api request (see terraforge.auth).
     app.middleware("http")(auth_middleware)
     app.middleware("http")(security_headers)
+    app.middleware("http")(desktop_guard)  # added last = outermost: checked before anything else
     for r in (auth_api.router, projects.router, datasets.router, features.router, tiles.router, crs.router, processing.router, geology.router, cartography.router, boreholes.router, sections.router, geophysics.router, ert.router, seismic.router, em.router, geomodel.router, pointcloud.router, variography.router, blockmodel.router):
         app.include_router(r)
 

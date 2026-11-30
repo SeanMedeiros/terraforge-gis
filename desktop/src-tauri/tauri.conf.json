@@ -1,0 +1,41 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "TerraForge GIS",
+  "version": "0.21.0",
+  "identifier": "org.terraforge.gis",
+  "build": {
+    "frontendDist": "../src"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [],
+    "security": {
+      "csp": "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "publisher": "TerraForge GIS contributors",
+    "copyright": "Copyright 2026 Sean Carlos Medeiros Souza and the TerraForge GIS contributors",
+    "license": "Apache-2.0",
+    "category": "Education",
+    "shortDescription": "Open-source GIS for geology and geophysics",
+    "longDescription": "TerraForge GIS: geological mapping, structural analysis, drillholes, cross-sections, 3-D geological modelling, geophysical processing and geostatistics, with a private local PostgreSQL/PostGIS database.",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "resources": {
+      "resources/runtime/": "runtime/"
+    },
+    "linux": {
+      "deb": {
+        "depends": []
+      }
+    }
+  }
+}
