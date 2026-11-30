@@ -143,7 +143,7 @@ def pinned_pip_requirements() -> list[str]:
     # Those already provided by conda-forge in environment.yml are left to conda; the rest come from PyPI.
     conda_names = {"fastapi", "uvicorn", "pydantic", "sqlalchemy", "psycopg", "geoalchemy2", "alembic", "numpy", "scikit-image",
                    "laspy", "lasio", "pandas", "shapely", "pyproj", "pyogrio", "geopandas", "rasterio", "matplotlib", "pillow",
-                   "python-multipart", "httpx", "segyio"}
+                   "python-multipart", "httpx"}
     out = []
     for d in deps:
         name = d.split("[")[0].split("=")[0].split(">")[0].split("<")[0].strip().lower()

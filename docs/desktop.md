@@ -10,16 +10,19 @@ open.
 TerraForge GIS (Tauri, Rust)
   ├─ splash page (bundled)  ──►  once the server is ready: http://127.0.0.1:<port>/desktop/session?token=…
   └─ runtime/bin/python -m terraforge.desktop --watch-stdin --data-dir <user data>
-        ├─ PostgreSQL 17 + PostGIS (private cluster in <user data>/pgdata, 127.0.0.1 only, no Unix socket)
+        ├─ PostgreSQL 17/18 + PostGIS (private cluster in <user data>/pgdata, 127.0.0.1 only, no Unix socket)
         ├─ schema migrations
         └─ TerraForge server (uvicorn) on 127.0.0.1:<free port>, auth mode "none", desktop token required
 ```
 
 **Runtime:** a conda-forge environment bundled with the installer (`desktop/environment.yml`, about 0.85 GB). It
-contains Python 3.12, PostgreSQL 17, PostGIS, GDAL, PROJ, GEOS, the scientific stack, GemPy, SimPEG and the
-backend. conda-forge was chosen because it is the only source that provides relocatable PostgreSQL **with PostGIS**
-for Linux, Windows and macOS (Intel and ARM). The embedded-PostgreSQL packages (pgserver, zonky binaries) do not
-include PostGIS.
+contains Python 3.12, PostgreSQL (17 or 18, the major PostGIS is built for on each platform), PostGIS, GDAL, PROJ, GEOS, the scientific stack, GemPy, SimPEG and the
+backend. conda-forge was chosen because it provides relocatable PostgreSQL **with PostGIS** for Linux and macOS (Intel
+and ARM). The embedded-PostgreSQL packages (pgserver, zonky binaries) do not include PostGIS.
+
+conda-forge publishes no PostGIS for **Windows**. There the same environment is used without PostgreSQL, plus the
+official EnterpriseDB PostgreSQL 17 binaries and the official OSGeo PostGIS bundle built for them, both overlaid in
+`runtime/pgsql`. This is the combination the PostGIS project documents for Windows.
 
 **User data:**
 - **Location:** the OS application-data folder for `org.terraforge.gis`:
@@ -102,5 +105,5 @@ TerraForge code itself is Apache-2.0.
 - **No automatic updates.**
 - **Single user:** the desktop server runs in `none` auth mode behind the session token. For several users, deploy
   the server (Docker Compose).
-- **Separate data:** the desktop database (PostgreSQL 17) is separate from any server deployment (PostgreSQL 16).
+- **Separate data:** the desktop database (PostgreSQL 17/18) is separate from any server deployment (PostgreSQL 16).
   Move projects with project packages (export/import).

@@ -142,7 +142,9 @@ class Cluster:
             log.warning("Stopping a PostgreSQL server left running by a previous session")
             self.stop()
         self.port = free_port()
-        opts = f"-p {self.port} -c listen_addresses=127.0.0.1 -c unix_socket_directories=''"
+        opts = f"-p {self.port} -c listen_addresses=127.0.0.1"
+        if os.name != "nt":  # no Unix socket; on Windows sockets are off by default and '' would be passed literally
+            opts += " -c unix_socket_directories=''"
         r = _run([str(self.bin / f"pg_ctl{EXE}"), "start", "-D", str(self.pgdata), "-l", str(self.log), "-w", "-t", "60", "-o", opts])
         if r.returncode != 0:
             tail = self.log.read_text(errors="replace")[-2000:] if self.log.exists() else ""
