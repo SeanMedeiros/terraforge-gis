@@ -39,6 +39,15 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 WIN = os.name == "nt"
 
+# conda-forge does not publish PostGIS for Windows. There, PostgreSQL comes from the official EnterpriseDB binary
+# archive and PostGIS from the official OSGeo bundle built for it (the combination the PostGIS project documents),
+# overlaid in <runtime>/pgsql.
+WIN_PG_VERSION = "17.10-1"
+WIN_PG_URL = f"https://get.enterprisedb.com/postgresql/postgresql-{WIN_PG_VERSION}-windows-x64-binaries.zip"
+WIN_POSTGIS_VERSION = "3.7.0"
+WIN_POSTGIS_URL = f"https://download.osgeo.org/postgis/windows/pg17/postgis-bundle-pg17-{WIN_POSTGIS_VERSION}x64.zip"
+WIN_PG_DROP = ("pgAdmin 4", "StackBuilder", "include", "doc", "symbols", "installer")
+
 
 def micromamba(cache: Path) -> Path:
     exe = shutil.which("micromamba")
@@ -59,6 +68,68 @@ def micromamba(cache: Path) -> Path:
 def run(cmd, **kw):
     print("+", " ".join(str(c) for c in cmd), flush=True)
     subprocess.run([str(c) for c in cmd], check=True, **kw)
+
+
+def env_file_for_platform(cache: Path) -> Path:
+    src = ROOT / "desktop" / "environment.yml"
+    if not WIN:
+        return src
+    lines = [l for l in src.read_text().splitlines() if not re.match(r"^\s*-\s*(postgresql|postgis)\b", l)]
+    out = cache / "environment-windows.yml"
+    cache.mkdir(parents=True, exist_ok=True)
+    out.write_text("\n".join(lines) + "\n")
+    return out
+
+
+def _sha256(path: Path) -> str:
+    import hashlib
+
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def windows_postgresql(out: Path, cache: Path) -> list[dict]:
+    """EDB PostgreSQL binaries + OSGeo PostGIS bundle into <out>/pgsql; returns licence-manifest rows."""
+    import zipfile
+
+    target = out / "pgsql"
+    shutil.rmtree(target, ignore_errors=True)
+    rows = []
+    for url in (WIN_PG_URL, WIN_POSTGIS_URL):
+        z = cache / url.rsplit("/", 1)[-1]
+        if not z.exists():
+            print(f"Downloading {url}")
+            urllib.request.urlretrieve(url, z)
+        with zipfile.ZipFile(z) as zf:
+            names = zf.namelist()
+            top = names[0].split("/")[0]
+            for n in names:
+                rel = n.split("/", 1)[1] if "/" in n else ""
+                if not rel or n.endswith("/") or rel.split("/")[0] in WIN_PG_DROP:
+                    continue
+                dest = target / rel
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                with zf.open(n) as fsrc, open(dest, "wb") as fdst:
+                    shutil.copyfileobj(fsrc, fdst)
+        rows.append({"url": url, "sha256": _sha256(z), "top": top})
+    lic = out / "share" / "terraforge" / "licenses"
+    for name in ("LICENSE", "README.txt", "README.md", "COPYRIGHT.pg_sphere", "ogrfdw_LICENSE.md"):
+        if (target / name).exists():
+            (lic / "postgis-bundle-windows").mkdir(parents=True, exist_ok=True)
+            shutil.move(str(target / name), lic / "postgis-bundle-windows" / name)
+    pg_major_minor = WIN_PG_VERSION.split("-")[0]
+    return [
+        {"name": "postgresql (EnterpriseDB binaries)", "version": WIN_PG_VERSION, "channel": "EnterpriseDB", "license": "PostgreSQL",
+         "home": "https://www.enterprisedb.com/download-postgresql-binaries", "package_url": rows[0]["url"], "package_sha256": rows[0]["sha256"],
+         "sources": [{"url": f"https://ftp.postgresql.org/pub/source/v{pg_major_minor}/postgresql-{pg_major_minor}.tar.bz2"}]},
+        {"name": "postgis-bundle (OSGeo Windows build)", "version": WIN_POSTGIS_VERSION, "channel": "OSGeo",
+         "license": "GPL-2.0-or-later (PostGIS); bundled libraries under their own licences, see licenses/postgis-bundle-windows",
+         "home": "https://download.osgeo.org/postgis/windows/", "package_url": rows[1]["url"], "package_sha256": rows[1]["sha256"],
+         "sources": [{"url": f"https://download.osgeo.org/postgis/source/postgis-{WIN_POSTGIS_VERSION}.tar.gz"}]},
+    ]
 
 
 def env_python(out: Path) -> Path:
@@ -152,7 +223,7 @@ def _recipe_file(pkg: Path) -> Path | None:
     return None
 
 
-def license_manifest(out: Path, cache: Path) -> list[dict]:
+def license_manifest(out: Path, cache: Path, extra: list[dict] | None = None) -> list[dict]:
     pkgs_root = cache / "mamba-root" / "pkgs"
     dirs = {p.name: p for p in pkgs_root.rglob("*") if p.is_dir() and (p / "info" / "index.json").exists()} if pkgs_root.exists() else {}
     lic_root = out / "share" / "terraforge" / "licenses"
@@ -182,6 +253,7 @@ def license_manifest(out: Path, cache: Path) -> list[dict]:
             rows.append({"name": d["name"], "version": d["version"], "channel": "PyPI", "license": lic,
                          "home": f"https://pypi.org/project/{d['name']}/{d['version']}/",
                          "sources": [{"url": f"https://pypi.org/project/{d['name']}/{d['version']}/#files"}]})
+    rows += extra or []
     share = out / "share" / "terraforge"
     (share / "bundled-packages.json").write_text(json.dumps(rows, indent=1))
     lines = ["# Third-party software bundled with the TerraForge GIS desktop application", "",
@@ -246,18 +318,19 @@ def main() -> int:
         shutil.rmtree(out, ignore_errors=True)
         mm = micromamba(cache)
         env = {**os.environ, "MAMBA_ROOT_PREFIX": str(cache / "mamba-root")}
-        run([mm, "create", "-y", "-p", out, "-f", ROOT / "desktop" / "environment.yml"], env=env)
+        run([mm, "create", "-y", "-p", out, "-f", env_file_for_platform(cache)], env=env)
     py = env_python(out)
     reqs = pinned_pip_requirements()
     run([py, "-m", "pip", "install", "--no-cache-dir", *reqs])
     run([py, "-m", "pip", "install", "--no-cache-dir", "--no-deps", ROOT / "backend"])
     share = out / "share" / "terraforge"
     shutil.rmtree(share, ignore_errors=True)
+    extra_rows = windows_postgresql(out, cache) if WIN else []
     shutil.copytree(ROOT / "backend" / "alembic", share / "alembic", ignore=shutil.ignore_patterns("__pycache__"))
     shutil.copytree(a.frontend_dist, share / "frontend")
     slim(out)
     verify(out)
-    rows = license_manifest(out, cache)
+    rows = license_manifest(out, cache, extra_rows)
     n_copyleft = sum(1 for r in rows if COPYLEFT.search(r.get("license") or ""))
     print(f"Licence manifest: {len(rows)} packages ({n_copyleft} copyleft)")
     if a.copyleft_sources:

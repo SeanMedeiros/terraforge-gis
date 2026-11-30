@@ -23,8 +23,8 @@ jobs:
         include:
           - { name: Linux x64, os: ubuntu-22.04, bundles: "deb,appimage", python: "desktop/src-tauri/resources/runtime/bin/python" }
           - { name: Windows x64, os: windows-2022, bundles: "nsis", python: "desktop/src-tauri/resources/runtime/python.exe" }
-          - { name: macOS arm64, os: macos-14, bundles: "dmg", python: "desktop/src-tauri/resources/runtime/bin/python" }
-          - { name: macOS x64, os: macos-13, bundles: "dmg", python: "desktop/src-tauri/resources/runtime/bin/python" }
+          - { name: macOS arm64, os: macos-15, bundles: "dmg", python: "desktop/src-tauri/resources/runtime/bin/python" }
+          - { name: macOS x64, os: macos-15-intel, bundles: "dmg", python: "desktop/src-tauri/resources/runtime/bin/python" }
     defaults:
       run:
         shell: bash
@@ -55,6 +55,13 @@ jobs:
           workspaces: desktop/src-tauri
       - name: Rust tests
         run: cd desktop/src-tauri && cargo test --release
+      - name: Pre-fetch the bundler's GStreamer asset plugin (verified; avoids a flaky download inside the bundler)
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p ~/.cache/tauri/gstreamer-1.0/x86_64
+          curl -fL --retry 5 --retry-all-errors -o ~/.cache/tauri/gstreamer-1.0/x86_64/libgsttauriasset.so \
+            https://github.com/tauri-apps/tauri-gstreamer-plugin/releases/download/gst-plugin-tauri-v0.0.2/libgsttauriasset-x86_64.so
+          echo "7e94585bd146e20022df4fee574f10967840bae9ded3b5099a13b182cdb0d2f8  $HOME/.cache/tauri/gstreamer-1.0/x86_64/libgsttauriasset.so" | sha256sum -c
       - name: Build the installer
         run: cd desktop && npm ci && npx tauri build --bundles ${{ matrix.bundles }}
       - name: Install the .deb and start the application (Xvfb)

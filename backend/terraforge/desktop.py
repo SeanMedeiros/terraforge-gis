@@ -60,7 +60,8 @@ def find_pg_bin(explicit: str | None) -> Path:
     if os.environ.get("TERRAFORGE_PG_BIN"):
         candidates.append(Path(os.environ["TERRAFORGE_PG_BIN"]))
     prefix = Path(sys.prefix)
-    candidates += [prefix / "Library" / "bin", prefix / "bin"]  # conda layouts (Windows, Unix)
+    candidates += [prefix / "pgsql" / "bin",  # Windows bundle: EDB PostgreSQL + OSGeo PostGIS
+                   prefix / "Library" / "bin", prefix / "bin"]  # conda layouts (Windows, Unix)
     if which := shutil.which("pg_ctl"):
         candidates.append(Path(which).parent)
     for c in candidates:
@@ -249,6 +250,10 @@ def main(argv: list[str] | None = None) -> int:
     server = None
     try:
         pg_bin = find_pg_bin(a.pg_bin)
+        # PostgreSQL and its extensions find their DLLs/shared libraries through PATH on Windows; put the bundled
+        # runtime first so nothing depends on what is installed on the machine (e.g. the MSVC runtime).
+        prefix = Path(sys.prefix)
+        os.environ["PATH"] = os.pathsep.join([str(pg_bin), str(prefix), str(prefix / "Library" / "bin"), os.environ.get("PATH", "")])
         check_postgis(pg_bin)
         cluster = Cluster(pg_bin, data_dir)
         if cluster.init():
