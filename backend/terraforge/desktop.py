@@ -145,10 +145,13 @@ class Cluster:
         opts = f"-p {self.port} -c listen_addresses=127.0.0.1"
         if os.name != "nt":  # no Unix socket; on Windows sockets are off by default and '' would be passed literally
             opts += " -c unix_socket_directories=''"
-        r = _run([str(self.bin / f"pg_ctl{EXE}"), "start", "-D", str(self.pgdata), "-l", str(self.log), "-w", "-t", "60", "-o", opts])
+        # No pipes: on Windows the server inherits pg_ctl's handles, so capturing output would wait for a pipe that
+        # stays open as long as PostgreSQL runs. Errors are in the server log (-l).
+        r = _run([str(self.bin / f"pg_ctl{EXE}"), "start", "-D", str(self.pgdata), "-l", str(self.log), "-w", "-t", "60", "-o", opts],
+                 capture_output=False, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         if r.returncode != 0:
             tail = self.log.read_text(errors="replace")[-2000:] if self.log.exists() else ""
-            raise LauncherError(f"PostgreSQL did not start: {r.stderr.strip() or r.stdout.strip()}\n{tail}")
+            raise LauncherError(f"PostgreSQL did not start (pg_ctl exit code {r.returncode}); server log:\n{tail}")
 
     def stop(self) -> None:
         if self.pgdata.exists():

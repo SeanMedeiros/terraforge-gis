@@ -23,8 +23,8 @@ jobs:
         include:
           - { name: Linux x64, os: ubuntu-22.04, bundles: "deb,appimage", python: "desktop/src-tauri/resources/runtime/bin/python" }
           - { name: Windows x64, os: windows-2022, bundles: "nsis", python: "desktop/src-tauri/resources/runtime/python.exe" }
-          - { name: macOS arm64, os: macos-15, bundles: "dmg", python: "desktop/src-tauri/resources/runtime/bin/python" }
-          - { name: macOS x64, os: macos-15-intel, bundles: "dmg", python: "desktop/src-tauri/resources/runtime/bin/python" }
+          - { name: macOS arm64, os: macos-15, bundles: "app", python: "desktop/src-tauri/resources/runtime/bin/python" }
+          - { name: macOS x64, os: macos-15-intel, bundles: "app", python: "desktop/src-tauri/resources/runtime/bin/python" }
     defaults:
       run:
         shell: bash
@@ -64,6 +64,21 @@ jobs:
           echo "7e94585bd146e20022df4fee574f10967840bae9ded3b5099a13b182cdb0d2f8  $HOME/.cache/tauri/gstreamer-1.0/x86_64/libgsttauriasset.so" | sha256sum -c
       - name: Build the installer
         run: cd desktop && npm ci && npx tauri build --bundles ${{ matrix.bundles }}
+      - name: Disk image (macOS)
+        # hdiutil directly: Tauri's bundle_dmg.sh lays out the Finder window and its detach step times out on the
+        # hosted Intel runners (DiskArbitration); retried because hdiutil itself is occasionally flaky there.
+        if: runner.os == 'macOS'
+        run: |
+          APP=$(ls -d desktop/src-tauri/target/release/bundle/macos/*.app)
+          mkdir -p desktop/src-tauri/target/release/bundle/dmg
+          VER=$(python -c "import json; print(json.load(open('desktop/src-tauri/tauri.conf.json'))['version'])")
+          DMG="desktop/src-tauri/target/release/bundle/dmg/TerraForge GIS_${VER}_$(uname -m).dmg"
+          for i in 1 2 3; do
+            hdiutil create -volname "TerraForge GIS" -srcfolder "$APP" -ov -format UDZO "$DMG" && break
+            echo "hdiutil failed (attempt $i), retrying"; sleep 20
+          done
+          test -f "$DMG"
+          hdiutil verify "$DMG"
       - name: Install the .deb and start the application (Xvfb)
         if: runner.os == 'Linux'
         run: |
