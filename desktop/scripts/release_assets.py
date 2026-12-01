@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Assemble the assets of a GitHub release from the desktop build artifacts.
 
-    python desktop/scripts/release_assets.py check --version 0.22.0
+    python desktop/scripts/release_assets.py check --version 0.23.0
     python desktop/scripts/release_assets.py sources --manifests manifests --out sources
-    python desktop/scripts/release_assets.py assemble --version 0.22.0 --installers dist --sources sources --out release
+    python desktop/scripts/release_assets.py assemble --version 0.23.0 --installers dist --sources sources --out release
 
 `check` verifies that every version string in the repository equals the tag and that release notes exist.
 `sources` downloads, for each platform manifest (manifests/<platform>/bundled-packages.json written by build_env.py),
