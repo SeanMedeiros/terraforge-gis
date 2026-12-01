@@ -103,6 +103,9 @@ TerraForge code itself is Apache-2.0.
   - Signing needs a Windows code-signing certificate and an Apple Developer ID with notarization. The Tauri
     configuration accepts both through its standard environment variables.
 - **No automatic updates.**
+- **Verification depth:** the Desktop CI verifies, on all four platforms, the runtime, the launcher (as an ordinary
+  user), the Rust tests and the installer. Only on Linux does it also install the package and open the window
+  automatically. On Windows and macOS the window has not yet been opened by an automated test.
 - **Single user:** the desktop server runs in `none` auth mode behind the session token. For several users, deploy
   the server (Docker Compose).
 - **Separate data:** the desktop database (PostgreSQL 17/18) is separate from any server deployment (PostgreSQL 16).

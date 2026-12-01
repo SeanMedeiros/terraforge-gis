@@ -5,8 +5,6 @@ Linux, Windows and macOS with the conda-forge PostgreSQL/PostGIS packaged with t
 
 from __future__ import annotations
 
-import shutil
-from pathlib import Path
 from urllib.parse import unquote, urlparse
 
 import pytest
@@ -55,20 +53,41 @@ def test_without_token_setting_the_guard_is_off(client):
     assert client.get("/api/projects").status_code == 200
 
 
+def _fake_pg(root, with_postgis: bool):
+    """A PostgreSQL install layout (no pg_config: the launcher falls back to <prefix>/share/postgresql)."""
+    exe = ".exe" if D.EXE else ""
+    b = root / "bin"
+    b.mkdir(parents=True)
+    for n in ("pg_ctl", "initdb", "postgres"):
+        (b / f"{n}{exe}").write_text("")
+    ext = root / "share" / "postgresql" / "extension"
+    ext.mkdir(parents=True)
+    if with_postgis:
+        (ext / "postgis.control").write_text("default_version = '3.5.3'\n")
+        (ext / "postgis--3.5.3.sql").write_text("")
+    return b
+
+
 def test_launcher_discovery(tmp_path, monkeypatch):
-    pg_ctl = shutil.which("pg_ctl") or next(iter(Path("/usr/lib/postgresql").glob("*/bin/pg_ctl")), None)
-    if pg_ctl is None:
-        pytest.skip("no PostgreSQL binaries on this machine")
-    b = D.find_pg_bin(str(Path(pg_ctl).parent))
-    assert (b / "initdb").exists()
-    D.check_postgis(b)  # the test database runs PostGIS, so these binaries have it
-    with pytest.raises(D.LauncherError):
-        D.check_postgis(tmp_path)  # a folder without PostgreSQL/PostGIS
+    # independent of the machine: CI runs PostGIS in a container, so the runner's own binaries have none
+    good = _fake_pg(tmp_path / "good", True)
+    bad = _fake_pg(tmp_path / "bad", False)
+    assert D.find_pg_bin(str(good)) == good
+    monkeypatch.setenv("TERRAFORGE_PG_BIN", str(good))
+    assert D.find_pg_bin(None) == good
+    D.check_postgis(good)
+    with pytest.raises(D.LauncherError, match="PostGIS is not installed"):
+        D.check_postgis(bad)
+    monkeypatch.delenv("TERRAFORGE_PG_BIN")
+    monkeypatch.setattr(D.sys, "prefix", str(tmp_path / "noenv"))
+    monkeypatch.setattr(D.shutil, "which", lambda *_: None)
+    with pytest.raises(D.LauncherError, match="not found"):
+        D.find_pg_bin(str(tmp_path / "nothing"))
     assert (D.find_alembic_dir(None) / "env.py").exists()
     p1, p2 = D.free_port(), D.free_port()
     assert 1024 < p1 < 65536 and 1024 < p2 < 65536
     # the database URL quotes the password
-    c = D.Cluster(b, tmp_path)
+    c = D.Cluster(good, tmp_path)
     tmp_path.joinpath("pg.secret").write_text("a/b@c:d%e")
     c.port = 5555
     u = urlparse(c.url().replace("postgresql+psycopg", "postgresql"))
