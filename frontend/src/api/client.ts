@@ -5,7 +5,7 @@ import type {
   ProjectSummary, Run, UploadResult, InspectItem, AuthStatus, AuthUser, MembersDoc, AuditRow, ProjectRole,
   LasInspectFile, LasImportResult, BhCurve, BhEditResult, BhHistoryEntry,
   EmProfile, EmSounding, GmPreview, GmScene, GmSpec, ErtModel, ErtPseudo, GeoProfile, GeoQC, GeoSurveyMeta, SectionData, SectionDoc, SectionDisplay, SectionSettings, InterpFeature,
-  OgcKind, OgcService, StacSearchResult,
+  OgcKind, OgcService, StacSearchResult, IgrfPoint,
 } from './types';
 
 export class ApiError extends Error {
@@ -178,6 +178,7 @@ export const api = {
     req<{ interpretation_version: number; warnings: string[]; n_features: number }>('PUT', `/api/sections/${id}/interpretation`, { base_version, features }),
   interpretationUrl: (id: string) => `/api/sections/${id}/interpretation.geojson`,
   registerSurvey: (datasetId: string, body: Omit<GeoSurveyMeta, 'qc' | 'registered_at'>) => req<Dataset & { warnings: string[] }>('PUT', `/api/datasets/${datasetId}/geophysics`, body),
+  igrf: (body: { latitude: number; longitude: number; height_m: number; date: string }) => req<IgrfPoint>('POST', '/api/geomag/igrf', body),
   unregisterSurvey: (datasetId: string) => req<Dataset>('DELETE', `/api/datasets/${datasetId}/geophysics`),
   runQc: (datasetId: string, body: Record<string, unknown>) => req<GeoQC>('POST', `/api/datasets/${datasetId}/geophysics/qc`, body),
   geoProfile: (datasetId: string, line: string) => req<GeoProfile>('GET', `/api/datasets/${datasetId}/geophysics/profile${q({ line })}`),

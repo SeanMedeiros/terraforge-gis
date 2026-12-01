@@ -288,15 +288,16 @@ See [scientific/cross-sections.md](scientific/cross-sections.md).
    - line field and fiducial field;
    - status (raw / corrected / processed);
    - platform, line spacing, sensor height, date, instrument, and the corrections already applied;
-   - the **geomagnetic field direction** (I, D) and where it came from. TerraForge does not compute IGRF.
+   - the **geomagnetic field direction** (I, D) and where it came from: typed in, or **Compute with IGRF-14** (date, position — prefilled with the layer centre — and height above the WGS84 ellipsoid). Typing over computed values removes the IGRF attribution.
 3. **Run QC**. The checks are missing/dummy values, range, spikes (fourth difference with the single-spike signature), gaps, bad and repeated coordinates. Values are never changed.
    - Click a line to see its **profile** with the fourth difference and the flags.
    - *Select on map* selects the flagged records.
 4. **Grid** the channel: cell size (default ¼ of the line spacing), Clough–Tocher cubic or Delaunay linear, blanking distance. QC-flagged records are excluded by default.
-5. *Processing ▸ Toolbox ▸ Geophysics*: upward/downward continuation, vertical and horizontal derivatives, analytic signal, reduction to the pole or equator, regional–residual.
+5. *Processing ▸ Toolbox ▸ Geophysics / Magnetics ▸ IGRF removal*: anomaly = TMI − F(IGRF-14) at each record, with one date or a date/date-time column, and a constant height above the ellipsoid or a height column. The new layer is registered as an anomaly with the IGRF field direction at the survey centre.
+6. *Processing ▸ Toolbox ▸ Geophysics*: upward/downward continuation, vertical and horizontal derivatives, analytic signal, reduction to the pole or equator, regional–residual.
    - Each grid inherits the units and field direction and records the chain of operations.
    - RTP warns at low latitudes and reports its maximum amplification; downward continuation reports its gain.
-6. Show grid profiles in a cross-section (see §14).
+7. Show grid profiles in a cross-section (see §14).
 
 See [scientific/magnetics.md](scientific/magnetics.md).
 

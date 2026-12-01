@@ -42,6 +42,12 @@ TerraForge GIS uses the following major open-source components. The complete, ve
 | PostgreSQL | PostgreSQL License | PostgreSQL Global Development Group |
 | PostGIS (separate service) | GPL-2.0-or-later | PostGIS PSC and contributors |
 
+## Bundled data
+
+| Data | Licence | Attribution |
+|---|---|---|
+| IGRF-14 coefficients (`backend/terraforge/geophysics/data/igrf14coeffs.txt`, unmodified) | CC BY 4.0 | IAGA Division V, Working Group V-MOD (2024), International Geomagnetic Reference Field — 14th generation, https://doi.org/10.5281/zenodo.14012302; Beggan, C.D. et al. (2026), *Earth, Planets and Space* 78, 127, https://doi.org/10.1186/s40623-025-02360-0 |
+
 Map tiles from external services (e.g. OpenStreetMap) are **not** bundled. When you add such a layer, its provider's licence and attribution apply (OSM data: ODbL, © OpenStreetMap contributors).
 
 Sample data in `sample-data/` is synthetic and dedicated to the public domain (CC0-1.0).

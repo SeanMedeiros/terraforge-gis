@@ -468,7 +468,7 @@ export interface GeoSurveyMeta {
   line_field: string | null; order_field: string | null; data_status: 'raw' | 'corrected' | 'processed';
   survey: { name?: string | null; platform: string; instrument?: string | null; acquisition_date?: string | null; sensor_height_m?: number | null;
     line_spacing_m?: number | null; line_direction_deg?: number | null; contractor?: string | null; processing_applied?: string | null; notes?: string | null };
-  field: { inclination: number; declination: number; intensity_nt?: number | null; model?: string | null; epoch?: string | null } | null;
+  field: { inclination: number; declination: number; intensity_nt?: number | null; model?: string | null; epoch?: string | null; latitude?: number | null; longitude?: number | null; height_m?: number | null } | null;
   registered_at?: string;
   qc?: GeoQC;
 }
@@ -537,3 +537,6 @@ export interface GmUncertaintyMeta {
   parameters: { n_realizations: number; points: { source: string; sigma_z: number; sigma_xy: number }[]; orientations: { source: string; sigma_deg: number }[] };
   surface_entropy_id?: string; warnings: string[];
 }
+
+export interface IgrfElements { x: number; y: number; z: number; f: number; h: number; d: number; i: number }
+export interface IgrfPoint { model: string; date: number; definitive: boolean; warnings: string[]; field: IgrfElements; secular_variation: IgrfElements }

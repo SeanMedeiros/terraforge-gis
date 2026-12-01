@@ -38,6 +38,9 @@ class FieldInfo(BaseModel):
     intensity_nt: float | None = Field(None, gt=0)
     model: str | None = Field(None, max_length=64, description="Source of the values, e.g. 'IGRF-14 (NOAA calculator)'")
     epoch: str | None = Field(None, max_length=32)
+    latitude: float | None = Field(None, ge=-90, le=90, description="Where the values were computed (IGRF), WGS84")
+    longitude: float | None = Field(None, ge=-180, le=360)
+    height_m: float | None = Field(None, description="Height above the WGS84 ellipsoid used for the values (m)")
 
 
 class GravityInfo(BaseModel):

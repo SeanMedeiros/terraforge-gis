@@ -28,8 +28,9 @@ explicit metadata, stored in `datasets.metadata.geophysics`:
 - corrections already applied by the source (diurnal, levelling, IGRF removal);
 - the geomagnetic field direction (I, D, F) **with its source**.
 
-TerraForge **does not compute IGRF**. The field direction must be entered from an authoritative calculator for the
-survey date and location. Operators that need it (RTP, RTE) refuse to run without it.
+The field direction can be typed in (with its source) or **computed with IGRF-14** at the survey centre, date and
+height (see [IGRF-14](#igrf-14-main-field-and-igrf-removal) below). Operators that need it (RTP, RTE) refuse to run
+without it.
 
 The dataset status (`raw | corrected | processed | interpreted`) is set at registration. Every grid produced is
 `processed` and records the chain of operations. Raw values are never modified: QC produces flags only.
@@ -295,18 +296,84 @@ Results:
 - levelling by line-to-line correlation (without tie lines);
 - filtering or time-shifting of the base record.
 
+## IGRF-14: main field and IGRF removal
+
+`terraforge/geophysics/igrf.py` synthesises the International Geomagnetic Reference Field, 14th generation, from the
+IAGA coefficient file shipped unmodified in `terraforge/geophysics/data/igrf14coeffs.txt` (CC BY 4.0; source, MD5 and
+citation in `data/README.md` and `THIRD_PARTY_NOTICES.md`).
+
+**Model.** V = a Σₙ Σₘ (a/r)ⁿ⁺¹ [gₙᵐ(t) cos mφ + hₙᵐ(t) sin mφ] Pₙᵐ(cos θ), with a = 6371.2 km (the model's reference
+radius, not the mean Earth radius), Schmidt semi-normalised Legendre functions, B = −∇V, degree 13 from 2000.0
+(degree 10 before 1995.0).
+
+**Time.** Linear interpolation between the 5-year models from 1900.0 to 2025.0; after 2025.0, the 2025.0 model plus
+the predictive secular variation × (t − 2025.0). Defined from 1900.0 to 2035.0; dates after 2030.0 are computed with a
+warning (the model is intended for use up to 2030.0). Models 1945.0–2020.0 are definitive (DGRF); results report
+whether the model used was definitive.
+
+**Coordinates.** Geodetic latitude/longitude and height **above the WGS84 ellipsoid**, converted to geocentric
+spherical coordinates exactly as in the IAGA reference program (a² = 40680631.6 km², b² = 40408296.0 km²); X (north),
+Y (east), Z (down) are rotated back to the geodetic frame. D = atan2(Y, X), I = atan2(Z, H).
+
+**Validation** (`backend/tests/test_igrf.py`):
+- against the IAGA/BGS reference Fortran program `igrf14.f` (subroutine `IGRF14SYN`, compiled with gfortran and called
+  by a small driver printing full precision) at 81 points spread over 1900–2030, all latitudes including both poles,
+  geodetic and geocentric input, heights −1 to 600 km: X, Y, Z, F within 0.006 nT, secular variation within
+  0.0005 nT/yr. The residual comes from single-precision constants in the Fortran program (6371.2, 0.017453292 and
+  the ellipsoid constants are REAL literals there); it is far below the model's accuracy;
+- against the reference program's interactive output (D, I to the arc-minute; H, X, Y, Z, F and their rates to the nT);
+- the secular variation equals the numerical time derivative of the main field; the field is continuous at the model
+  epochs and at the poles; H, F, D, I are consistent with X, Y, Z;
+- through the API: a synthetic survey built as IGRF + a known anomaly returns the anomaly to the 0.001 nT output
+  rounding, with per-record date-times and ellipsoidal heights.
+
+### Computing the field direction (survey registration)
+
+In the registration form, *Geomagnetic field direction known* ▸ **Compute with IGRF-14**: date (decimal year or ISO
+date; prefilled from the acquisition date when it is a single date), latitude/longitude (prefilled with the centre
+of the layer extent) and height above the ellipsoid (never prefilled). I, D and F are filled in and attributed to
+"IGRF-14 (computed by TerraForge)" with the date and position used; typing over a computed value removes that
+attribution. `POST /api/geomag/igrf` returns the elements and their secular variation at one point.
+
+### IGRF removal (`magnetics.igrf_anomaly`)
+
+anomaly = TMI − F_IGRF(position, height, date) at every record.
+
+- **Date**: one date for the survey (default: the registered acquisition date when it is a single date) or a column of
+  ISO dates/date-times or decimal years. A time of day alone carries no date and is refused.
+- **Height** above the ellipsoid: a constant (required: no default) or a column, e.g. GNSS heights.
+- Positions are transformed from the layer CRS to WGS84 latitude/longitude.
+- Output: a new survey layer with `IGRF_F`, `IGRF_I`, `IGRF_D` and `<channel>_IGRF`, registered as an **anomaly** with
+  the IGRF field direction at the survey centre (mean position, height and date) for RTP/RTE. QC flags are carried
+  over and flagged records are left blank. The record in `corrections` keeps the dates, heights, date range, whether
+  the model is definitive, and the ranges of F, I and D over the survey.
+- Only surveys registered as a total field are accepted. A warning is raised if the registration says the source
+  already removed the IGRF.
+
+Accuracy: the IGRF describes the core field only, to degree 13. Its uncertainty (of order 10 nT for recent definitive
+models, more for older and predictive epochs) is a near-constant offset or very long-wavelength trend over a survey,
+not a source of local anomalies. Entering heights above sea level instead of above the ellipsoid shifts F by about
+0.03 nT per metre of geoid undulation (up to about 3 nT).
+
 ## Limitations
 
 - The operators assume data on a **flat, horizontal observation surface**. Draped surveys, such as the synthetic one
   at 100 m above a smoothed DEM, violate this slightly. Level-to-drape continuation is not implemented.
 - Edge effects remain within about one source depth of the data edges and of NoData holes. Padding and tapering
   reduce them but do not remove them.
-- Diurnal correction and tie-line levelling are implemented (see above). Micro-levelling, lag/heading corrections
-  and IGRF computation are not. Record in the survey registration what the source already applied.
+- Diurnal correction, tie-line levelling and IGRF removal are implemented (see above). Micro-levelling and lag/heading
+  corrections are not. Record in the survey registration what the source already applied.
 - RTP assumes induced magnetisation unless a remanent direction is known. It is unstable at low magnetic latitudes.
 - Regional–residual separation is not unique.
 
 ## References
+
+- Beggan, C.D. et al. (2026). International geomagnetic reference field: the fourteenth generation. *Earth, Planets
+  and Space* 78, 127. https://doi.org/10.1186/s40623-025-02360-0
+- IAGA Division V, Working Group V-MOD (2024). IGRF-14 coefficients [data set], Zenodo.
+  https://doi.org/10.5281/zenodo.14012302 (CC BY 4.0)
+- Winch, D.E. et al. (2005). Geomagnetism and Schmidt quasi-normalization. *Geophysical Journal International*
+  160(2), 487–504.
 
 - Luyendyk, A.P.J. (1997). Processing of airborne magnetic data. *AGSO Journal of Australian Geology & Geophysics* 17(2), 31–38.
 - Huang, H. (2008). Airborne geophysical data leveling based on line-to-line correlations. *Geophysics* 73(3), F83–F89.

@@ -140,7 +140,8 @@
   - WGS 84 normal gravity, second-order free-air, atmospheric, Bouguer slab and **prism terrain correction** from a DEM (two zones).
   - Explicit height type (ellipsoidal/orthometric). Recovers the synthetic model to 0.026 mGal.
 - **Magnetics**:
-  - Survey registration with explicit units, status, line and fiducial fields, survey information and field direction. IGRF is never guessed.
+  - Survey registration with explicit units, status, line and fiducial fields, survey information and field direction (typed in, or computed with IGRF-14).
+  - **IGRF-14** main field and secular variation (IAGA coefficients, CC BY 4.0), validated against the IAGA/BGS reference Fortran program to < 0.01 nT; IGRF removal (TMI − F) with per-record dates and ellipsoidal heights.
   - Line QC (dummies, range, fourth-difference spikes with a single-spike signature, gaps, coordinates); profile viewer.
   - Diurnal correction from a base station; tie-line levelling (robust joint adjustment of line constants and drifts, crossings layer, statistics before/after).
   - gridding: Delaunay linear, Clough–Tocher and minimum curvature with tension (Briggs; Smith & Wessel), with blanking; QC flags excluded.

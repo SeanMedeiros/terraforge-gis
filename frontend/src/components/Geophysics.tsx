@@ -103,6 +103,60 @@ function RadioFields({ f, setF, ds }: { f: RegForm; setF: (f: RegForm) => void; 
   );
 }
 
+/* ------------------------------------------------------------------ IGRF */
+
+/** Decimal year or ISO date taken from the registered acquisition date, when it is a single date. */
+export function igrfDateGuess(acq: string): string {
+  const t = acq.trim();
+  return /^\d{4}(\.\d+)?$/.test(t) || /^\d{4}-\d{2}-\d{2}([T ][\d:.]+Z?)?$/.test(t) ? t : '';
+}
+
+type FieldVal = NonNullable<RegForm['field']>;
+
+/** A value typed over an IGRF-computed field direction is no longer the computed one: drop the IGRF attribution. */
+export function manual(v: FieldVal): FieldVal {
+  return v.model?.startsWith('IGRF-14 (computed') ? { ...v, model: '', epoch: null, latitude: null, longitude: null, height_m: null } : v;
+}
+
+function IgrfFill({ ds, date, onResult }: { ds: Dataset; date: string; onResult: (v: FieldVal) => void }) {
+  const st = useStore();
+  const b = ds.bounds_wgs84;
+  const [p, setP] = useState(() => ({
+    date: igrfDateGuess(date),
+    lat: b ? ((b[1] + b[3]) / 2).toFixed(5) : '',
+    lon: b ? ((b[0] + b[2]) / 2).toFixed(5) : '',
+    h: '',
+  }));
+  const [res, setRes] = useState<{ definitive: boolean; warnings: string[]; sv: number[] } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const ready = p.date && p.lat !== '' && p.lon !== '' && p.h !== '';
+  const run = async () => {
+    setBusy(true);
+    try {
+      const r = await api.igrf({ latitude: +p.lat, longitude: +p.lon, height_m: +p.h, date: p.date });
+      onResult({ inclination: +r.field.i.toFixed(3), declination: +r.field.d.toFixed(3), intensity_nt: +r.field.f.toFixed(1),
+        model: 'IGRF-14 (computed by TerraForge)', epoch: r.date.toFixed(3), latitude: +p.lat, longitude: +p.lon, height_m: +p.h });
+      setRes({ definitive: r.definitive, warnings: r.warnings, sv: [r.secular_variation.i, r.secular_variation.d, r.secular_variation.f] });
+    } catch (e) { st.toast('error', (e as Error).message); } finally { setBusy(false); }
+  };
+  return (
+    <div className="box" data-testid="igrf-fill">
+      <div className="small"><b>Compute with IGRF-14</b> at the survey centre (defaults: centre of the layer extent, registered acquisition date).</div>
+      <div className="row gap">
+        <Field label="Date" hint="Decimal year (2024.62) or ISO date (2024-08-14)"><input value={p.date} onChange={(e) => setP({ ...p, date: e.target.value })} placeholder="2024-08-14" style={{ width: 110 }} data-testid="igrf-date" /></Field>
+        <Field label="Latitude (°)"><input type="number" value={p.lat} onChange={(e) => setP({ ...p, lat: e.target.value })} style={{ width: 90 }} data-testid="igrf-lat" /></Field>
+        <Field label="Longitude (°)"><input type="number" value={p.lon} onChange={(e) => setP({ ...p, lon: e.target.value })} style={{ width: 90 }} data-testid="igrf-lon" /></Field>
+        <Field label="Height (m)" hint="Above the WGS84 ellipsoid: ground elevation + sensor height, or GNSS height"><input type="number" value={p.h} onChange={(e) => setP({ ...p, h: e.target.value })} style={{ width: 80 }} data-testid="igrf-h" /></Field>
+        <button className="btn" onClick={run} disabled={busy || !ready} data-testid="igrf-run">{busy ? <Loader2 size={14} className="spin" /> : null} Compute</button>
+      </div>
+      {res && <div className="small muted" data-testid="igrf-result">
+        Filled from IGRF-14{res.definitive ? ' (definitive model)' : ' (non-definitive model)'}. Secular variation: I {fmtNum(res.sv[0], 2)}′/yr, D {fmtNum(res.sv[1], 2)}′/yr, F {fmtNum(res.sv[2], 1)} nT/yr.
+        {res.warnings.map((w) => <div key={w} className="warn-text">{w}</div>)}
+      </div>}
+    </div>
+  );
+}
+
 /* ------------------------------------------------------------------ registration */
 
 function RegisterForm({ ds, onDone }: { ds: Dataset; onDone: (d: Dataset) => void }) {
@@ -174,13 +228,13 @@ function RegisterForm({ ds, onDone }: { ds: Dataset; onDone: (d: Dataset) => voi
       {f.method === 'magnetics' && <><label className="check small"><input type="checkbox" checked={!!fld} onChange={(e) => setF({ ...f, field: e.target.checked ? { inclination: 0, declination: 0, model: '' } : null })} data-testid="geo-has-field" /> Geomagnetic field direction known (needed for RTP/RTE)</label>
       {fld && (
         <div className="row gap">
-          <Field label="Inclination (°, + down)"><input type="number" value={fld.inclination} onChange={(e) => setF({ ...f, field: { ...fld, inclination: +e.target.value } })} data-testid="geo-inc" /></Field>
-          <Field label="Declination (°, east +)"><input type="number" value={fld.declination} onChange={(e) => setF({ ...f, field: { ...fld, declination: +e.target.value } })} data-testid="geo-dec" /></Field>
-          <Field label="F (nT)"><input type="number" value={fld.intensity_nt ?? ''} onChange={(e) => setF({ ...f, field: { ...fld, intensity_nt: numOrNull(e.target.value) } })} /></Field>
+          <Field label="Inclination (°, + down)"><input type="number" value={fld.inclination} onChange={(e) => setF({ ...f, field: { ...manual(fld), inclination: +e.target.value } })} data-testid="geo-inc" /></Field>
+          <Field label="Declination (°, east +)"><input type="number" value={fld.declination} onChange={(e) => setF({ ...f, field: { ...manual(fld), declination: +e.target.value } })} data-testid="geo-dec" /></Field>
+          <Field label="F (nT)"><input type="number" value={fld.intensity_nt ?? ''} onChange={(e) => setF({ ...f, field: { ...manual(fld), intensity_nt: numOrNull(e.target.value) } })} /></Field>
           <Field label="Source / model"><input value={fld.model ?? ''} onChange={(e) => setF({ ...f, field: { ...fld, model: e.target.value } })} placeholder="IGRF-14, NOAA calculator" /></Field>
         </div>
       )}
-      <p className="small muted">TerraForge does not compute IGRF: enter the field direction for the survey date and location from an authoritative calculator.</p></>}
+      {fld && <IgrfFill ds={ds} date={S.acquisition_date ?? ''} onResult={(v) => setF({ ...f, field: v })} />}</>}
       <button className="btn primary" onClick={submit} disabled={busy || !f.channel} data-testid="geo-register-btn">{busy ? <Loader2 size={14} className="spin" /> : null} Save survey metadata</button>
     </div>
   );

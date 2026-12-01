@@ -108,7 +108,7 @@ export function ProcessingPanel() {
               const label = `${s.title ?? k}${s.description ? ` — ${s.description}` : ''}`;
               if (k === 'target_crs') return <Field key={k} label={label}><CrsPicker value={(params[k] as string) ?? null} onChange={(c) => setParams({ ...params, [k]: c })} /></Field>;
               if (t.enumv) return (
-                <Field key={k} label={label}><select value={String(params[k] ?? '')} onChange={(e) => setParams({ ...params, [k]: e.target.value })}>{t.enumv.map((v) => <option key={v}>{v}</option>)}</select></Field>
+                <Field key={k} label={label}><select value={String(params[k] ?? '')} onChange={(e) => setParams({ ...params, [k]: e.target.value })} data-testid={`param-${k}`}>{t.enumv.map((v) => <option key={v}>{v}</option>)}</select></Field>
               );
               if (t.type === 'boolean') return (
                 <label key={k} className="check small"><input type="checkbox" checked={Boolean(params[k] ?? (s as { default?: boolean }).default)} onChange={(e) => setParams({ ...params, [k]: e.target.checked })} data-testid={`param-${k}`} /> {label}</label>

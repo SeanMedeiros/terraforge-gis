@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from ..db import get_db
+from ..geophysics import igrf
 from ..models import Dataset
 from ..schemas import dataset_out
 from ..services import geophysics as gs
@@ -17,6 +19,29 @@ router = APIRouter(tags=["geophysics"])
 @router.get("/api/geophysics/methods")
 def methods():
     return {"implemented": list(gs.IMPLEMENTED_METHODS), "planned": list(gs.PLANNED_METHODS)}
+
+
+class IgrfIn(BaseModel):
+    latitude: float = Field(..., ge=-90, le=90, description="Geodetic latitude (WGS84), degrees")
+    longitude: float = Field(..., ge=-180, le=360, description="Longitude, degrees east")
+    height_m: float = Field(..., ge=-500, le=1_000_000, description="Height above the WGS84 ellipsoid (m)")
+    date: str = Field(..., max_length=40, description="Decimal year (2024.62) or ISO date (2024-08-14)")
+
+
+@router.post("/api/geomag/igrf")
+def igrf_point(body: IgrfIn):
+    """IGRF-14 main field and secular variation at one point (geodetic coordinates)."""
+    try:
+        t = igrf.parse_date(body.date)
+        r = igrf.field(body.latitude, body.longitude, body.height_m / 1000.0, t)
+        sv = igrf.secular_variation(body.latitude, body.longitude, body.height_m / 1000.0, t)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return {"model": igrf.MODEL_NAME, "date": t, "definitive": igrf.is_definitive(t), "warnings": r.warnings,
+            "input": body.model_dump(), "field": r.as_dict(),
+            "secular_variation": {k: float(v[0]) for k, v in sv.items()},
+            "units": {"x": "nT", "y": "nT", "z": "nT", "f": "nT", "h": "nT", "d": "degrees (east +)",
+                      "i": "degrees (down +)", "sv": "nT/yr; d and i in arc-minutes/yr"}}
 
 
 @router.put("/api/datasets/{dataset_id}/geophysics")

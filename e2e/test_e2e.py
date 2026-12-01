@@ -663,6 +663,17 @@ def test_magnetics_workflow(page: Page):
     page.get_by_test_id("geo-status").select_option("corrected")
     page.get_by_test_id("geo-spacing").fill("200")
     page.get_by_test_id("geo-has-field").check()
+    # IGRF-14 at the layer centre (prefilled from the extent): the form is filled with the computed direction
+    expect(page.get_by_test_id("igrf-lat")).not_to_have_value("")
+    page.get_by_test_id("igrf-date").fill("2024-08-14")
+    page.get_by_test_id("igrf-h").fill("900")
+    page.get_by_test_id("igrf-run").click()
+    expect(page.get_by_test_id("igrf-result")).to_contain_text("non-definitive")
+    lat, lon = float(page.get_by_test_id("igrf-lat").input_value()), float(page.get_by_test_id("igrf-lon").input_value())
+    ref = c.post("/api/geomag/igrf", json={"latitude": lat, "longitude": lon, "height_m": 900, "date": "2024-08-14"}).json()
+    assert abs(float(page.get_by_test_id("geo-inc").input_value()) - ref["field"]["i"]) < 1e-3
+    assert abs(float(page.get_by_test_id("geo-dec").input_value()) - ref["field"]["d"]) < 1e-3
+    # typed values replace the computed ones (and the IGRF attribution)
     page.get_by_test_id("geo-inc").fill("-36.5")
     page.get_by_test_id("geo-dec").fill("-22")
     reg.get_by_test_id("geo-register-btn").click()
@@ -1787,3 +1798,25 @@ def test_levelling_workflow(page: Page):
     tie_x = np.array([500.0, 1500.0, 2500.0, 3500.0])
     tie_off = np.array([ties[k]["offset_nT"] for k in ("9000", "9010", "9020", "9030")])
     assert coef[1] == pytest.approx(np.polyfit(tie_x, tie_off, 1)[0], abs=2e-5)
+
+    # IGRF-14 removal from the toolbox, dates per record (ISO date-times), constant height above the ellipsoid
+    page.get_by_text("← all operations").click()
+    page.get_by_test_id("op-magnetics.igrf_anomaly").click()
+    sel = page.get_by_test_id("input-survey")
+    sel.select_option(label=sel.locator("option", has_text="— levelled").first.inner_text())
+    page.get_by_test_id("param-date_source").select_option("field")
+    page.get_by_test_id("param-date_field").fill("TIME")
+    page.get_by_test_id("param-height_m").fill("350")
+    expect(page.get_by_test_id("run-op")).to_be_enabled(timeout=10000)
+    page.get_by_test_id("run-op").click()
+    expect(page.get_by_test_id("layer-tree")).to_contain_text("IGRF removed", timeout=120000)
+    out = next(d for d in c.get(f"/api/projects/{pid}/datasets").json() if d["name"].endswith("IGRF removed"))
+    g = out["metadata"]["geophysics"]
+    assert g["channel"] == "TMI_DC_LEV_IGRF" and g["channel_kind"] == "anomaly" and g["field"]["model"].startswith("IGRF-14")
+    feats = c.get(f"/api/datasets/{out['id']}/features", params={"offset": 0, "limit": 3, "geometry": True}).json()["features"]
+    for ft in feats:
+        p_ = ft["properties"]
+        lon, lat = ft["geometry"]["coordinates"] if ft["geometry"]["type"] == "Point" else (None, None)
+        ref = c.post("/api/geomag/igrf", json={"latitude": lat, "longitude": lon, "height_m": 350,
+                                                "date": p_["TIME"]}).json()["field"]["f"]
+        assert abs(p_["IGRF_F"] - ref) < 0.01 and abs(p_["TMI_DC_LEV_IGRF"] - (p_["TMI_DC_LEV"] - ref)) < 0.01
