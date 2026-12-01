@@ -17,7 +17,7 @@ def _nodes(spec: GridSpec):
 def test_affine_surfaces_are_reproduced_exactly():
     rng = np.random.default_rng(1)
     x, y = rng.uniform(0, 1000, 200), rng.uniform(0, 1000, 200)
-    f = lambda x, y: 3 + 0.02 * x - 0.01 * y  # noqa: E731
+    f = lambda x, y: 3 + 0.02 * x - 0.01 * y
     spec = grid_spec(x, y, 20.0)
     r = min_curvature(x, y, f(x, y), spec, tension=0.0)
     gx, gy = _nodes(spec)
@@ -100,7 +100,7 @@ def test_block_mean_one_constraint_per_square():
     spec = GridSpec(0.0, 100.0, 10.0, 10, 10)  # nodes at 5, 15, ..., 95
     x = np.array([16.0, 17.0, 24.0, 96.0, 99.0])  # first three in the square between nodes 1 and 2; last two beyond node 9
     y = np.array([84.0, 83.0, 85.0, 4.0, 2.0])
-    col, row, vm, m = block_mean(x, y, np.array([1.0, 2.0, 3.0, 10.0, 20.0]), spec)
+    col, _row, vm, m = block_mean(x, y, np.array([1.0, 2.0, 3.0, 10.0, 20.0]), spec)
     assert m == 2
     k = int(np.argmin(vm))
     assert vm[k] == pytest.approx(2.0) and col[k] == pytest.approx((19.0 - 0.0) / 10 - 0.5)

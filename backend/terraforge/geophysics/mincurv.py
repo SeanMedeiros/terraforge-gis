@@ -145,7 +145,7 @@ def min_curvature(x, y, v, spec: GridSpec, tension: float = 0.25) -> MinCurvResu
     if not np.all(np.isfinite(u)):
         raise SurveyError("The minimum-curvature solution is not finite; check the data and the cell size")
     misfit = float(np.max(np.abs(b @ u - vm))) if m else 0.0
-    return MinCurvResult(u.reshape(ny, nx), m, int(len(v)), misfit)
+    return MinCurvResult(u.reshape(ny, nx), m, len(v), misfit)
 
 
-__all__ = ["min_curvature", "block_mean", "MinCurvResult", "MAX_NODES"]
+__all__ = ["MAX_NODES", "MinCurvResult", "block_mean", "min_curvature"]
