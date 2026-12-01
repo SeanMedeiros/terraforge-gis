@@ -1546,6 +1546,8 @@ def test_block_model_workflow(page: Page):
     before = int(page.get_by_test_id("bm-count").inner_text().split()[0].replace(",", ""))
     page.get_by_test_id("bm-cut").press("End")  # only the richest blocks
     expect(page.get_by_test_id("bm-cut-value")).to_contain_text("ppm")
+    # the count is updated when the 3-D scene has been rebuilt: wait for it instead of reading it immediately
+    expect(page.get_by_test_id("bm-count")).not_to_contain_text(f"{before:,} blocks shown", timeout=15000)
     after = int(page.get_by_test_id("bm-count").inner_text().split()[0].replace(",", ""))
     assert 0 < after < before
     page.get_by_test_id("bm-cut").press("Home")  # back to all blocks for the screenshot
