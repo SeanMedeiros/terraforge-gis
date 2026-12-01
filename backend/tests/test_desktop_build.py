@@ -178,8 +178,8 @@ def test_download_copyleft_sources_index_and_checksums(tmp_path, monkeypatch):
     assert (tmp_path / "src" / "SOURCES.json").exists()
     rows[0]["sources"][0]["sha256"] = "0" * 64
     (tmp_path / "src" / "geos-3.15.1-geos-3.15.1.tar.bz2").unlink()
-    with pytest.raises(SystemExit, match="No verified download"):
-        B.download_copyleft_sources(rows[:1], tmp_path / "src")
+    index = B.download_copyleft_sources(rows[:1], tmp_path / "src")  # failures are collected, not raised
+    assert index[0]["missing"] and "No verified download" in index[0]["errors"][0]
 
 
 def test_rattler_mirror_list_as_in_the_gmp_recipe(tmp_path):
@@ -243,3 +243,6 @@ def test_gnu_mirrors():
         "https://gmplib.org/download/gmp/gmp-6.3.0.tar.xz", "https://ftp.gnu.org/gnu/gmp/gmp-6.3.0.tar.xz",
         "https://ftpmirror.gnu.org/gmp/gmp-6.3.0.tar.xz", "https://mirrors.kernel.org/gnu/gmp/gmp-6.3.0.tar.xz"]
     assert B.gnu_mirrors(["https://download.osgeo.org/geos/geos-3.15.1.tar.bz2"]) == ["https://download.osgeo.org/geos/geos-3.15.1.tar.bz2"]
+    assert B.gnu_mirrors(["https://download.savannah.gnu.org/releases/freetype/freetype-2.14.3.tar.gz"])[1:] == [
+        "https://download-mirror.savannah.gnu.org/releases/freetype/freetype-2.14.3.tar.gz",
+        "https://download.savannah.nongnu.org/releases/freetype/freetype-2.14.3.tar.gz"]

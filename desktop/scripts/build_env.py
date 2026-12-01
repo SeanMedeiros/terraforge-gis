@@ -509,16 +509,23 @@ def _pypi_source(name: str, version: str) -> dict | None:
     return None
 
 
-GNU_MIRRORS = ("https://ftpmirror.gnu.org/", "https://mirrors.kernel.org/gnu/")
+# Official alternatives for hosts that redirect to a random mirror or are often slow from CI runners. The same file is
+# served under each prefix; the checksum still decides.
+MIRROR_RULES = (
+    (r"https?://ftp\.gnu\.org/(?:pub/)?gnu/(.+)$", ("https://ftpmirror.gnu.org/{}", "https://mirrors.kernel.org/gnu/{}")),
+    (r"https?://download\.savannah\.(?:non)?gnu\.org/releases/(.+)$",
+     ("https://download-mirror.savannah.gnu.org/releases/{}", "https://download.savannah.nongnu.org/releases/{}")),
+)
 
 
 def gnu_mirrors(urls: list[str]) -> list[str]:
-    """`urls` followed by GNU mirror equivalents of any ftp.gnu.org URL (same files; the checksum still decides)."""
+    """`urls` followed by the official mirror equivalents of GNU and Savannah URLs."""
     out = list(urls)
     for u in urls:
-        m = re.match(r"https?://ftp\.gnu\.org/(?:pub/)?gnu/(.+)$", u)
-        if m:
-            out += [base + m.group(1) for base in GNU_MIRRORS if base + m.group(1) not in out]
+        for pattern, templates in MIRROR_RULES:
+            m = re.match(pattern, u)
+            if m:
+                out += [t.format(m.group(1)) for t in templates if t.format(m.group(1)) not in out]
     return out
 
 
@@ -578,7 +585,11 @@ def download_copyleft_sources(rows: list[dict], dest: Path, cache: Path | None =
                 shutil.copy2(cache / name, target)
             if not target.exists():
                 print(f"Source of {r['name']} {r['version']} ({r['license']}): {url}")
-                _fetch_verified([url, *s_.get("mirrors", [])], s_.get("sha256"), target)
+                try:
+                    _fetch_verified([url, *s_.get("mirrors", [])], s_.get("sha256"), target)
+                except SystemExit as e:  # keep going: report every failure at the end
+                    entry.setdefault("errors", []).append(str(e))
+                    continue
                 if cache is not None:
                     cache.mkdir(parents=True, exist_ok=True)
                     shutil.copy2(target, cache / name)
@@ -592,6 +603,9 @@ def download_copyleft_sources(rows: list[dict], dest: Path, cache: Path | None =
     (dest / "SOURCES.json").write_text(json.dumps(index, indent=1))
     n_missing = sum(e["missing"] for e in index)
     print(f"Copyleft sources: {len(index)} components, {n_missing} without a downloadable source archive")
+    for e in index:
+        for err in e.get("errors", []):
+            print(f"  {e['name']} {e['version']}: {err}")
     return index
 
 

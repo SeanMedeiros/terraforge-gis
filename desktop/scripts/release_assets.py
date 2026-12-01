@@ -158,6 +158,10 @@ def collect_sources(manifests: Path, out: Path) -> dict[str, list[dict]]:
         print(f"== {plat}: {len(rows)} packages")
         result[plat] = be.download_copyleft_sources(rows, dest, cache=cache)
     shutil.rmtree(cache, ignore_errors=True)
+    failed = [f"{plat}: {e['name']} {e['version']} ({e['license']})" + "".join(f"\n    {x}" for x in e.get("errors", []))
+              for plat, idx in result.items() for e in idx if e["missing"]]
+    if failed:
+        raise SystemExit("Copyleft components without a source archive:\n  " + "\n  ".join(failed))
     return result
 
 
