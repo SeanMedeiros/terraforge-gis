@@ -50,6 +50,16 @@ WIN_POSTGIS_URL = f"https://download.osgeo.org/postgis/windows/pg17/postgis-bund
 WIN_PG_DROP = ("pgAdmin 4", "StackBuilder", "include", "doc", "symbols", "installer")
 
 
+# Some upstream hosts (git.kernel.org, for one) refuse urllib's default User-Agent.
+USER_AGENT = "terraforge-desktop-build (+https://github.com/SeanMedeiros/terraforge-gis)"
+
+
+def download(url: str, target: Path, timeout: int = 300) -> None:
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    with urllib.request.urlopen(req, timeout=timeout) as r, open(target, "wb") as f:
+        shutil.copyfileobj(r, f)
+
+
 def micromamba(cache: Path) -> Path:
     exe = shutil.which("micromamba")
     if exe:
@@ -61,7 +71,7 @@ def micromamba(cache: Path) -> Path:
     if not target.exists():
         url = f"https://github.com/mamba-org/micromamba-releases/releases/latest/download/micromamba-{plat}"
         print(f"Downloading {url}")
-        urllib.request.urlretrieve(url, target)
+        download(url, target)
         target.chmod(target.stat().st_mode | stat.S_IEXEC)
     return target
 
@@ -258,7 +268,7 @@ def windows_postgresql(out: Path, cache: Path) -> list[dict]:
         if not z.exists():
             print(f"Downloading {url}")
             cache.mkdir(parents=True, exist_ok=True)
-            urllib.request.urlretrieve(url, z)
+            download(url, z)
         zips[url] = z
 
     def members(zf):  # relative path (first component stripped) -> member name
@@ -368,11 +378,11 @@ COPYLEFT = re.compile(r"(?<![A-Z])(A?GPL|LGPL|EUPL|MPL)", re.IGNORECASE)
 def _recipe_sources(meta_yaml: Path) -> list[dict]:
     """url/sha256 pairs of the 'source:' section of a rendered conda recipe (conda-build meta.yaml, or rattler-build
     rendered_recipe.yaml where the section is nested); handles a single source, a list of sources, and url given as a
-    list of mirrors (the first is kept). No YAML library needed."""
+    list of mirrors (the first is "url", the others "mirrors"). No YAML library needed."""
     out: list[dict] = []
     cur: dict = {}
     indent = item_lead = None
-    pending_url = False
+    pending_url = in_mirrors = False
     for line in meta_yaml.read_text(errors="replace").splitlines():
         if indent is None:
             m = re.match(r"^(\s*)source:\s*$", line)
@@ -385,11 +395,14 @@ def _recipe_sources(meta_yaml: Path) -> list[dict]:
         lead = len(line) - len(stripped)
         if lead <= indent and not stripped.startswith("-"):
             break  # next key at the same or an outer level
-        if re.match(r"^-\s*(https?|ftp)://", stripped):  # an entry of a url mirror list: keep the first
+        if re.match(r"^-\s*(https?|ftp)://", stripped):  # an entry of a url mirror list
+            u = stripped[1:].strip().strip("'\"")
             if pending_url:
-                cur["url"] = stripped[1:].strip().strip("'\"")
-                pending_url = False
+                cur["url"], pending_url, in_mirrors = u, False, True
+            elif in_mirrors:
+                cur.setdefault("mirrors", []).append(u)
             continue
+        in_mirrors = False
         content = stripped
         if stripped.startswith("- "):
             if item_lead is None:
@@ -477,13 +490,53 @@ def needs_source(license_: str | None) -> bool:
     return bool(COPYLEFT.search(rest))
 
 
-def _pypi_sdist(name: str, version: str) -> dict | None:
-    with urllib.request.urlopen(f"https://pypi.org/pypi/{name}/{version}/json", timeout=60) as r:
+def _pypi_source(name: str, version: str) -> dict | None:
+    """Source archive of a PyPI release: its sdist (with PyPI's sha256) or, for wheel-only releases, the archive of the
+    upstream repository tag named in the project metadata (GitHub; tags v<version> or <version>)."""
+    req = urllib.request.Request(f"https://pypi.org/pypi/{name}/{version}/json", headers={"User-Agent": USER_AGENT})
+    with urllib.request.urlopen(req, timeout=60) as r:
         info = json.load(r)
     for u in info.get("urls", []):
         if u.get("packagetype") == "sdist":
             return {"url": u["url"], "sha256": u["digests"]["sha256"]}
+    meta = info.get("info") or {}
+    for link in [*(meta.get("project_urls") or {}).values(), meta.get("home_page") or ""]:
+        m = re.match(r"https?://github\.com/([\w.-]+)/([\w.-]+?)(?:\.git)?/?$", link or "")
+        if m:
+            base = f"https://github.com/{m.group(1)}/{m.group(2)}/archive/refs/tags"
+            return {"url": f"{base}/v{version}.tar.gz", "mirrors": [f"{base}/{version}.tar.gz"],
+                    "origin": "upstream repository tag (no sdist on PyPI)"}
     return None
+
+
+def _fetch_verified(urls: list[str], sha256: str | None, target: Path) -> None:
+    """Download the first of `urls` (mirrors of one archive) whose content matches `sha256`. Without a checksum, the
+    first download that is not an HTML page (some project sites answer automated downloads with one) is accepted."""
+    import hashlib
+
+    tmp = target.with_name(target.name + ".part")
+    problems = []
+    for url in urls:
+        for attempt in range(3):
+            try:
+                download(url, tmp)
+                break
+            except OSError as e:
+                err = e
+        else:
+            problems.append(f"{url}: {err}")
+            continue
+        data_head = tmp.read_bytes()[:512].lstrip().lower()
+        h = hashlib.sha256(tmp.read_bytes()).hexdigest()
+        if sha256 and h != sha256:
+            problems.append(f"{url}: sha256 {h} != {sha256}")
+        elif data_head.startswith((b"<!doctype", b"<html")):
+            problems.append(f"{url}: an HTML page, not an archive")
+        else:
+            tmp.rename(target)
+            return
+        tmp.unlink(missing_ok=True)
+    raise SystemExit(f"No verified download of {target.name}:\n  " + "\n  ".join(problems))
 
 
 def download_copyleft_sources(rows: list[dict], dest: Path) -> list[dict]:
@@ -498,7 +551,7 @@ def download_copyleft_sources(rows: list[dict], dest: Path) -> list[dict]:
             continue
         sources = list(r.get("sources") or [])
         if r.get("channel") == "PyPI":
-            sd = _pypi_sdist(r["name"], r["version"])
+            sd = _pypi_source(r["name"], r["version"])
             sources = [sd] if sd else []
         entry = {"name": r["name"], "version": r["version"], "license": r["license"], "channel": r.get("channel"), "files": []}
         for s_ in sources:
@@ -509,20 +562,12 @@ def download_copyleft_sources(rows: list[dict], dest: Path) -> list[dict]:
             target = dest / name
             if not target.exists():
                 print(f"Source of {r['name']} {r['version']} ({r['license']}): {url}")
-                tmp = target.with_suffix(target.suffix + ".part")
-                for attempt in range(3):
-                    try:
-                        urllib.request.urlretrieve(url, tmp)
-                        break
-                    except OSError as e:
-                        if attempt == 2:
-                            raise SystemExit(f"Cannot download the source of {r['name']} {r['version']}: {url}: {e}")
-                tmp.rename(target)
+                _fetch_verified([url, *s_.get("mirrors", [])], s_.get("sha256"), target)
             h = hashlib.sha256(target.read_bytes()).hexdigest()
             if s_.get("sha256") and h != s_["sha256"]:
                 target.unlink()
-                raise SystemExit(f"Checksum mismatch for {name}: {h} != {s_['sha256']}")
-            entry["files"].append({"file": name, "url": url, "sha256": h})
+                raise SystemExit(f"Checksum mismatch for {name}: downloaded {h}, recipe says {s_['sha256']}")
+            entry["files"].append({"file": name, "url": url, "sha256": h, **({"origin": s_["origin"]} if s_.get("origin") else {})})
         entry["missing"] = not entry["files"]
         index.append(entry)
     (dest / "SOURCES.json").write_text(json.dumps(index, indent=1))

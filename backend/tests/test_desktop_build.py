@@ -24,7 +24,8 @@ def test_single_source(tmp_path):
 
 def test_mirror_list_keeps_first_url_and_checksum(tmp_path):
     t = "source:\n  url:\n    - https://ftp.gnu.org/gnu/readline/readline-8.3.tar.gz\n    - https://mirror/readline-8.3.tar.gz\n  sha256: fe53\nbuild:\n"
-    assert _parse(tmp_path, t) == [{"url": "https://ftp.gnu.org/gnu/readline/readline-8.3.tar.gz", "sha256": "fe53"}]
+    assert _parse(tmp_path, t) == [{"url": "https://ftp.gnu.org/gnu/readline/readline-8.3.tar.gz",
+                                    "mirrors": ["https://mirror/readline-8.3.tar.gz"], "sha256": "fe53"}]
 
 
 def test_rattler_nested_list(tmp_path):
@@ -36,7 +37,8 @@ def test_rattler_nested_list(tmp_path):
 def test_item_starting_with_another_key_and_several_sources(tmp_path):
     t = ("source:\n  - patches:\n      - p.diff\n    sha256: 324e\n    url:\n      - https://ftp.gnu.org/binutils-2.46.1.tar.bz2\n"
          "      - https://mirror/binutils.tar.bz2\n  - url: https://other/extra.tar.gz\n    sha256: 99\nbuild:\n")
-    assert _parse(tmp_path, t) == [{"sha256": "324e", "url": "https://ftp.gnu.org/binutils-2.46.1.tar.bz2"},
+    assert _parse(tmp_path, t) == [{"sha256": "324e", "url": "https://ftp.gnu.org/binutils-2.46.1.tar.bz2",
+                                    "mirrors": ["https://mirror/binutils.tar.bz2"]},
                                    {"url": "https://other/extra.tar.gz", "sha256": "99"}]
 
 
@@ -160,7 +162,7 @@ def test_download_copyleft_sources_index_and_checksums(tmp_path, monkeypatch):
     def fake_retrieve(url, target):
         Path(target).write_bytes(payload)
 
-    monkeypatch.setattr(B.urllib.request, "urlretrieve", fake_retrieve)
+    monkeypatch.setattr(B, "download", fake_retrieve)
     good = hashlib.sha256(payload).hexdigest()
     rows = [
         {"name": "geos", "version": "3.15.1", "license": "LGPL-2.1-or-later", "channel": "x",
@@ -176,5 +178,61 @@ def test_download_copyleft_sources_index_and_checksums(tmp_path, monkeypatch):
     assert (tmp_path / "src" / "SOURCES.json").exists()
     rows[0]["sources"][0]["sha256"] = "0" * 64
     (tmp_path / "src" / "geos-3.15.1-geos-3.15.1.tar.bz2").unlink()
-    with pytest.raises(SystemExit, match="Checksum mismatch"):
+    with pytest.raises(SystemExit, match="No verified download"):
         B.download_copyleft_sources(rows[:1], tmp_path / "src")
+
+
+def test_rattler_mirror_list_as_in_the_gmp_recipe(tmp_path):
+    t = ("recipe:\n  source:\n  - url:\n    - https://gmplib.org/download/gmp/gmp-6.3.0.tar.xz\n"
+         "    - https://ftp.gnu.org/gnu/gmp/gmp-6.3.0.tar.xz\n    sha256: a3c2\n  build:\n    number: 3\n")
+    assert _parse(tmp_path, t) == [{"url": "https://gmplib.org/download/gmp/gmp-6.3.0.tar.xz",
+                                    "mirrors": ["https://ftp.gnu.org/gnu/gmp/gmp-6.3.0.tar.xz"], "sha256": "a3c2"}]
+
+
+def test_fetch_falls_back_to_mirror_and_rejects_html(tmp_path, monkeypatch):
+    import hashlib
+
+    served = {"https://primary/gmp.tar.xz": b"<!DOCTYPE html><p>rate limited</p>", "https://mirror/gmp.tar.xz": b"tarball"}
+    monkeypatch.setattr(B, "download", lambda url, target: Path(target).write_bytes(served[url]))
+    good = hashlib.sha256(b"tarball").hexdigest()
+    B._fetch_verified(["https://primary/gmp.tar.xz", "https://mirror/gmp.tar.xz"], good, tmp_path / "a.tar.xz")
+    assert (tmp_path / "a.tar.xz").read_bytes() == b"tarball"
+    B._fetch_verified(["https://primary/gmp.tar.xz", "https://mirror/gmp.tar.xz"], None, tmp_path / "b.tar.xz")
+    assert (tmp_path / "b.tar.xz").read_bytes() == b"tarball"  # no checksum: the HTML page is still refused
+    with pytest.raises(SystemExit, match="HTML page"):
+        B._fetch_verified(["https://primary/gmp.tar.xz"], None, tmp_path / "c.tar.xz")
+    assert not (tmp_path / "c.tar.xz").exists() and not list(tmp_path.glob("*.part"))
+
+
+def test_pypi_source_sdist_or_upstream_tag(monkeypatch):
+    import io
+    import json as _json
+
+    pages = {
+        "withsdist": {"urls": [{"packagetype": "bdist_wheel", "url": "w", "digests": {"sha256": "x"}},
+                               {"packagetype": "sdist", "url": "https://files/p-1.0.tar.gz", "digests": {"sha256": "ab"}}],
+                      "info": {}},
+        "wheelonly": {"urls": [{"packagetype": "bdist_wheel", "url": "w", "digests": {"sha256": "x"}}],
+                      "info": {"project_urls": {"homepage": "https://github.com/equinor/segyio"}, "home_page": None}},
+        "nowhere": {"urls": [], "info": {"project_urls": {"Docs": "https://example.org"}}},
+    }
+    seen_ua = []
+
+    class Resp(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    def fake_urlopen(req, timeout=None):
+        seen_ua.append(req.get_header("User-agent"))
+        return Resp(_json.dumps(pages[req.full_url.split("/")[4]]).encode())
+
+    monkeypatch.setattr(B.urllib.request, "urlopen", fake_urlopen)
+    assert B._pypi_source("withsdist", "1.0") == {"url": "https://files/p-1.0.tar.gz", "sha256": "ab"}
+    tag = B._pypi_source("wheelonly", "1.9.15")
+    assert tag["url"] == "https://github.com/equinor/segyio/archive/refs/tags/v1.9.15.tar.gz"
+    assert tag["mirrors"] == ["https://github.com/equinor/segyio/archive/refs/tags/1.9.15.tar.gz"] and "sha256" not in tag
+    assert B._pypi_source("nowhere", "1") is None
+    assert all(ua == B.USER_AGENT for ua in seen_ua)
