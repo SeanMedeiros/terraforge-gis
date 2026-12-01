@@ -158,9 +158,14 @@
 
 ## Desktop application
 
-A single-user, offline desktop application (Tauri) bundles its own PostgreSQL/PostGIS and Python runtime. Installers
-for Linux, Windows and macOS are built by the **Desktop** CI workflow. See [docs/desktop.md](docs/desktop.md) for
-how it works, its security model and the licences of the bundled software.
+A single-user, offline desktop application (Tauri) bundles its own PostgreSQL/PostGIS and Python runtime.
+
+**Download:** installers for Windows, macOS (Apple silicon and Intel) and Linux (.deb, AppImage) are on the
+[Releases page](https://github.com/SeanMedeiros/terraforge-gis/releases), with checksums and the sources of the bundled
+copyleft components. The installers are not code-signed yet; the release notes explain how to open them.
+
+See [docs/desktop.md](docs/desktop.md) for how the application works, its security model, the licences of the bundled
+software and the release process.
 
 ## Quick start (Docker Compose)
 

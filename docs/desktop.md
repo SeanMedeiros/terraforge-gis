@@ -136,7 +136,7 @@ packaging changed, then `git tag vX.Y.Z && git push origin vX.Y.Z`.
 
 ## Limitations
 
-- **Size:** installers are 0.3–0.6 GB, because the runtime includes the whole geospatial and scientific stack.
+- **Size:** installers are 0.3–0.65 GB, because the runtime includes the whole geospatial and scientific stack.
 - **Unsigned installers:**
   - Windows SmartScreen and macOS Gatekeeper warn on first start (macOS: right-click ▸ Open).
   - Signing needs a Windows code-signing certificate and an Apple Developer ID with notarization. The Tauri
