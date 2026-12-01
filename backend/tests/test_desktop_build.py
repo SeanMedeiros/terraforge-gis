@@ -236,3 +236,10 @@ def test_pypi_source_sdist_or_upstream_tag(monkeypatch):
     assert tag["mirrors"] == ["https://github.com/equinor/segyio/archive/refs/tags/1.9.15.tar.gz"] and "sha256" not in tag
     assert B._pypi_source("nowhere", "1") is None
     assert all(ua == B.USER_AGENT for ua in seen_ua)
+
+
+def test_gnu_mirrors():
+    assert B.gnu_mirrors(["https://gmplib.org/download/gmp/gmp-6.3.0.tar.xz", "https://ftp.gnu.org/gnu/gmp/gmp-6.3.0.tar.xz"]) == [
+        "https://gmplib.org/download/gmp/gmp-6.3.0.tar.xz", "https://ftp.gnu.org/gnu/gmp/gmp-6.3.0.tar.xz",
+        "https://ftpmirror.gnu.org/gmp/gmp-6.3.0.tar.xz", "https://mirrors.kernel.org/gnu/gmp/gmp-6.3.0.tar.xz"]
+    assert B.gnu_mirrors(["https://download.osgeo.org/geos/geos-3.15.1.tar.bz2"]) == ["https://download.osgeo.org/geos/geos-3.15.1.tar.bz2"]

@@ -87,3 +87,29 @@ def test_installer_set_and_names_are_checked(tmp_path):
         R.collect_installers(tmp_path / "dist", tmp_path / "o", V)
     with pytest.raises(SystemExit, match="version"):
         R.installer_name(Path("TerraForge GIS_0.1.0_amd64.deb"), V)
+
+
+def test_collect_sources_fetches_shared_archives_once(tmp_path, monkeypatch):
+    be = R._build_env()
+    calls = []
+
+    def fake_download(url, target):
+        calls.append(url)
+        Path(target).write_bytes(url.encode())
+
+    monkeypatch.setattr(be, "download", fake_download)
+    monkeypatch.setattr(R, "_build_env", lambda: be)
+    geos = {"name": "geos", "version": "3.14.1", "license": "LGPL-2.1-only", "channel": "conda-forge",
+            "sources": [{"url": "https://download.osgeo.org/geos/geos-3.14.1.tar.bz2"}]}
+    mit = {"name": "proj", "version": "9", "license": "MIT", "channel": "conda-forge", "sources": [{"url": "https://x/p.tgz"}]}
+    for plat, rows in (("manifest-Linux-X64", [geos, mit]), ("manifest-macOS-ARM64", [geos])):
+        (tmp_path / "m" / plat).mkdir(parents=True)
+        (tmp_path / "m" / plat / "bundled-packages.json").write_text(json.dumps(rows))
+    res = R.collect_sources(tmp_path / "m", tmp_path / "s")
+    assert calls == ["https://download.osgeo.org/geos/geos-3.14.1.tar.bz2"]  # once, MIT package skipped
+    assert set(res) == {"Linux-X64", "macOS-ARM64"}
+    for plat in res:
+        d = tmp_path / "s" / f"sources-{plat}"
+        assert (d / "SOURCES.json").exists() and (d / "bundled-packages.json").exists()
+        assert (d / "geos-3.14.1-geos-3.14.1.tar.bz2").exists()
+    assert not (tmp_path / "s" / ".cache").exists()

@@ -54,7 +54,7 @@ WIN_PG_DROP = ("pgAdmin 4", "StackBuilder", "include", "doc", "symbols", "instal
 USER_AGENT = "terraforge-desktop-build (+https://github.com/SeanMedeiros/terraforge-gis)"
 
 
-def download(url: str, target: Path, timeout: int = 300) -> None:
+def download(url: str, target: Path, timeout: int = 60) -> None:
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     with urllib.request.urlopen(req, timeout=timeout) as r, open(target, "wb") as f:
         shutil.copyfileobj(r, f)
@@ -509,6 +509,19 @@ def _pypi_source(name: str, version: str) -> dict | None:
     return None
 
 
+GNU_MIRRORS = ("https://ftpmirror.gnu.org/", "https://mirrors.kernel.org/gnu/")
+
+
+def gnu_mirrors(urls: list[str]) -> list[str]:
+    """`urls` followed by GNU mirror equivalents of any ftp.gnu.org URL (same files; the checksum still decides)."""
+    out = list(urls)
+    for u in urls:
+        m = re.match(r"https?://ftp\.gnu\.org/(?:pub/)?gnu/(.+)$", u)
+        if m:
+            out += [base + m.group(1) for base in GNU_MIRRORS if base + m.group(1) not in out]
+    return out
+
+
 def _fetch_verified(urls: list[str], sha256: str | None, target: Path) -> None:
     """Download the first of `urls` (mirrors of one archive) whose content matches `sha256`. Without a checksum, the
     first download that is not an HTML page (some project sites answer automated downloads with one) is accepted."""
@@ -516,8 +529,8 @@ def _fetch_verified(urls: list[str], sha256: str | None, target: Path) -> None:
 
     tmp = target.with_name(target.name + ".part")
     problems = []
-    for url in urls:
-        for attempt in range(3):
+    for url in gnu_mirrors(urls):
+        for _attempt in range(2):
             try:
                 download(url, tmp)
                 break
@@ -539,9 +552,10 @@ def _fetch_verified(urls: list[str], sha256: str | None, target: Path) -> None:
     raise SystemExit(f"No verified download of {target.name}:\n  " + "\n  ".join(problems))
 
 
-def download_copyleft_sources(rows: list[dict], dest: Path) -> list[dict]:
+def download_copyleft_sources(rows: list[dict], dest: Path, cache: Path | None = None) -> list[dict]:
     """Download (and verify, where the recipe gives a checksum) the source archive of every component whose licence needs
-    one; write dest/SOURCES.json. Entries that could not be fetched are recorded with "missing": true."""
+    one; write dest/SOURCES.json. Entries that could not be fetched are recorded with "missing": true. Archives already
+    in `cache` (e.g. fetched for another platform) are reused."""
     import hashlib
 
     dest.mkdir(parents=True, exist_ok=True)
@@ -560,9 +574,14 @@ def download_copyleft_sources(rows: list[dict], dest: Path) -> list[dict]:
                 continue
             name = re.sub(r"[^\w.+-]", "_", f"{r['name']}-{r['version']}-") + url.rstrip("/").split("/")[-1].split("?")[0]
             target = dest / name
+            if not target.exists() and cache is not None and (cache / name).exists():
+                shutil.copy2(cache / name, target)
             if not target.exists():
                 print(f"Source of {r['name']} {r['version']} ({r['license']}): {url}")
                 _fetch_verified([url, *s_.get("mirrors", [])], s_.get("sha256"), target)
+                if cache is not None:
+                    cache.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(target, cache / name)
             h = hashlib.sha256(target.read_bytes()).hexdigest()
             if s_.get("sha256") and h != s_["sha256"]:
                 target.unlink()

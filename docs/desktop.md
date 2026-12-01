@@ -117,15 +117,19 @@ Pushing a tag `vX.Y.Z` runs the Desktop workflow in release mode:
 1. Each platform job checks that the tag equals every version string in the repository (`tauri.conf.json`,
    `package.json`, `Cargo.toml`, `pyproject.toml`, `terraforge/__init__.py`) and that `docs/releases/vX.Y.Z.md`
    exists.
-2. Each job builds and tests as usual, also collects the copyleft sources, and uploads them with its
-   `bundled-packages.json`.
-3. The `release` job runs `desktop/scripts/release_assets.py assemble`. It gives the five installers uniform names,
+2. Each job builds and tests as usual and uploads its package manifest (`bundled-packages.json`).
+3. The `release` job (Linux) runs `release_assets.py sources`. For each platform manifest it downloads the source
+   archive of every copyleft component, verifies it against the recipe checksum, and fetches archives shared between
+   platforms only once. It tries the recipe's mirrors and GNU mirrors, and uses an upstream repository tag for
+   wheel-only PyPI packages. Doing this in one job keeps network failures from discarding the builds: only this job
+   needs to be re-run.
+4. It then runs `release_assets.py assemble`. This gives the five installers uniform names,
    merges the sources of all platforms (identical archives once; the same name with different content is an error),
    and **refuses to publish if any copyleft component lacks its source**. It then packs the sources into
    `TerraForge-GIS_<version>_third-party-sources.tar`, with `SOURCES.json`, a README and the per-platform manifests,
    writes `SHA256SUMS`, and creates the GitHub release with the notes file.
 
-A manual run with the `sources` option does steps 2–3 without publishing (dry run).
+A manual run with the `sources` option does steps 2–4 without publishing (dry run).
 
 To make a release: bump the five version strings, write `docs/releases/vX.Y.Z.md`, commit, run the dry run if
 packaging changed, then `git tag vX.Y.Z && git push origin vX.Y.Z`.

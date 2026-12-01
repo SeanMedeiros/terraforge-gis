@@ -2,9 +2,12 @@
 """Assemble the assets of a GitHub release from the desktop build artifacts.
 
     python desktop/scripts/release_assets.py check --version 0.22.0
+    python desktop/scripts/release_assets.py sources --manifests manifests --out sources
     python desktop/scripts/release_assets.py assemble --version 0.22.0 --installers dist --sources sources --out release
 
 `check` verifies that every version string in the repository equals the tag and that release notes exist.
+`sources` downloads, for each platform manifest (manifests/<platform>/bundled-packages.json written by build_env.py),
+the source archives of its copyleft components (shared archives are fetched once).
 `assemble` copies the installers under uniform names, merges the copyleft source archives collected on each platform
 (identical files are stored once; the same file name with different content is an error), refuses to continue if any
 copyleft component has no source archive, and writes SHA256SUMS. Standard library only.
@@ -129,6 +132,35 @@ def merge_sources(src: Path, staging: Path) -> list[dict]:
     return index
 
 
+def _build_env():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("build_env", ROOT / "desktop" / "scripts" / "build_env.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def collect_sources(manifests: Path, out: Path) -> dict[str, list[dict]]:
+    """manifests/<platform>/bundled-packages.json -> out/<platform>/{SOURCES.json, bundled-packages.json, archives}."""
+    be = _build_env()
+    cache = out / ".cache"
+    result = {}
+    plats = sorted(d for d in manifests.iterdir() if (d / "bundled-packages.json").exists())
+    if not plats:
+        raise SystemExit(f"No bundled-packages.json under {manifests}")
+    for d in plats:
+        plat = d.name.removeprefix("manifest-")
+        dest = out / f"sources-{plat}"
+        dest.mkdir(parents=True, exist_ok=True)
+        rows = json.loads((d / "bundled-packages.json").read_text())
+        shutil.copy2(d / "bundled-packages.json", dest / "bundled-packages.json")
+        print(f"== {plat}: {len(rows)} packages")
+        result[plat] = be.download_copyleft_sources(rows, dest, cache=cache)
+    shutil.rmtree(cache, ignore_errors=True)
+    return result
+
+
 def assemble(installers: Path, sources: Path, out: Path, version: str) -> list[Path]:
     out.mkdir(parents=True, exist_ok=True)
     assets = collect_installers(installers, out, version)
@@ -157,12 +189,18 @@ def main(argv: list[str] | None = None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser("check")
     c.add_argument("--version", required=True)
+    so = sub.add_parser("sources")
+    so.add_argument("--manifests", required=True)
+    so.add_argument("--out", required=True)
     s = sub.add_parser("assemble")
     s.add_argument("--version", required=True)
     s.add_argument("--installers", required=True)
     s.add_argument("--sources", required=True)
     s.add_argument("--out", required=True)
     a = ap.parse_args(argv)
+    if a.cmd == "sources":
+        collect_sources(Path(a.manifests), Path(a.out))
+        return 0
     version = a.version.removeprefix("v")
     if a.cmd == "check":
         errors = check_version(ROOT, version)
