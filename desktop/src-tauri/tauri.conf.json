@@ -16,7 +16,7 @@
   "bundle": {
     "active": true,
     "targets": "all",
-    "publisher": "TerraForge GIS contributors",
+    "publisher": "Sean Carlos Medeiros Souza",
     "copyright": "Copyright 2026 Sean Carlos Medeiros Souza",
     "license": "Apache-2.0",
     "category": "Education",
