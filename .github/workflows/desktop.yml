@@ -77,7 +77,15 @@ jobs:
             https://github.com/tauri-apps/tauri-gstreamer-plugin/releases/download/gst-plugin-tauri-v0.0.2/libgsttauriasset-x86_64.so
           echo "7e94585bd146e20022df4fee574f10967840bae9ded3b5099a13b182cdb0d2f8  $HOME/.cache/tauri/gstreamer-1.0/x86_64/libgsttauriasset.so" | sha256sum -c
       - name: Build the installer
-        run: cd desktop && npm ci && npx tauri build --bundles ${{ matrix.bundles }}
+        # Retried: the bundler downloads its tools (NSIS utilities, AppImage helpers) and checks their hashes, and those
+        # downloads occasionally fail or arrive corrupted. Compilation is cached, so a retry only repeats the bundling.
+        run: |
+          cd desktop && npm ci
+          for i in 1 2 3; do
+            npx tauri build --bundles ${{ matrix.bundles }} && exit 0
+            echo "Bundling failed (attempt $i)"; sleep 30
+          done
+          exit 1
       - name: Ad-hoc signature and disk image (macOS)
         # hdiutil directly: Tauri's bundle_dmg.sh lays out the Finder window and its detach step times out on the
         # hosted Intel runners (DiskArbitration); retried because hdiutil itself is occasionally flaky there.
