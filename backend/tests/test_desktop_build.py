@@ -45,3 +45,136 @@ def test_copyleft_detection():
         assert B.COPYLEFT.search(lic), lic
     for lic in ("MIT", "BSD-3-Clause", "Apache-2.0", "PostgreSQL", "PSF-2.0", ""):
         assert not B.COPYLEFT.search(lic), lic
+
+
+# --- Windows bundle: PE import tables, version resources, dependency closure ---------------------------------------
+import struct
+
+import pytest
+
+
+def _pe(imports: list[str], delay: list[str] = (), version: str | None = None) -> bytes:
+    """Minimal PE32+ image with one section holding an import directory, a delay-import directory, the DLL name strings
+    and (optionally) a VERSIONINFO-like ProductVersion string."""
+    sect_rva, sect_raw = 0x1000, 0x200
+    body = bytearray(0x400)
+    names_at = 0x200
+    name_rvas = []
+    for n in list(imports) + list(delay):
+        name_rvas.append(sect_rva + names_at)
+        body[names_at:names_at + len(n) + 1] = n.encode() + b"\0"
+        names_at += len(n) + 1
+    o = 0
+    for r in name_rvas[:len(imports)]:
+        struct.pack_into("<5I", body, o, 0, 0, 0, r, 0)
+        o += 20
+    o += 20  # null descriptor
+    delay_at = o
+    for r in name_rvas[len(imports):]:
+        struct.pack_into("<8I", body, o, 1, r, 0, 0, 0, 0, 0, 0)
+        o += 32
+    if version:
+        v = "ProductVersion".encode("utf-16-le") + b"\0\0"
+        at = 0x300
+        body[at:at + len(v)] = v
+        j = at + len(v)
+        j += (-j) % 4
+        val = version.encode("utf-16-le") + b"\0\0"
+        body[j:j + len(val)] = val
+    head = bytearray(sect_raw)
+    head[0:2] = b"MZ"
+    struct.pack_into("<I", head, 0x3C, 0x40)
+    head[0x40:0x44] = b"PE\0\0"
+    struct.pack_into("<HH", head, 0x44, 0x8664, 1)          # machine, number of sections
+    struct.pack_into("<H", head, 0x44 + 16, 240)            # size of optional header
+    opt = 0x58
+    struct.pack_into("<H", head, opt, 0x20B)                # PE32+
+    dd = opt + 112
+    struct.pack_into("<II", head, dd + 8 * 1, sect_rva, 20 * (len(imports) + 1))
+    if delay:
+        struct.pack_into("<II", head, dd + 8 * 13, sect_rva + delay_at, 32 * len(delay))
+    sec = opt + 240
+    head[sec:sec + 8] = b".idata\0\0"
+    struct.pack_into("<IIII", head, sec + 8, len(body), sect_rva, len(body), sect_raw)
+    return bytes(head) + bytes(body)
+
+
+def test_pe_imports_reads_import_and_delay_tables():
+    data = _pe(["libgeos_c.dll", "KERNEL32.dll"], delay=["libproj_9.dll"])
+    assert B.pe_imports(data) == ["libgeos_c.dll", "KERNEL32.dll", "libproj_9.dll"]
+    assert B.pe_imports(b"not a PE file") == []
+
+
+def test_pe_version():
+    assert B.pe_version(_pe([], version="3.0.20")) == "3.0.20"
+    assert B.pe_version(_pe([])) is None
+
+
+def test_pe_closure_prefers_provided_dlls_and_reports_unresolved():
+    files = {
+        "postgis-3.dll": _pe(["postgres.exe", "libgeos_c.dll", "libssl-3-x64.dll", "KERNEL32.dll"]),
+        "libgeos_c.dll": _pe(["libgeos.dll", "api-ms-win-crt-runtime-l1-1-0.dll"]),
+        "libgeos.dll": _pe(["libstdc++-6.dll"]),
+        "libstdc++-6.dll": _pe(["libmissing.dll"]),
+        "libssl-3-x64.dll": _pe(["libcrypto-3-x64.dll"]),  # shadowed by the server's own copy: not followed
+        "unused.dll": _pe([]),
+    }
+    keep, unresolved = B.pe_closure(["postgis-3.dll"], files.__getitem__, provided={"libssl-3-x64.dll"},
+                                    available=set(files))
+    assert keep == {"postgis-3.dll", "libgeos_c.dll", "libgeos.dll", "libstdc++-6.dll"}
+    assert unresolved == {"libmissing.dll"}
+
+
+def test_component_row_checks_embedded_version():
+    c = {"name": "openssl", "version": "3.0.7", "pe": "3.0.7", "license": "Apache-2.0"}
+    row = B._component_row("libssl-3-x64.dll", c, _pe([], version="3.0.7"), "x", "u")
+    assert row["files"] == ["libssl-3-x64.dll"] and row["sources"] == []
+    with pytest.raises(SystemExit, match="VERSIONINFO"):
+        B._component_row("libssl-3-x64.dll", c, _pe([], version="3.0.20"), "x", "u")
+
+
+def test_copyleft_bundle_components_name_their_source():
+    for table in (B.WIN_BUNDLE_COMPONENTS, B.WIN_EDB_COPYLEFT):
+        for dll, c in table.items():
+            if B.needs_source(c["license"]):
+                assert c.get("src", "").startswith("https://"), dll
+
+
+@pytest.mark.parametrize("lic,needed", [
+    ("LGPL-2.1-or-later", True),
+    ("GPL-3.0-only WITH GCC-exception-3.1", False),
+    ("GPL-3.0-or-later WITH GCC-exception-3.1", False),
+    ("GPL-3.0-only WITH GCC-exception-3.1 AND LGPL-2.1-or-later", True),
+    ("MIT", False),
+    (None, False),
+])
+def test_needs_source(lic, needed):
+    assert B.needs_source(lic) is needed
+
+
+def test_download_copyleft_sources_index_and_checksums(tmp_path, monkeypatch):
+    import hashlib
+
+    payload = b"source tarball"
+
+    def fake_retrieve(url, target):
+        Path(target).write_bytes(payload)
+
+    monkeypatch.setattr(B.urllib.request, "urlretrieve", fake_retrieve)
+    good = hashlib.sha256(payload).hexdigest()
+    rows = [
+        {"name": "geos", "version": "3.15.1", "license": "LGPL-2.1-or-later", "channel": "x",
+         "sources": [{"url": "https://download.osgeo.org/geos/geos-3.15.1.tar.bz2", "sha256": good}]},
+        {"name": "proj", "version": "9.8.1", "license": "MIT", "channel": "x", "sources": [{"url": "https://x/proj.tar.gz"}]},
+        {"name": "libgcc", "version": "13", "license": "GPL-3.0-only WITH GCC-exception-3.1", "channel": "x", "sources": []},
+        {"name": "nosrc", "version": "1", "license": "GPL-2.0-or-later", "channel": "x", "sources": []},
+    ]
+    index = B.download_copyleft_sources(rows, tmp_path / "src")
+    assert [(e["name"], e["missing"]) for e in index] == [("geos", False), ("nosrc", True)]
+    assert index[0]["files"][0] == {"file": "geos-3.15.1-geos-3.15.1.tar.bz2",
+                                    "url": "https://download.osgeo.org/geos/geos-3.15.1.tar.bz2", "sha256": good}
+    assert (tmp_path / "src" / "SOURCES.json").exists()
+    rows[0]["sources"][0]["sha256"] = "0" * 64
+    (tmp_path / "src" / "geos-3.15.1-geos-3.15.1.tar.bz2").unlink()
+    with pytest.raises(SystemExit, match="Checksum mismatch"):
+        B.download_copyleft_sources(rows[:1], tmp_path / "src")

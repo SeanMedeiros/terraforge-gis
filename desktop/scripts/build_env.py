@@ -26,10 +26,11 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import re
 import platform
+import re
 import shutil
 import stat
+import struct
 import subprocess
 import sys
 import tarfile
@@ -91,45 +92,243 @@ def _sha256(path: Path) -> str:
     return h.hexdigest()
 
 
+WIN_PG_DROP_FILES = re.compile(r"^bin/(stackbuilder\.exe|wx\w+\.dll)$", re.IGNORECASE)  # StackBuilder GUI and its wxWidgets DLLs
+# Windows system DLLs (and the PostgreSQL server itself) that PE imports may name without them being in pgsql/bin.
+WIN_SYSTEM_DLL = re.compile(r"^(api-ms-|ext-ms-|kernel32|kernelbase|user32|gdi32|advapi32|ws2_32|wsock32|msvcrt|ucrtbase|bcrypt|"
+                            r"crypt32|secur32|shell32|ole32|oleaut32|wldap32|normaliz|iphlpapi|rpcrt4|shlwapi|dnsapi|netapi32|"
+                            r"userenv|version|winmm|ntdll|comdlg32|comctl32|vcruntime140|vcruntime140_1|msvcp140|postgres\.exe)",
+                            re.IGNORECASE)
+# Every file taken from the OSGeo bundle must be listed here (keyed by DLL name, lower case): a bundle update that pulls in
+# a new library stops the build until it is reviewed. `pe` is the version the DLL's own VERSIONINFO must report, when it
+# has one. `src` is the exact upstream source archive, given for copyleft components.
+_GNU = "https://ftp.gnu.org/gnu"
+WIN_BUNDLE_COMPONENTS: dict[str, dict] = {
+    "postgis-3.dll": {"name": "postgis", "version": WIN_POSTGIS_VERSION, "license": "GPL-2.0-or-later",
+                      "src": f"https://download.osgeo.org/postgis/source/postgis-{WIN_POSTGIS_VERSION}.tar.gz"},
+    "libgeos.dll": {"name": "geos", "version": "3.15.1", "license": "LGPL-2.1-or-later",
+                    "src": "https://download.osgeo.org/geos/geos-3.15.1.tar.bz2"},
+    "libgeos_c.dll": {"name": "geos", "version": "3.15.1", "license": "LGPL-2.1-or-later",
+                      "src": "https://download.osgeo.org/geos/geos-3.15.1.tar.bz2"},
+    "libproj_9.dll": {"name": "proj", "version": "9.8.1", "license": "MIT"},
+    "libintl-8.dll": {"name": "gettext (libintl)", "version": "0.22.5", "pe": "0.22.5", "license": "LGPL-2.1-or-later",
+                      "src": f"{_GNU}/gettext/gettext-0.22.5.tar.gz"},
+    "libiconv-2.dll": {"name": "libiconv", "version": "1.17", "pe": "1.17", "license": "LGPL-2.1-or-later",
+                       "src": f"{_GNU}/libiconv/libiconv-1.17.tar.gz"},
+    "libunistring-5.dll": {"name": "libunistring", "version": "1.2", "pe": "1.2",
+                           "license": "LGPL-3.0-or-later OR GPL-2.0-or-later", "src": f"{_GNU}/libunistring/libunistring-1.2.tar.gz"},
+    "libidn2-0.dll": {"name": "libidn2", "version": "2.3.7", "license": "LGPL-3.0-or-later OR GPL-2.0-or-later",
+                      "src": f"{_GNU}/libidn/libidn2-2.3.7.tar.gz"},
+    "libjbig-0.dll": {"name": "jbigkit", "version": "2.1", "license": "GPL-2.0-or-later",
+                      "src": "https://www.cl.cam.ac.uk/~mgk25/jbigkit/download/jbigkit-2.1.tar.gz"},
+    "libtiff-6.dll": {"name": "libtiff", "version": "4.7.2", "license": "libtiff"},
+    "libjpeg-8.dll": {"name": "libjpeg-turbo", "version": "MSYS2 build", "license": "IJG AND BSD-3-Clause AND Zlib"},
+    "libwebp-7.dll": {"name": "libwebp", "version": "MSYS2 build", "license": "BSD-3-Clause"},
+    "libsharpyuv-0.dll": {"name": "libwebp (sharpyuv)", "version": "MSYS2 build", "license": "BSD-3-Clause"},
+    "liblerc.dll": {"name": "lerc", "version": "MSYS2 build", "license": "Apache-2.0"},
+    "libdeflate.dll": {"name": "libdeflate", "version": "MSYS2 build", "license": "MIT"},
+    "liblzma-5.dll": {"name": "xz (liblzma)", "version": "5.6.1", "pe": "5.6.1", "license": "0BSD"},
+    "libsqlite3-0.dll": {"name": "sqlite", "version": "MSYS2 build", "license": "blessing (public domain)"},
+    "libssh2-1.dll": {"name": "libssh2", "version": "1.11.0", "pe": "1.11.0", "license": "BSD-3-Clause"},
+    "libpsl-5.dll": {"name": "libpsl", "version": "MSYS2 build", "license": "MIT"},
+    "libprotobuf-c-1.dll": {"name": "protobuf-c", "version": "1.2.1", "license": "BSD-2-Clause"},
+    "libxml2-2.dll": {"name": "libxml2 (MSYS2)", "version": "MSYS2 build", "license": "MIT"},
+    "libcurl.dll": {"name": "curl", "version": "8.20.0", "pe": "8.20.0", "license": "curl"},
+    "libcrypto-3-x64.dll": {"name": "openssl", "version": "3.0.7", "pe": "3.0.7", "license": "Apache-2.0"},
+    "libssl-3-x64.dll": {"name": "openssl", "version": "3.0.7", "pe": "3.0.7", "license": "Apache-2.0"},
+    "libzstd.dll": {"name": "zstd", "version": "MSYS2 build", "license": "BSD-3-Clause"},
+    "zlib1.dll": {"name": "zlib", "version": "1.3.2", "pe": "1.3.2", "license": "Zlib"},
+    # GCC 13.2.0 (MSYS2) runtime: the GCC Runtime Library Exception lets this target code be redistributed under any
+    # terms, without a source-code obligation.
+    "libgcc_s_seh-1.dll": {"name": "gcc runtime (libgcc)", "version": "13.2.0",
+                           "license": "GPL-3.0-or-later WITH GCC-exception-3.1", "src": None,
+                           "notes": "GCC Runtime Library Exception: no source obligation for this runtime"},
+    "libstdc++-6.dll": {"name": "gcc runtime (libstdc++)", "version": "13.2.0",
+                        "license": "GPL-3.0-or-later WITH GCC-exception-3.1", "src": None,
+                           "notes": "GCC Runtime Library Exception: no source obligation for this runtime"},
+    "libwinpthread-1.dll": {"name": "mingw-w64 winpthreads", "version": "MSYS2 build", "license": "MIT AND BSD-3-Clause"},
+}
+# LGPL libraries inside the EnterpriseDB archive itself (the rest is PostgreSQL-licensed or permissive, see
+# licenses/postgresql-windows/commandlinetools_3rd_party_licenses.txt).
+WIN_EDB_COPYLEFT: dict[str, dict] = {
+    "libintl-9.dll": {"name": "gettext (libintl, EnterpriseDB)", "version": "0.19.8", "pe": "0.19.8", "license": "LGPL-2.1-or-later",
+                      "src": f"{_GNU}/gettext/gettext-0.19.8.tar.gz"},
+    "libiconv-2.dll": {"name": "libiconv (EnterpriseDB)", "version": "1.15", "pe": "1.15", "license": "LGPL-2.1-or-later",
+                       "src": f"{_GNU}/libiconv/libiconv-1.15.tar.gz"},
+}
+
+
+def pe_imports(data: bytes) -> list[str]:
+    """DLL names in a PE file's import and delay-import tables (no third-party parser needed)."""
+    if data[:2] != b"MZ" or len(data) < 0x40:
+        return []
+    pe = struct.unpack_from("<I", data, 0x3C)[0]
+    if data[pe:pe + 4] != b"PE\0\0":
+        return []
+    nsec, = struct.unpack_from("<H", data, pe + 6)
+    optsz, = struct.unpack_from("<H", data, pe + 20)
+    opt = pe + 24
+    magic, = struct.unpack_from("<H", data, opt)
+    dd = opt + (112 if magic == 0x20B else 96)
+    secs = []
+    for i in range(nsec):
+        vsize, va, rsize, raw = struct.unpack_from("<IIII", data, opt + optsz + 40 * i + 8)
+        secs.append((va, max(vsize, rsize), raw))
+
+    def off(rva: int) -> int | None:
+        for va, size, raw in secs:
+            if va <= rva < va + size:
+                return rva - va + raw
+        return None
+
+    names = []
+    for idx, stride, name_at in ((1, 20, 12), (13, 32, 4)):  # import directory, delay-import directory
+        rva, _size = struct.unpack_from("<II", data, dd + 8 * idx)
+        o = off(rva) if rva else None
+        while o is not None and o + stride <= len(data):
+            n_rva, = struct.unpack_from("<I", data, o + name_at)
+            if n_rva == 0:
+                break
+            no = off(n_rva)
+            if no is not None:
+                names.append(data[no:data.index(b"\0", no)].decode("ascii", "replace"))
+            o += stride
+    return names
+
+
+def pe_version(data: bytes) -> str | None:
+    """ProductVersion (or FileVersion) string of the PE's VERSIONINFO resource, if any."""
+    for key in ("ProductVersion", "FileVersion"):
+        k = key.encode("utf-16-le") + b"\0\0"
+        i = data.find(k)
+        if i < 0:
+            continue
+        j = i + len(k)
+        j += (-j) % 4  # value is DWORD-aligned
+        end = j
+        while end + 1 < len(data) and data[end:end + 2] != b"\0\0":
+            end += 2
+        v = data[j:end].decode("utf-16-le", "replace").strip()
+        if v:
+            return v
+    return None
+
+
+def pe_closure(roots: list[str], read, provided: set[str], available: set[str]) -> tuple[set[str], set[str]]:
+    """DLLs (lower-case names) of `available` reached from `roots` through PE imports. Names in `provided` are satisfied
+    elsewhere and not followed; anything else neither available nor a system DLL is returned as unresolved."""
+    keep, unresolved, todo = set(), set(), list(roots)
+    while todo:
+        k = todo.pop()
+        if k in keep:
+            continue
+        keep.add(k)
+        for imp in pe_imports(read(k)):
+            n = imp.lower()
+            if n in provided or WIN_SYSTEM_DLL.match(n):
+                continue
+            if n in available:
+                todo.append(n)
+            else:
+                unresolved.add(n)
+    return keep, unresolved
+
+
+def _component_row(dll: str, c: dict, data: bytes, channel: str, package_url: str) -> dict:
+    if c.get("pe"):
+        got = pe_version(data)
+        if got != c["pe"]:
+            raise SystemExit(f"{dll}: VERSIONINFO says {got!r}, component table says {c['pe']!r}; review WIN_*_COMPONENTS")
+    return {"name": c["name"], "version": c["version"], "channel": channel, "license": c["license"], "files": [dll],
+            "package_url": package_url, "sources": [{"url": c["src"]}] if c.get("src") else [],
+            **({"notes": c["notes"]} if c.get("notes") else {})}
+
+
 def windows_postgresql(out: Path, cache: Path) -> list[dict]:
-    """EDB PostgreSQL binaries + OSGeo PostGIS bundle into <out>/pgsql; returns licence-manifest rows."""
+    """EnterpriseDB PostgreSQL binaries plus, from the OSGeo bundle, only the postgis extension and the DLLs it needs, into
+    <out>/pgsql. Where both archives ship a DLL of the same name the EnterpriseDB copy is kept (it is the one the server was
+    built and security-patched with). Returns licence-manifest rows."""
     import zipfile
 
     target = out / "pgsql"
     shutil.rmtree(target, ignore_errors=True)
-    rows = []
+    lic = out / "share" / "terraforge" / "licenses"
+    zips = {}
     for url in (WIN_PG_URL, WIN_POSTGIS_URL):
         z = cache / url.rsplit("/", 1)[-1]
         if not z.exists():
             print(f"Downloading {url}")
+            cache.mkdir(parents=True, exist_ok=True)
             urllib.request.urlretrieve(url, z)
-        with zipfile.ZipFile(z) as zf:
-            names = zf.namelist()
-            top = names[0].split("/")[0]
-            for n in names:
-                rel = n.split("/", 1)[1] if "/" in n else ""
-                if not rel or n.endswith("/") or rel.split("/")[0] in WIN_PG_DROP:
-                    continue
-                dest = target / rel
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                with zf.open(n) as fsrc, open(dest, "wb") as fdst:
-                    shutil.copyfileobj(fsrc, fdst)
-        rows.append({"url": url, "sha256": _sha256(z), "top": top})
-    lic = out / "share" / "terraforge" / "licenses"
-    for name in ("LICENSE", "README.txt", "README.md", "COPYRIGHT.pg_sphere", "ogrfdw_LICENSE.md"):
-        if (target / name).exists():
-            (lic / "postgis-bundle-windows").mkdir(parents=True, exist_ok=True)
-            shutil.move(str(target / name), lic / "postgis-bundle-windows" / name)
-    pg_major_minor = WIN_PG_VERSION.split("-")[0]
-    return [
-        {"name": "postgresql (EnterpriseDB binaries)", "version": WIN_PG_VERSION, "channel": "EnterpriseDB", "license": "PostgreSQL",
-         "home": "https://www.enterprisedb.com/download-postgresql-binaries", "package_url": rows[0]["url"], "package_sha256": rows[0]["sha256"],
-         "sources": [{"url": f"https://ftp.postgresql.org/pub/source/v{pg_major_minor}/postgresql-{pg_major_minor}.tar.bz2"}]},
-        {"name": "postgis-bundle (OSGeo Windows build)", "version": WIN_POSTGIS_VERSION, "channel": "OSGeo",
-         "license": "GPL-2.0-or-later (PostGIS); bundled libraries under their own licences, see licenses/postgis-bundle-windows",
-         "home": "https://download.osgeo.org/postgis/windows/", "package_url": rows[1]["url"], "package_sha256": rows[1]["sha256"],
-         "sources": [{"url": f"https://download.osgeo.org/postgis/source/postgis-{WIN_POSTGIS_VERSION}.tar.gz"}]},
-    ]
+        zips[url] = z
+
+    def members(zf):  # relative path (first component stripped) -> member name
+        return {n.split("/", 1)[1]: n for n in zf.namelist() if "/" in n and not n.endswith("/") and n.split("/", 1)[1]}
+
+    def put(zf, member, rel):
+        dest = target / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        with zf.open(member) as fsrc, open(dest, "wb") as fdst:
+            shutil.copyfileobj(fsrc, fdst)
+
+    rows = []
+    with zipfile.ZipFile(zips[WIN_PG_URL]) as zf:
+        m = members(zf)
+        for rel, n in m.items():
+            if rel.split("/")[0] in WIN_PG_DROP or WIN_PG_DROP_FILES.match(rel):
+                continue
+            if rel in ("server_license.txt", "commandlinetools_3rd_party_licenses.txt"):
+                (lic / "postgresql-windows").mkdir(parents=True, exist_ok=True)
+                (lic / "postgresql-windows" / rel).write_bytes(zf.read(n))
+                continue
+            put(zf, n, rel)
+        edb_bin = {r.split("/", 1)[1].lower() for r in m if r.startswith("bin/") and r.count("/") == 1}
+        pg_ver = WIN_PG_VERSION.split("-")[0]
+        rows.append({"name": "postgresql (EnterpriseDB binaries)", "version": WIN_PG_VERSION, "channel": "EnterpriseDB",
+                     "license": "PostgreSQL", "home": "https://www.enterprisedb.com/download-postgresql-binaries",
+                     "package_url": WIN_PG_URL, "package_sha256": _sha256(zips[WIN_PG_URL]),
+                     "sources": [{"url": f"https://ftp.postgresql.org/pub/source/v{pg_ver}/postgresql-{pg_ver}.tar.bz2"}]})
+        for dll, c in WIN_EDB_COPYLEFT.items():
+            rows.append(_component_row(dll, c, zf.read(m["bin/" + dll]), "EnterpriseDB", WIN_PG_URL))
+
+    with zipfile.ZipFile(zips[WIN_POSTGIS_URL]) as zf:
+        m = members(zf)
+        bundle_bin = {r.split("/", 1)[1].lower(): n for r, n in m.items() if r.startswith("bin/") and r.count("/") == 1}
+        lib_ext = m["lib/postgis-3.dll"]
+        def read(k: str) -> bytes:
+            return zf.read(lib_ext if k == "postgis-3.dll" else bundle_bin[k])
+
+        keep, unresolved = pe_closure(["postgis-3.dll"], read, edb_bin, set(bundle_bin))
+        if unresolved:
+            raise SystemExit(f"postgis-3.dll needs DLLs found in neither archive: {sorted(unresolved)}")
+        missing = sorted(k for k in keep if k not in WIN_BUNDLE_COMPONENTS)
+        if missing:
+            raise SystemExit(f"Bundle DLLs without an entry in WIN_BUNDLE_COMPONENTS (review licence/source): {missing}")
+        put(zf, lib_ext, "lib/postgis-3.dll")
+        for k in sorted(keep - {"postgis-3.dll"}):
+            put(zf, bundle_bin[k], "bin/" + bundle_bin[k].rsplit("/", 1)[1])
+        for rel, n in m.items():
+            if re.match(r"share/extension/postgis(\.control|--[^/]+\.sql)$", rel) or \
+                    re.match(rf"share/contrib/postgis-{re.escape(WIN_POSTGIS_VERSION.rsplit('.', 1)[0])}/proj/", rel):
+                put(zf, n, rel)
+            elif rel in ("LICENSE", "README.txt", "version.txt"):
+                (lic / "postgis-bundle-windows").mkdir(parents=True, exist_ok=True)
+                (lic / "postgis-bundle-windows" / rel).write_bytes(zf.read(n))
+        by_component: dict[tuple, dict] = {}
+        for k in sorted(keep):
+            c = WIN_BUNDLE_COMPONENTS[k]
+            r = _component_row(k, c, read(k), "OSGeo PostGIS Windows bundle", WIN_POSTGIS_URL)
+            key = (r["name"], r["version"])
+            if key in by_component:
+                by_component[key]["files"] += r["files"]
+            else:
+                by_component[key] = r
+        bundle_sha = _sha256(zips[WIN_POSTGIS_URL])
+        for r in by_component.values():
+            r["package_sha256"] = bundle_sha
+        rows += by_component.values()
+    print(f"Windows PostgreSQL: EnterpriseDB {WIN_PG_VERSION} + postgis {WIN_POSTGIS_VERSION} with "
+          f"{len(keep) - 1} bundle DLLs ({len(rows)} licence rows)")
+    return rows
 
 
 def env_python(out: Path) -> Path:
@@ -163,7 +362,7 @@ def slim(out: Path) -> None:
             p.unlink(missing_ok=True)
 
 
-COPYLEFT = re.compile(r"(?<![A-Z])(A?GPL|LGPL|EUPL|MPL)", re.I)
+COPYLEFT = re.compile(r"(?<![A-Z])(A?GPL|LGPL|EUPL|MPL)", re.IGNORECASE)
 
 
 def _recipe_sources(meta_yaml: Path) -> list[dict]:
@@ -226,8 +425,7 @@ def _recipe_file(pkg: Path) -> Path | None:
 def license_manifest(out: Path, cache: Path, extra: list[dict] | None = None) -> list[dict]:
     pkgs_root = cache / "mamba-root" / "pkgs"
     dirs = {p.name: p for p in pkgs_root.rglob("*") if p.is_dir() and (p / "info" / "index.json").exists()} if pkgs_root.exists() else {}
-    lic_root = out / "share" / "terraforge" / "licenses"
-    shutil.rmtree(lic_root, ignore_errors=True)
+    lic_root = out / "share" / "terraforge" / "licenses"  # emptied by main() together with share/terraforge
     rows = []
     for meta in sorted((out / "conda-meta").glob("*.json")):
         d = json.loads(meta.read_text())
@@ -262,35 +460,75 @@ def license_manifest(out: Path, cache: Path, extra: list[dict] | None = None) ->
              "programs or dynamically loaded libraries, unmodified; their exact source archives are listed here and are published",
              "with each release.", "", "| Package | Version | Licence | Source |", "|---|---|---|---|"]
     for r in sorted(rows, key=lambda r: r["name"].lower()):
-        src = ", ".join(s_["url"] for s_ in r["sources"]) or (r.get("home") or "")
+        src = ", ".join(s_["url"] for s_ in r["sources"]) or r.get("notes") or r.get("home") or ""
         lines.append(f"| {r['name']} | {r['version']} | {r.get('license') or '?'} | {src} |")
     (share / "THIRD_PARTY_BUNDLE.md").write_text("\n".join(lines) + "\n")
     return rows
 
 
-def download_copyleft_sources(rows: list[dict], dest: Path) -> None:
+def needs_source(license_: str | None) -> bool:
+    """Copyleft licence whose terms oblige the distributor to offer the source. Licences that are copyleft only through
+    the GCC Runtime Library Exception (compiler runtimes: libgcc, libstdc++, libgfortran, libgomp) carry no such
+    obligation for the runtime itself."""
+    lic = license_ or ""
+    if not COPYLEFT.search(lic):
+        return False
+    rest = re.sub(r"\S*GPL\S*\s+WITH\s+GCC-exception-[\d.]+", "", lic, flags=re.IGNORECASE)
+    return bool(COPYLEFT.search(rest))
+
+
+def _pypi_sdist(name: str, version: str) -> dict | None:
+    with urllib.request.urlopen(f"https://pypi.org/pypi/{name}/{version}/json", timeout=60) as r:
+        info = json.load(r)
+    for u in info.get("urls", []):
+        if u.get("packagetype") == "sdist":
+            return {"url": u["url"], "sha256": u["digests"]["sha256"]}
+    return None
+
+
+def download_copyleft_sources(rows: list[dict], dest: Path) -> list[dict]:
+    """Download (and verify, where the recipe gives a checksum) the source archive of every component whose licence needs
+    one; write dest/SOURCES.json. Entries that could not be fetched are recorded with "missing": true."""
     import hashlib
 
     dest.mkdir(parents=True, exist_ok=True)
+    index = []
     for r in rows:
-        if not COPYLEFT.search(r.get("license") or ""):
+        if not needs_source(r.get("license")):
             continue
-        for s_ in r["sources"]:
+        sources = list(r.get("sources") or [])
+        if r.get("channel") == "PyPI":
+            sd = _pypi_sdist(r["name"], r["version"])
+            sources = [sd] if sd else []
+        entry = {"name": r["name"], "version": r["version"], "license": r["license"], "channel": r.get("channel"), "files": []}
+        for s_ in sources:
             url = s_["url"]
-            if not url.startswith("http") or "#files" in url:
-                if r["channel"] == "PyPI":
-                    subprocess.run([sys.executable, "-m", "pip", "download", "--no-deps", "--no-binary", ":all:", "-d", str(dest),
-                                    f"{r['name']}=={r['version']}"], check=False)
+            if not url.startswith("http"):
                 continue
-            name = f"{r['name']}-{r['version']}-" + url.rstrip("/").split("/")[-1]
+            name = re.sub(r"[^\w.+-]", "_", f"{r['name']}-{r['version']}-") + url.rstrip("/").split("/")[-1].split("?")[0]
             target = dest / name
             if not target.exists():
                 print(f"Source of {r['name']} {r['version']} ({r['license']}): {url}")
-                urllib.request.urlretrieve(url, target)
-            if s_.get("sha256"):
-                h = hashlib.sha256(target.read_bytes()).hexdigest()
-                if h != s_["sha256"]:
-                    raise SystemExit(f"Checksum mismatch for {target.name}")
+                tmp = target.with_suffix(target.suffix + ".part")
+                for attempt in range(3):
+                    try:
+                        urllib.request.urlretrieve(url, tmp)
+                        break
+                    except OSError as e:
+                        if attempt == 2:
+                            raise SystemExit(f"Cannot download the source of {r['name']} {r['version']}: {url}: {e}")
+                tmp.rename(target)
+            h = hashlib.sha256(target.read_bytes()).hexdigest()
+            if s_.get("sha256") and h != s_["sha256"]:
+                target.unlink()
+                raise SystemExit(f"Checksum mismatch for {name}: {h} != {s_['sha256']}")
+            entry["files"].append({"file": name, "url": url, "sha256": h})
+        entry["missing"] = not entry["files"]
+        index.append(entry)
+    (dest / "SOURCES.json").write_text(json.dumps(index, indent=1))
+    n_missing = sum(e["missing"] for e in index)
+    print(f"Copyleft sources: {len(index)} components, {n_missing} without a downloadable source archive")
+    return index
 
 
 def verify(out: Path) -> None:
@@ -331,7 +569,7 @@ def main() -> int:
     slim(out)
     verify(out)
     rows = license_manifest(out, cache, extra_rows)
-    n_copyleft = sum(1 for r in rows if COPYLEFT.search(r.get("license") or ""))
+    n_copyleft = sum(1 for r in rows if needs_source(r.get("license")))
     print(f"Licence manifest: {len(rows)} packages ({n_copyleft} copyleft)")
     if a.copyleft_sources:
         download_copyleft_sources(rows, Path(a.copyleft_sources))

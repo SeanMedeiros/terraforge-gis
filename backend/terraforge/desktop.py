@@ -162,10 +162,28 @@ class Cluster:
 
         return f"postgresql+psycopg://{self.user}:{quote(self.password, safe='')}@127.0.0.1:{self.port}/{db}"
 
+    def check_spatial(self) -> str:
+        """Exercise the PostGIS libraries the server loads at run time (GEOS and PROJ with its proj.db) and return
+        postgis_full_version(). A reprojection is compared with a reference value so a missing or wrong PROJ database
+        fails here rather than inside a user's workflow."""
+        import psycopg
+
+        dsn = {"host": "127.0.0.1", "port": self.port, "user": self.user, "password": self.password}
+        with psycopg.connect(dbname="terraforge", autocommit=True, **dsn) as c:
+            full = c.execute("SELECT postgis_full_version()").fetchone()[0]
+            # 45°W 23°S is the central meridian of UTM 23S: easting is exactly the false easting, northing from the
+            # GRS80 meridian arc (pyproj 3.x: 7456480.236 m). ST_Area of a unit square exercises GEOS.
+            x, y, area = c.execute(
+                "SELECT ST_X(p), ST_Y(p), ST_Area(ST_Buffer(ST_MakeEnvelope(0, 0, 1, 1), 0)) FROM "
+                "(SELECT ST_Transform(ST_SetSRID(ST_MakePoint(-45, -23), 4674), 31983) AS p) q").fetchone()
+        if abs(x - 500000.0) > 0.01 or abs(y - 7456480.236) > 0.01 or abs(area - 1.0) > 1e-12:
+            raise LauncherError(f"PostGIS spatial check failed: ({x}, {y}), area {area}; {full}")
+        return full
+
     def ensure_database(self) -> None:
         import psycopg
 
-        dsn = dict(host="127.0.0.1", port=self.port, user=self.user, password=self.password)
+        dsn = {"host": "127.0.0.1", "port": self.port, "user": self.user, "password": self.password}
         with psycopg.connect(dbname="postgres", autocommit=True, **dsn) as c:
             if not c.execute("SELECT 1 FROM pg_database WHERE datname = 'terraforge'").fetchone():
                 c.execute("CREATE DATABASE terraforge")
@@ -182,8 +200,9 @@ def find_alembic_dir(explicit: str | None) -> Path:
 
 
 def migrate(url: str, alembic_dir: Path) -> None:
-    from alembic import command
     from alembic.config import Config
+
+    from alembic import command
 
     cfg = Config()
     cfg.set_main_option("script_location", str(alembic_dir))
@@ -290,6 +309,7 @@ def main(argv: list[str] | None = None) -> int:
         h = wait_health(url, token)
         log.info("Server ready at %s (PostGIS %s)", url, h.get("postgis"))
         if a.smoke:
+            log.info("Spatial check: %s", cluster.check_spatial())
             smoke(url, token)
             print(f"TERRAFORGE_SMOKE_OK {url}", flush=True)
             return 0

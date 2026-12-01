@@ -6,7 +6,7 @@ Legend:
 - 🟡 partial (limits noted).
 - ⬜ not started.
 
-Last update: 2026-11-30 (session 21: desktop application).
+Last update: 2026-11-30 (session 22: first public release v0.22.0).
 
 ## Phase 0–1 — Environment & architecture
 | Item | Status | Notes |
@@ -235,6 +235,9 @@ Last update: 2026-11-30 (session 21: desktop application).
 | Operations guide, security policy, configuration reference | ☑️ | docs/operations.md, SECURITY.md |
 | SSO (OIDC/LDAP), MFA, shared rate limiting across processes, audit retention tooling | ⬜ | documented limitations |
 | Desktop application (Tauri): bundled conda-forge runtime (Windows: EDB PostgreSQL + OSGeo PostGIS) with a private PostgreSQL/PostGIS cluster, launcher (initdb, SCRAM, 127.0.0.1, migrations, clean shutdown on stdin close), per-session access token, navigation and download handling, licence manifest with copyleft source URLs/checksums; installers for Linux (.deb/AppImage), Windows (NSIS), macOS arm64/x64 (.dmg) | ✅ | Desktop CI on all 4 platforms: runtime build, launcher smoke test twice as an ordinary user (cluster, migrations, server, token guard, API), Rust tests, installer. Linux also installs the .deb and starts the app under Xvfb (screenshot, clean PostgreSQL shutdown). Full backend suite passes with the bundled Python (Linux). GUI start on Windows/macOS is not automated yet |
+| Windows PostgreSQL composition: only the postgis extension and its PE-import DLL closure taken from the OSGeo bundle; EnterpriseDB DLLs win name clashes (newer OpenSSL); every bundle DLL reviewed in a component table with version check; smoke test runs `postgis_full_version()` and a reprojection checked against PROJ to 1 cm | ✅ | unit tests on synthetic PE images; real archives checked locally (16 DLLs, 5 components with source obligations) |
+| Release workflow: tag → version consistency check, copyleft sources per platform (sha256-verified, PyPI sdists via the JSON API), merged and deduplicated sources archive, refusal to publish if any source is missing, SHA256SUMS, GitHub release with notes; manual dry run | 🟡 | tests for the assembly script; see the session report for the run status |
+| macOS ad-hoc code signature (allows "Open Anyway" in Gatekeeper) | ✅ | `codesign --verify --deep --strict` in CI |
 | Installer signing (Windows certificate, Apple notarization), automatic updates | ⬜ | |
 
 ## Deployment

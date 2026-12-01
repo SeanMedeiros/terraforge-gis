@@ -2,8 +2,16 @@ name: Desktop
 
 # Builds the desktop application (Tauri + bundled conda-forge runtime with PostgreSQL/PostGIS) on Linux, Windows
 # and macOS, tests the launcher as an ordinary user, and on Linux installs the .deb and starts the application.
+# On a v* tag it also downloads the source archives of every bundled copyleft component and publishes a GitHub release
+# (installers, sources, SHA256SUMS, notes from docs/releases/<tag>.md). A manual run with "sources" does the same as a
+# dry run, without publishing.
 on:
   workflow_dispatch:
+    inputs:
+      sources:
+        description: Collect copyleft sources and assemble the release assets (dry run, nothing is published)
+        type: boolean
+        default: false
   push:
     tags: ["v*"]
     paths: ["desktop/**", "backend/terraforge/desktop*.py", ".github/workflows/desktop.yml"]
@@ -28,6 +36,8 @@ jobs:
     defaults:
       run:
         shell: bash
+    env:
+      RELEASE: ${{ startsWith(github.ref, 'refs/tags/v') || inputs.sources == true }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -36,6 +46,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Tag matches the version in the repository
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: python desktop/scripts/release_assets.py check --version "$GITHUB_REF_NAME"
       - name: Linux build dependencies
         if: runner.os == 'Linux'
         run: |
@@ -44,7 +57,13 @@ jobs:
       - name: Frontend
         run: cd frontend && npm ci && npm run build
       - name: Runtime environment (conda-forge PostgreSQL/PostGIS + Python stack)
-        run: python desktop/scripts/build_env.py --out desktop/src-tauri/resources/runtime
+        run: |
+          if [ "$RELEASE" = "true" ]; then
+            python desktop/scripts/build_env.py --out desktop/src-tauri/resources/runtime --copyleft-sources "$RUNNER_TEMP/sources"
+            cp desktop/src-tauri/resources/runtime/share/terraforge/bundled-packages.json "$RUNNER_TEMP/sources/"
+          else
+            python desktop/scripts/build_env.py --out desktop/src-tauri/resources/runtime
+          fi
       - name: Launcher smoke test (private cluster, migrations, server, token guard, API) — twice
         run: |
           "${{ matrix.python }}" -m terraforge.desktop --smoke --data-dir "$RUNNER_TEMP/tf-smoke"
@@ -64,12 +83,16 @@ jobs:
           echo "7e94585bd146e20022df4fee574f10967840bae9ded3b5099a13b182cdb0d2f8  $HOME/.cache/tauri/gstreamer-1.0/x86_64/libgsttauriasset.so" | sha256sum -c
       - name: Build the installer
         run: cd desktop && npm ci && npx tauri build --bundles ${{ matrix.bundles }}
-      - name: Disk image (macOS)
+      - name: Ad-hoc signature and disk image (macOS)
         # hdiutil directly: Tauri's bundle_dmg.sh lays out the Finder window and its detach step times out on the
         # hosted Intel runners (DiskArbitration); retried because hdiutil itself is occasionally flaky there.
         if: runner.os == 'macOS'
         run: |
           APP=$(ls -d desktop/src-tauri/target/release/bundle/macos/*.app)
+          # Ad-hoc signature (no Apple identity): without one, Gatekeeper reports a downloaded Apple-silicon app as
+          # "damaged"; with it, the user can allow it in System Settings > Privacy & Security > Open Anyway.
+          codesign --force --deep --sign - "$APP"
+          codesign --verify --deep --strict --verbose=2 "$APP"
           mkdir -p desktop/src-tauri/target/release/bundle/dmg
           VER=$(python -c "import json; print(json.load(open('desktop/src-tauri/tauri.conf.json'))['version'])")
           DMG="desktop/src-tauri/target/release/bundle/dmg/TerraForge GIS_${VER}_$(uname -m).dmg"
@@ -104,6 +127,14 @@ jobs:
             desktop/src-tauri/target/release/bundle/dmg/*.dmg
           if-no-files-found: error
           retention-days: 14
+      - name: Upload copyleft sources
+        if: env.RELEASE == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: sources-${{ runner.os }}-${{ runner.arch }}
+          path: ${{ runner.temp }}/sources/
+          if-no-files-found: error
+          retention-days: 14
       - name: Upload screenshot and logs
         if: always()
         uses: actions/upload-artifact@v4
@@ -115,3 +146,36 @@ jobs:
             ${{ runner.temp }}/tf-smoke/logs/
             ${{ runner.temp }}/tf-app/logs/
           if-no-files-found: ignore
+
+  release:
+    name: GitHub release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.sources == true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: terraforge-desktop-*
+          path: dist
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: sources-*
+          path: sources
+      - name: Assemble assets
+        run: |
+          VER=$(python3 -c "import json; print(json.load(open('desktop/src-tauri/tauri.conf.json'))['version'])")
+          python3 desktop/scripts/release_assets.py assemble --version "$VER" --installers dist --sources sources --out release
+          ls -l release
+          cat release/SHA256SUMS
+      - name: Publish
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" release/* --verify-tag \
+            --title "TerraForge GIS ${GITHUB_REF_NAME#v}" --notes-file "docs/releases/$GITHUB_REF_NAME.md"

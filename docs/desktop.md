@@ -21,8 +21,22 @@ backend. conda-forge was chosen because it provides relocatable PostgreSQL **wit
 and ARM). The embedded-PostgreSQL packages (pgserver, zonky binaries) do not include PostGIS.
 
 conda-forge publishes no PostGIS for **Windows**. There the same environment is used without PostgreSQL, plus the
-official EnterpriseDB PostgreSQL 17 binaries and the official OSGeo PostGIS bundle built for them, both overlaid in
-`runtime/pgsql`. This is the combination the PostGIS project documents for Windows.
+official EnterpriseDB PostgreSQL 17 binaries and the official OSGeo PostGIS bundle built for them, in `runtime/pgsql`.
+This is the combination the PostGIS project documents for Windows. From the OSGeo bundle, which also ships pgRouting,
+MobilityDB, GUI tools and many libraries, `build_env.py` takes only:
+- the `postgis` extension (`postgis-3.dll`, its control and SQL files, and the PROJ data it loads);
+- the DLLs `postgis-3.dll` actually imports, computed from the PE import tables (16 DLLs with PostGIS 3.7.0).
+
+Where both archives ship a DLL of the same name, the EnterpriseDB copy is kept. It is the one the server was built
+with, and it is newer (for example OpenSSL 3.0.20 instead of 3.0.7). The StackBuilder GUI and its wxWidgets DLLs are
+left out.
+
+Every DLL taken from the bundle must have an entry in `WIN_BUNDLE_COMPONENTS` (component, version, licence, source
+archive), and the embedded version resource is checked where one exists. A new bundle that needs another library
+therefore stops the build until the library has been reviewed.
+
+At start-up the launcher's smoke test calls `postgis_full_version()` and a reprojection (EPSG:4674 → 31983, compared
+with the PROJ reference value to 1 cm), so a missing DLL or PROJ database fails in CI, not on a user's machine.
 
 **User data:**
 - **Location:** the OS application-data folder for `org.terraforge.gis`:
@@ -92,12 +106,33 @@ The installer redistributes binaries under their own licences. `build_env.py` wr
 About 30 packages are copyleft: GPL (e.g. PostGIS, readline), LGPL (e.g. GEOS, psycopg), EUPL (GemPy) and MPL.
 They are unmodified and used as separate programs or dynamically loaded libraries. **Whoever distributes the
 installers must also make the corresponding source available.** `build_env.py --copyleft-sources DIR` downloads
-exactly those archives and verifies their checksums; publish them with each release (e.g. as release assets). The
+exactly those archives and verifies their checksums, takes PyPI sdists from the PyPI JSON API (with their SHA-256),
+and writes `SOURCES.json`. A component without a downloadable source is recorded as missing. Licences that are copyleft
+only through the GCC Runtime Library Exception (compiler runtimes) carry no source obligation and are skipped. The
 TerraForge code itself is Apache-2.0.
+
+## Releases
+
+Pushing a tag `vX.Y.Z` runs the Desktop workflow in release mode:
+1. Each platform job checks that the tag equals every version string in the repository (`tauri.conf.json`,
+   `package.json`, `Cargo.toml`, `pyproject.toml`, `terraforge/__init__.py`) and that `docs/releases/vX.Y.Z.md`
+   exists.
+2. Each job builds and tests as usual, also collects the copyleft sources, and uploads them with its
+   `bundled-packages.json`.
+3. The `release` job runs `desktop/scripts/release_assets.py assemble`. It gives the five installers uniform names,
+   merges the sources of all platforms (identical archives once; the same name with different content is an error),
+   and **refuses to publish if any copyleft component lacks its source**. It then packs the sources into
+   `TerraForge-GIS_<version>_third-party-sources.tar`, with `SOURCES.json`, a README and the per-platform manifests,
+   writes `SHA256SUMS`, and creates the GitHub release with the notes file.
+
+A manual run with the `sources` option does steps 2–3 without publishing (dry run).
+
+To make a release: bump the five version strings, write `docs/releases/vX.Y.Z.md`, commit, run the dry run if
+packaging changed, then `git tag vX.Y.Z && git push origin vX.Y.Z`.
 
 ## Limitations
 
-- **Size:** installers are 0.5–0.6 GB, because the runtime includes the whole geospatial and scientific stack.
+- **Size:** installers are 0.3–0.6 GB, because the runtime includes the whole geospatial and scientific stack.
 - **Unsigned installers:**
   - Windows SmartScreen and macOS Gatekeeper warn on first start (macOS: right-click ▸ Open).
   - Signing needs a Windows code-signing certificate and an Apple Developer ID with notarization. The Tauri
