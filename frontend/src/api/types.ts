@@ -233,7 +233,12 @@ export interface LayerItem {
   /** Visibility range as scale denominators: hidden when zoomed out beyond minScale or in beyond maxScale. */
   minScale?: number | null;
   maxScale?: number | null;
-  service?: { url: string; layers?: string; format?: string; attribution?: string; version?: string };
+  service?: {
+    url: string; layers?: string; styles?: string; format?: string; attribution?: string; version?: string;
+    minzoom?: number; maxzoom?: number; tileSize?: number; bounds?: number[] | null;
+    /** Where the layer came from, when added from a service's capabilities. */
+    origin?: { kind: string; capabilities: string; layer: string; title?: string | null; api?: string };
+  };
 }
 
 export interface GroupNode { id: string; type: 'group'; name: string; visible: boolean; expanded: boolean; children: LayerItem[] }
@@ -243,6 +248,29 @@ export type LayerNode = LayerItem | GroupNode;
 export interface ViewState { center: [number, number]; zoom: number; bearing: number; pitch: number }
 
 export interface Bookmark { id: string; name: string; view: ViewState }
+
+/** A saved web-service connection (kept in the project file). */
+export interface ServiceConnection { id: string; name: string; url: string; kind: OgcKind }
+
+export type OgcKind = 'auto' | 'wms' | 'wmts' | 'wfs' | 'ogcapi' | 'stac';
+
+export interface OgcLayer {
+  id: string; title: string; abstract: string | null; bbox_wgs84: number[] | null; crs: string[]; formats: string[];
+  styles: { name: string | null; title: string | null; default?: boolean }[]; keywords: string[];
+  add: (Record<string, unknown> & { kind: 'wms' | 'xyz'; url: string }) | null;
+  imports: { kind: 'wfs' | 'ogcapi-features' | 'stac-search'; type_name?: string; crs?: string | null; format?: string | null; items_url?: string }[];
+  unsupported: string | null; extra: Record<string, unknown>;
+}
+
+export interface OgcService {
+  kind: 'wms' | 'wmts' | 'wfs' | 'ogcapi' | 'stac'; url: string; version: string | null; title: string | null;
+  abstract: string | null; provider: string | null; access_constraints: string | null; fees: string | null;
+  layers: OgcLayer[]; warnings: string[]; extra: Record<string, unknown>;
+}
+
+export interface StacAsset { key: string; href: string; type: string | null; title: string | null; roles: string[]; size: number | null; importable: 'raster' | 'vector' | null; cloud_optimized: boolean }
+export interface StacItem { id: string; collection: string | null; bbox: number[] | null; datetime: string | null; properties: Record<string, unknown>; self: string; assets: StacAsset[] }
+export interface StacSearchResult { items: StacItem[]; matched: number | null; more: boolean; request: Record<string, unknown> }
 
 export interface LayoutDoc {
   id: string;
@@ -272,6 +300,8 @@ export interface ProjectStateDoc {
   layers?: LayerNode[];
   view?: ViewState;
   bookmarks?: Bookmark[];
+  /** Saved OGC / STAC service connections. */
+  connections?: ServiceConnection[];
   displayCrs?: string;
   coordFormat?: 'dd' | 'dms' | 'crs';
 }

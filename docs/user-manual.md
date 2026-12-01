@@ -26,6 +26,24 @@
 
 Rasters are added beneath vector layers. Original files are kept unchanged. Download one from *Layer properties ▸ Metadata*.
 
+### From web services (OGC, STAC)
+
+**Layer ▸ Connect to OGC / STAC service** accepts the address of a WMS, WMTS, WFS, OGC API or STAC catalog, for
+example `https://geoservicos.sgb.gov.br/geoserver/wms` for the Brazilian Geological Survey.
+
+1. **Connect.** The service's layers are listed with tags: *map* means the layer can be shown on the map; *data* means
+   its features can be imported; *items* means it is a STAC collection to search.
+2. **Select a layer** to see its description, extent, CRS list, formats and keywords.
+3. Act on the layer:
+   - **Add to map**: the layer is drawn by the browser from the server. For a WMS, choose the style first.
+   - **Download and import**: features become a project dataset. Set a maximum, and optionally limit the request to
+     the current map view.
+   - **Search** (STAC): filter by dates and the current view, then use *import raster* / *import vector* on an asset.
+4. **Save** keeps the connection in the project for next time.
+
+Layers that cannot be used show the reason, for example "not offered in Web Mercator". Details, security notes and
+limitations: [web-services.md](web-services.md).
+
 ## 3. Navigating
 
 - Mouse: wheel to zoom, drag to pan, right-drag to rotate.

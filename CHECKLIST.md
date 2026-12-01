@@ -6,7 +6,7 @@ Legend:
 - 🟡 partial (limits noted).
 - ⬜ not started.
 
-Last update: 2026-11-30 (session 22: first public release v0.22.0).
+Last update: 2026-12-01 (session 23: OGC and STAC services).
 
 ## Phase 0–1 — Environment & architecture
 | Item | Status | Notes |
@@ -49,8 +49,13 @@ Last update: 2026-11-30 (session 22: first public release v0.22.0).
 | Project save / open / autosave / recovery | ✅ | |
 | Project validation, duplication, file export/import | ✅ | |
 | Export: GPKG, GeoJSON, FGB, SHP(.zip + mapping), CSV, COG | ✅ | |
-| XYZ / WMS service layers | 🟡 | manual URL and layer name; no GetCapabilities browser yet |
-| WFS, WMTS, OGC API, STAC | ⬜ | |
+| XYZ / WMS service layers | ✅ | WMS from capabilities (inherited CRS/bbox, style, announced GetMap URL); XYZ by URL |
+| WMTS | ✅ | standard Web Mercator grid checked by scale and origin (both axis orders), REST template (case-insensitive placeholders, dimension defaults) or KVP; verified on the SGB GeoWebCache (tile fetched) |
+| WFS 1.0/1.1/2.0 feature import | ✅ | GeoJSON or GML; WGS 84 BBOX with EPSG-URN axis order; exception reports; limit warning; verified on SGB outcrops (GeoJSON and GML give identical coordinates) |
+| OGC API - Features / Tiles / Maps | ✅ | items with paging; WebMercatorQuad map tiles; maps by bbox; verified on demo.pygeoapi.io |
+| STAC search and asset import | ✅ | POST/GET search, static catalogs, relative and s3/gs hrefs, size check, HTML/sign-in pages refused; verified on Earth Search (Copernicus DEM tile imported) |
+| Service connection manager (GetCapabilities browser, saved connections, metadata) | ✅ | connections stored in the project; SSRF protection on multi-user servers (`TERRAFORGE_OGC_ALLOW_PRIVATE`) |
+| Vector tiles, WMS GetFeatureInfo, WFS paging, authenticated services, non-Web-Mercator WMTS grids | ⬜ | see docs/web-services.md |
 | Multiple map views | ⬜ | |
 | Authentication / multi-user | ✅ | accounts, project roles, audit log and sharing (`TERRAFORGE_AUTH_MODE=local`); see Phase 8 and SECURITY.md |
 

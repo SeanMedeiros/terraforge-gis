@@ -145,7 +145,7 @@
   - Delaunay linear and Clough–Tocher gridding with blanking; QC flags excluded.
   - Upward/downward continuation, vertical and horizontal derivatives, analytic signal, RTP/RTE (with remanence), regional–residual. All are validated against analytic sphere fields to < 0.2 %.
   - Grid profiles drawn above cross-sections.
-- **Service layers**: XYZ tiles and OGC WMS (GetMap). These are optional; the application works fully offline.
+- **Web services**: OGC WMS, WMTS, WFS, OGC API (Features, Tiles, Maps) and STAC. A browser lists the layers from the capabilities. Layers can be added to the map; features and STAC assets can be imported with provenance. Plain XYZ tiles are also supported. All of this is optional; the application works fully offline ([docs/web-services.md](docs/web-services.md)).
 - **Multi-user server** (`TERRAFORGE_AUTH_MODE=local`, the Docker Compose default):
   - Accounts with scrypt-hashed passwords; HttpOnly SameSite=Strict sessions or Bearer tokens for scripts; sign-in throttling.
   - Projects private to their members, with viewer, editor and owner roles. Every route is checked by an automated whole-API sweep.
@@ -204,9 +204,9 @@ Details: [docs/installation.md](docs/installation.md) · Development: [docs/deve
 
 | Suite | Command | Count |
 |---|---|---|
-| Backend (real PostGIS) | `cd backend && pytest` | 324 |
-| Frontend unit | `cd frontend && npm test` | 64 |
-| Browser end-to-end | `pytest e2e/` (server running; the multi-user test starts its own) | 21 workflows (GIS core, geology, layouts, drillholes, downhole logs, drillhole editing, compositing, grade statistics, variography, block models, cross-sections, magnetics, gravity, resistivity/IP, radiometrics, seismic, electromagnetics, 3-D model, point clouds, raster tools, multi-user accounts and sharing); fails on any CSP violation |
+| Backend (real PostGIS) | `cd backend && pytest` | 345 |
+| Frontend unit | `cd frontend && npm test` | 67 |
+| Browser end-to-end | `pytest e2e/` (server running; the multi-user test starts its own) | 22 workflows (GIS core, web services (OGC), geology, layouts, drillholes, downhole logs, drillhole editing, compositing, grade statistics, variography, block models, cross-sections, magnetics, gravity, resistivity/IP, radiometrics, seismic, electromagnetics, 3-D model, point clouds, raster tools, multi-user accounts and sharing); fails on any CSP violation |
 
 The scientific tests check numbers, not just that code runs. Examples:
 - The UTM central meridian on the equator must land at exactly (500000, 10000000).

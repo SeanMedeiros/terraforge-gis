@@ -1,0 +1,937 @@
+"""Clients for open geospatial web services: OGC WMS, WMTS, WFS, OGC API (Features, Tiles, Maps) and STAC.
+
+The browser renders map services itself (MapLibre requests the tiles), so this module does what a browser cannot:
+- read capabilities documents and landing pages (most servers send no CORS headers);
+- reduce them to a normalised list of layers, each saying how it can be used here — or why it cannot;
+- download features (WFS GetFeature, OGC API Features items) and STAC assets, and import them through the normal
+  import pipeline, so the original file is kept with its checksum, the CRS is never guessed, and provenance records the
+  service, the exact request and the retrieval time.
+
+Every request goes through `fetch()`, which enforces http(s), a size limit, a timeout, and — on multi-user servers —
+refuses addresses in private, loopback and link-local networks (server-side request forgery), re-checking every
+redirect.
+"""
+
+from __future__ import annotations
+
+import ipaddress
+import json
+import math
+import os
+import re
+import socket
+import uuid
+import xml.etree.ElementTree as ET
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
+
+import httpx
+
+from ..config import get_settings
+
+# GML read by GDAL during an import must not trigger network requests of its own: no XML-schema download, no remote
+# xlink resolution (offline use, and no requests the user did not ask for). GDAL reads these from the environment.
+os.environ.setdefault("GML_DOWNLOAD_SCHEMA", "NO")
+os.environ.setdefault("GML_SKIP_RESOLVE_ELEMS", "ALL")
+
+USER_AGENT = "TerraForge-GIS (+https://github.com/SeanMedeiros/terraforge-gis)"
+CAPS_LIMIT = 32 * 1024**2  # bytes, capabilities and JSON documents
+TIMEOUT = httpx.Timeout(60.0, connect=15.0)
+MAX_REDIRECTS = 5
+
+# Web Mercator (EPSG:3857) — the projection the map canvas displays.
+WEBMERC_HALF = 20037508.342789244
+GOOGLE_SCALE_Z0 = 559082264.0287178  # scale denominator of zoom 0, 256-px tiles, 0.28 mm pixels (OGC WMTS Annex E)
+WEBMERC_IDS = ("3857", "900913", "3785", "102100", "102113")
+
+
+class OGCError(ValueError):
+    """A service could not be used; the message is meant for the user."""
+
+
+# --- HTTP ------------------------------------------------------------------------------------------------------------
+
+def allow_private_networks() -> bool:
+    """Single-user installations (desktop, auth mode "none") may reach local and intranet servers; a multi-user server
+    refuses them unless TERRAFORGE_OGC_ALLOW_PRIVATE=1 says the operator wants that."""
+    s = get_settings()
+    return s.ogc_allow_private if s.ogc_allow_private is not None else s.auth_mode == "none"
+
+
+def _check_host(url: str) -> None:
+    parts = urlsplit(url)
+    if parts.scheme not in ("http", "https"):
+        raise OGCError("Only http:// and https:// service URLs are supported")
+    if not parts.hostname:
+        raise OGCError("The URL has no host name")
+    if parts.username or parts.password:
+        raise OGCError("Credentials in the URL are not supported")
+    if allow_private_networks():
+        return
+    try:
+        infos = socket.getaddrinfo(parts.hostname, parts.port or (443 if parts.scheme == "https" else 80))
+    except socket.gaierror as exc:
+        raise OGCError(f"Cannot resolve {parts.hostname}: {exc}") from exc
+    for info in infos:
+        ip = ipaddress.ip_address(info[4][0])
+        if not ip.is_global or ip.is_multicast:
+            raise OGCError(f"{parts.hostname} resolves to a non-public address ({ip}); this server is configured not to "
+                           "contact private networks (TERRAFORGE_OGC_ALLOW_PRIVATE)")
+
+
+@dataclass
+class Response:
+    url: str  # final URL after redirects
+    status: int
+    content_type: str
+    content: bytes = b""
+    path: Path | None = None  # when streamed to a file
+
+
+def fetch(url: str, *, params: dict | None = None, method: str = "GET", json_body: Any = None,
+          accept: str | None = None, limit: int = CAPS_LIMIT, to_file: Path | None = None) -> Response:
+    """One HTTP request with the guards described in the module docstring. Redirects are followed by hand so each hop
+    is checked. With `to_file`, the body is streamed there."""
+    if params:
+        url = with_params(url, params)
+    headers = {"User-Agent": USER_AGENT}
+    if accept:
+        headers["Accept"] = accept
+    with httpx.Client(timeout=TIMEOUT, follow_redirects=False, headers=headers) as client:
+        for _hop in range(MAX_REDIRECTS + 1):
+            _check_host(url)
+            try:
+                req = client.build_request(method, url, json=json_body)
+                r = client.send(req, stream=True)
+            except httpx.HTTPError as exc:
+                raise OGCError(f"Cannot reach {urlsplit(url).netloc}: {exc}") from exc
+            try:
+                if r.is_redirect and r.headers.get("location"):
+                    url = urljoin(url, r.headers["location"])
+                    if r.status_code in (301, 302, 303):
+                        method, json_body = "GET", None
+                    continue
+                declared = r.headers.get("content-length")
+                if declared and declared.isdigit() and int(declared) > limit:
+                    raise OGCError(f"The response is {int(declared) / 1e6:.1f} MB, above the limit of {limit / 1e6:.0f} MB")
+                ctype = r.headers.get("content-type", "")
+                if r.status_code >= 400:
+                    body = r.read()[:4000]
+                    raise OGCError(f"HTTP {r.status_code} from {urlsplit(url).netloc}: {_error_text(body, ctype)}")
+                total = 0
+                if to_file is not None:
+                    with open(to_file, "wb") as f:
+                        for chunk in r.iter_bytes(1 << 20):
+                            total += len(chunk)
+                            if total > limit:
+                                raise OGCError(f"The download exceeds the limit of {limit / 1e6:.0f} MB")
+                            f.write(chunk)
+                    return Response(str(r.url), r.status_code, ctype, path=to_file)
+                buf = bytearray()
+                for chunk in r.iter_bytes(1 << 20):
+                    buf += chunk
+                    if len(buf) > limit:
+                        raise OGCError(f"The response exceeds the limit of {limit / 1e6:.0f} MB")
+                return Response(str(r.url), r.status_code, ctype, bytes(buf))
+            finally:
+                r.close()
+    raise OGCError(f"Too many redirects (more than {MAX_REDIRECTS})")
+
+
+def with_params(url: str, params: dict) -> str:
+    """Add query parameters, replacing existing ones case-insensitively (OGC KVP keys are case-insensitive)."""
+    parts = urlsplit(url)
+    keep = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if k.lower() not in {p.lower() for p in params}]
+    query = urlencode(keep + [(k, v) for k, v in params.items() if v is not None])
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, query, parts.fragment))
+
+
+def strip_ogc_params(url: str) -> str:
+    """Base URL of a KVP service: the given URL without SERVICE/REQUEST/VERSION/ACCEPTVERSIONS."""
+    parts = urlsplit(url)
+    keep = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True)
+            if k.lower() not in ("service", "request", "version", "acceptversions")]
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(keep), ""))
+
+
+def _error_text(body: bytes, ctype: str) -> str:
+    text = body.decode("utf-8", "replace")
+    if "xml" in ctype or text.lstrip().startswith("<"):
+        try:
+            root = _xml(body)
+            msg = exception_message(root)
+            if msg:
+                return msg
+        except OGCError:
+            pass
+    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", text)).strip()[:300] or "(empty body)"
+
+
+# --- XML helpers -----------------------------------------------------------------------------------------------------
+
+def _xml(data: bytes) -> ET.Element:
+    if b"<!ENTITY" in data[:65536] or b"<!entity" in data[:65536]:
+        raise OGCError("XML documents with entity declarations are refused")
+    try:
+        return ET.fromstring(data)
+    except ET.ParseError as exc:
+        raise OGCError(f"The service did not return valid XML: {exc}") from exc
+
+
+def _ln(tag: Any) -> str:
+    return tag.rsplit("}", 1)[-1] if isinstance(tag, str) else ""
+
+
+def _child(el: ET.Element | None, *names: str) -> ET.Element | None:
+    """First descendant path following local names (namespaces ignored)."""
+    for name in names:
+        if el is None:
+            return None
+        el = next((c for c in el if _ln(c.tag) == name), None)
+    return el
+
+
+def _children(el: ET.Element | None, name: str) -> list[ET.Element]:
+    return [] if el is None else [c for c in el if _ln(c.tag) == name]
+
+
+def _text(el: ET.Element | None, *names: str) -> str | None:
+    t = _child(el, *names) if names else el
+    return t.text.strip() if t is not None and t.text and t.text.strip() else None
+
+
+def _href(el: ET.Element | None) -> str | None:
+    if el is None:
+        return None
+    for k, v in el.attrib.items():
+        if _ln(k) == "href":
+            return v
+    return None
+
+
+def exception_message(root: ET.Element) -> str | None:
+    if _ln(root.tag) not in ("ExceptionReport", "ServiceExceptionReport"):
+        return None
+    msgs = []
+    for el in root.iter():
+        if _ln(el.tag) in ("ExceptionText", "ServiceException") and el.text and el.text.strip():
+            code = el.attrib.get("code") or el.attrib.get("exceptionCode")
+            msgs.append((f"{code}: " if code else "") + el.text.strip())
+        elif _ln(el.tag) == "Exception" and el.attrib.get("exceptionCode") and not any(
+                _ln(c.tag) == "ExceptionText" for c in el):
+            msgs.append(el.attrib["exceptionCode"])
+    return "; ".join(msgs) or "the service returned an exception report"
+
+
+def _bbox_ok(b: list[float] | None) -> list[float] | None:
+    if not b or len(b) != 4 or not all(math.isfinite(v) for v in b):
+        return None
+    return [float(v) for v in b]
+
+
+def is_webmercator(crs: str | None) -> bool:
+    if not crs:
+        return False
+    m = re.search(r"(\d+)\s*$", crs.replace("::", ":"))
+    return bool(m) and m.group(1) in WEBMERC_IDS and ("EPSG" in crs.upper() or "OSGEO" in crs.upper()
+                                                        or "opengis.net/def/crs" in crs)
+
+
+# --- normalised description ------------------------------------------------------------------------------------------
+
+@dataclass
+class Layer:
+    """One usable item of a service. `add` describes a map layer the canvas can render (a service spec for the
+    frontend); `imports` lists data downloads; `unsupported` says why an item can be neither."""
+
+    id: str
+    title: str
+    abstract: str | None = None
+    bbox_wgs84: list[float] | None = None
+    crs: list[str] = field(default_factory=list)
+    formats: list[str] = field(default_factory=list)
+    styles: list[dict] = field(default_factory=list)
+    keywords: list[str] = field(default_factory=list)
+    add: dict | None = None
+    imports: list[dict] = field(default_factory=list)
+    unsupported: str | None = None
+    extra: dict = field(default_factory=dict)
+
+    def to_dict(self) -> dict:
+        return {k: v for k, v in self.__dict__.items()}
+
+
+@dataclass
+class Service:
+    kind: str  # wms | wmts | wfs | ogcapi | stac
+    url: str  # base URL to use for further requests
+    version: str | None
+    title: str | None
+    abstract: str | None = None
+    provider: str | None = None
+    access_constraints: str | None = None
+    fees: str | None = None
+    layers: list[Layer] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+    extra: dict = field(default_factory=dict)
+
+    def to_dict(self) -> dict:
+        d = {k: v for k, v in self.__dict__.items() if k != "layers"}
+        d["layers"] = [lyr.to_dict() for lyr in self.layers]
+        return d
+
+
+# --- WMS -------------------------------------------------------------------------------------------------------------
+
+def parse_wms(root: ET.Element, url: str) -> Service:
+    version = root.attrib.get("version", "1.3.0")
+    svc = _child(root, "Service")
+    cap = _child(root, "Capability")
+    getmap = _child(cap, "Request", "GetMap")
+    formats = [f.text.strip() for f in _children(getmap, "Format") if f.text]
+    getmap_url = _href(_child(getmap, "DCPType", "HTTP", "Get", "OnlineResource")) or url
+    s = Service("wms", strip_ogc_params(url), version, _text(svc, "Title"), _text(svc, "Abstract"),
+                provider=_text(svc, "ContactInformation", "ContactPersonPrimary", "ContactOrganization"),
+                access_constraints=_text(svc, "AccessConstraints"), fees=_text(svc, "Fees"))
+    fmt = next((f for f in ("image/png", "image/png8", "image/jpeg") if f in formats), formats[0] if formats else "image/png")
+    crs_tag = "CRS" if version.startswith("1.3") else "SRS"
+
+    def walk(layer: ET.Element, inherited_crs: list[str], inherited_bbox: list[float] | None) -> None:
+        crs = inherited_crs + [c.text.strip() for c in _children(layer, crs_tag) if c.text]
+        if crs_tag == "SRS":  # 1.1.1 allows several codes separated by spaces in one element
+            crs = [x for c in crs for x in c.split()]
+        bbox = inherited_bbox
+        geo = _child(layer, "EX_GeographicBoundingBox")
+        if geo is not None:
+            try:
+                bbox = _bbox_ok([float(_text(geo, k)) for k in ("westBoundLongitude", "southBoundLatitude",
+                                                                 "eastBoundLongitude", "northBoundLatitude")])
+            except (TypeError, ValueError):
+                pass
+        ll = _child(layer, "LatLonBoundingBox")
+        if ll is not None:
+            try:
+                bbox = _bbox_ok([float(ll.attrib[k]) for k in ("minx", "miny", "maxx", "maxy")])
+            except (KeyError, ValueError):
+                pass
+        name = _text(layer, "Name")
+        if name:
+            styles = [{"name": _text(st, "Name"), "title": _text(st, "Title")} for st in _children(layer, "Style")]
+            lyr = Layer(name, _text(layer, "Title") or name, _text(layer, "Abstract"), bbox, sorted(set(crs)), formats,
+                        styles, [k.text.strip() for k in _children(_child(layer, "KeywordList"), "Keyword") if k.text],
+                        extra={"queryable": layer.attrib.get("queryable") == "1"})
+            if any(is_webmercator(c) for c in crs):
+                lyr.add = {"kind": "wms", "url": getmap_url, "layers": name, "styles": "", "format": fmt,
+                           "version": "1.3.0" if version.startswith("1.3") else "1.1.1", "bounds": bbox}
+            else:
+                lyr.unsupported = ("The layer is not offered in Web Mercator (EPSG:3857), the projection of the map "
+                                   "canvas; the server would have to reproject it.")
+            s.layers.append(lyr)
+        for sub in _children(layer, "Layer"):
+            walk(sub, crs, bbox)
+
+    for top in _children(cap, "Layer"):
+        walk(top, [], None)
+    return s
+
+
+# --- WMTS ------------------------------------------------------------------------------------------------------------
+
+def _webmerc_zooms(tms: ET.Element) -> tuple[dict[int, str], int] | None:
+    """{zoom: TileMatrix identifier} when the tile matrix set is the standard Web Mercator grid (scale, origin, tile
+    size); None otherwise. Returns also the tile size."""
+    if not is_webmercator(_text(tms, "SupportedCRS")):
+        return None
+    zooms: dict[int, str] = {}
+    size = None
+    for tm in _children(tms, "TileMatrix"):
+        try:
+            scale = float(_text(tm, "ScaleDenominator"))
+            x0, y0 = (float(v) for v in _text(tm, "TopLeftCorner").split())
+            width = int(_text(tm, "TileWidth"))
+        except (TypeError, ValueError):
+            return None
+        if size is None:
+            size = width
+        if width != size or width not in (256, 512):
+            return None
+        z = math.log2(GOOGLE_SCALE_Z0 * 256 / width / scale)
+        # Upper-left corner (-H, +H). Some servers (GeoServer) write it northing first, as (+H, -H), following the
+        # axis order they read from the EPSG URN; the two cannot be confused.
+        east_first = abs(x0 + WEBMERC_HALF) <= 1.0 and abs(y0 - WEBMERC_HALF) <= 1.0
+        north_first = abs(x0 - WEBMERC_HALF) <= 1.0 and abs(y0 + WEBMERC_HALF) <= 1.0
+        if abs(z - round(z)) > 1e-3 or not (east_first or north_first):
+            return None
+        zooms[round(z)] = _text(tm, "Identifier") or ""
+    return (zooms, size) if zooms else None
+
+
+def _zoom_template(zooms: dict[int, str]) -> str | None:
+    """Identifier pattern with "{z}" when every identifier is <prefix><zoom>; else None."""
+    prefixes = set()
+    for z, ident in zooms.items():
+        if not ident.endswith(str(z)):
+            return None
+        prefixes.add(ident[: len(ident) - len(str(z))])
+    if len(prefixes) != 1:
+        return None
+    prefix = prefixes.pop()
+    if prefix[-1:].isdigit():  # zero-padded ("L03"): the pattern would break at the next order of magnitude
+        return None
+    zs = sorted(zooms)
+    if zs != list(range(zs[0], zs[-1] + 1)):
+        return None
+    return prefix + "{z}"
+
+
+def parse_wmts(root: ET.Element, url: str) -> Service:
+    sid = _child(root, "ServiceIdentification")
+    s = Service("wmts", strip_ogc_params(url), root.attrib.get("version", "1.0.0"), _text(sid, "Title"),
+                _text(sid, "Abstract"), provider=_text(_child(root, "ServiceProvider"), "ProviderName"),
+                access_constraints=_text(sid, "AccessConstraints"), fees=_text(sid, "Fees"))
+    kvp_url = None
+    for op in _children(_child(root, "OperationsMetadata"), "Operation"):
+        if op.attrib.get("name") == "GetTile":
+            http = _child(op, "DCP", "HTTP")
+            for get in (list(http) if http is not None else []):
+                if _ln(get.tag) != "Get":
+                    continue
+                enc = [v.text for v in get.iter() if _ln(v.tag) == "Value" and v.text]
+                if not enc or "KVP" in enc:
+                    kvp_url = _href(get)
+    contents = _child(root, "Contents")
+    sets = {_text(t, "Identifier"): t for t in _children(contents, "TileMatrixSet")}
+    for lyr_el in _children(contents, "Layer"):
+        ident = _text(lyr_el, "Identifier") or ""
+        bb = _child(lyr_el, "WGS84BoundingBox")
+        bbox = None
+        if bb is not None:
+            try:
+                bbox = _bbox_ok([*map(float, _text(bb, "LowerCorner").split()), *map(float, _text(bb, "UpperCorner").split())])
+            except (AttributeError, ValueError):
+                pass
+        styles = [{"name": _text(st, "Identifier"), "title": _text(st, "Title"), "default": st.attrib.get("isDefault") == "true"}
+                  for st in _children(lyr_el, "Style")]
+        style = next((st["name"] for st in styles if st["default"]), styles[0]["name"] if styles else "default")
+        formats = [f.text.strip() for f in _children(lyr_el, "Format") if f.text]
+        links = [_text(link, "TileMatrixSet") for link in _children(lyr_el, "TileMatrixSetLink")]
+        dims = {_text(d, "Identifier"): _text(d, "Default") for d in _children(lyr_el, "Dimension")}
+        lyr = Layer(ident, _text(lyr_el, "Title") or ident, _text(lyr_el, "Abstract"), bbox,
+                    sorted({_text(sets[t], "SupportedCRS") for t in links if t in sets and _text(sets[t], "SupportedCRS")}),
+                    formats, styles, extra={"tile_matrix_sets": links, "dimensions": dims})
+        reason = "None of the layer's tile matrix sets is the standard Web Mercator grid (EPSG:3857)."
+        for tset in links:
+            grid = _webmerc_zooms(sets[tset]) if tset in sets else None
+            if grid is None:
+                continue
+            zooms, size = grid
+            ztpl = _zoom_template(zooms)
+            if ztpl is None:
+                reason = f"Tile matrix set {tset} uses identifiers that do not follow the zoom levels."
+                continue
+            fmt = next((f for f in ("image/png", "image/jpeg", "image/png8") if f in formats), formats[0] if formats else None)
+            resource = next((r for r in _children(lyr_el, "ResourceURL")
+                             if r.attrib.get("resourceType") == "tile" and (fmt is None or r.attrib.get("format") == fmt)),
+                            None)
+            if resource is not None:
+                tpl = resource.attrib["template"]
+                missing = [d for d, v in dims.items() if f"{{{d}}}".lower() in tpl.lower() and v is None]
+                if missing:
+                    reason = f"The tile URL needs dimension values without a default: {', '.join(missing)}."
+                    continue
+                # Placeholder names are matched case-insensitively (GeoServer writes {style}, the standard {Style}).
+                values = {"tilematrixset": tset, "style": style or "", "tilematrix": ztpl, "tilerow": "{y}",
+                          "tilecol": "{x}", **{(d or "").lower(): v or "" for d, v in dims.items()}}
+                tile_url = re.sub(r"\{(\w+)\}", lambda m, v=values: v.get(m.group(1).lower(), m.group(0)), tpl)
+                unknown = [p for p in re.findall(r"\{(\w+)\}", tile_url) if p not in ("x", "y", "z")]
+                if unknown:
+                    reason = f"The tile URL template has placeholders without values: {', '.join(unknown)}."
+                    continue
+            elif kvp_url:
+                base = with_params(kvp_url, {"SERVICE": "WMTS", "REQUEST": "GetTile", "VERSION": "1.0.0", "LAYER": ident,
+                                             "STYLE": style or "", "TILEMATRIXSET": tset, "FORMAT": fmt or "image/png",
+                                             **{d: v for d, v in dims.items() if v}})
+                tile_url = base + f"&TILEMATRIX={ztpl}&TILEROW={{y}}&TILECOL={{x}}"
+            else:
+                reason = "The capabilities give neither a tile URL template nor a KVP GetTile address."
+                continue
+            lyr.add = {"kind": "xyz", "url": tile_url, "minzoom": min(zooms), "maxzoom": max(zooms), "tileSize": size,
+                       "bounds": bbox, "tile_matrix_set": tset}
+            break
+        if lyr.add is None:
+            lyr.unsupported = reason
+        s.layers.append(lyr)
+    return s
+
+
+# --- WFS -------------------------------------------------------------------------------------------------------------
+
+JSON_FORMATS = ("application/geo+json", "application/json", "json", "geojson", "application/vnd.geo+json")
+
+
+def parse_wfs(root: ET.Element, url: str) -> Service:
+    version = root.attrib.get("version", "2.0.0")
+    sid = _child(root, "ServiceIdentification")
+    if sid is None:
+        sid = _child(root, "Service")
+    s = Service("wfs", strip_ogc_params(url), version, _text(sid, "Title"), _text(sid, "Abstract"),
+                provider=_text(_child(root, "ServiceProvider"), "ProviderName"),
+                access_constraints=_text(sid, "AccessConstraints"), fees=_text(sid, "Fees"))
+    getfeature_url = None
+    global_formats: list[str] = []
+    for op in _children(_child(root, "OperationsMetadata"), "Operation"):
+        if op.attrib.get("name") == "GetFeature":
+            getfeature_url = _href(_child(op, "DCP", "HTTP", "Get"))
+            for p in _children(op, "Parameter"):
+                if p.attrib.get("name", "").lower() == "outputformat":
+                    global_formats = [v.text.strip() for v in p.iter() if _ln(v.tag) == "Value" and v.text]
+    if version.startswith("1.0"):
+        gf = _child(root, "Capability", "Request", "GetFeature")
+        getfeature_url = _href(_child(gf, "DCPType", "HTTP", "Get")) or getfeature_url
+        if getfeature_url is None:
+            get = _child(gf, "DCPType", "HTTP", "Get")
+            getfeature_url = get.attrib.get("onlineResource") if get is not None else None
+        rf = _child(gf, "ResultFormat")
+        global_formats = [_ln(f.tag) for f in (list(rf) if rf is not None else [])]
+    s.extra["getfeature_url"] = getfeature_url or s.url
+    for ft in _children(_child(root, "FeatureTypeList"), "FeatureType"):
+        name = _text(ft, "Name") or ""
+        default_crs = _text(ft, "DefaultCRS") or _text(ft, "DefaultSRS") or _text(ft, "SRS")
+        other = [o.text.strip() for o in _children(ft, "OtherCRS") + _children(ft, "OtherSRS") if o.text]
+        bbox = None
+        bb = _child(ft, "WGS84BoundingBox")
+        if bb is not None:
+            try:
+                bbox = _bbox_ok([*map(float, _text(bb, "LowerCorner").split()), *map(float, _text(bb, "UpperCorner").split())])
+            except (AttributeError, ValueError):
+                pass
+        ll = _child(ft, "LatLongBoundingBox")
+        if ll is not None:
+            try:
+                bbox = _bbox_ok([float(ll.attrib[k]) for k in ("minx", "miny", "maxx", "maxy")])
+            except (KeyError, ValueError):
+                pass
+        formats = [f.text.strip() for f in _children(_child(ft, "OutputFormats"), "Format") if f.text] or global_formats
+        lyr = Layer(name, _text(ft, "Title") or name, _text(ft, "Abstract"), bbox,
+                    [c for c in [default_crs, *other] if c], formats,
+                    keywords=[k.text.strip() for k in _children(_child(ft, "Keywords"), "Keyword") if k.text])
+        lyr.imports = [{"kind": "wfs", "type_name": name, "crs": default_crs, "format": _wfs_format(formats, version)}]
+        s.layers.append(lyr)
+    return s
+
+
+def _wfs_format(formats: list[str], version: str) -> str | None:
+    low = {f.lower(): f for f in formats}
+    for j in JSON_FORMATS:
+        for lf, f in low.items():
+            if lf == j or lf.startswith(j + ";"):
+                return f
+    if version.startswith("2."):
+        return next((f for f in formats if "gml" in f.lower() and "3.2" in f), None)
+    if version.startswith("1.1"):
+        return next((f for f in formats if "gml/3.1.1" in f.lower()), None)
+    return None  # server default (GML)
+
+
+def wfs_getfeature_params(version: str, type_name: str, crs: str | None, fmt: str | None, max_features: int,
+                          bbox_wgs84: list[float] | None) -> dict:
+    """GetFeature KVP. A bounding box is given in WGS 84; WFS 1.1/2.0 take it with the EPSG URN, whose axis order is
+    latitude, longitude."""
+    p: dict[str, Any] = {"SERVICE": "WFS", "REQUEST": "GetFeature", "VERSION": version}
+    if version.startswith("2."):
+        p["TYPENAMES"] = type_name
+        p["COUNT"] = str(max_features)
+    else:
+        p["TYPENAME"] = type_name
+        p["MAXFEATURES"] = str(max_features)
+    if crs:
+        p["SRSNAME"] = crs
+    if fmt:
+        p["OUTPUTFORMAT"] = fmt
+    if bbox_wgs84:
+        w, s_, e, n = bbox_wgs84
+        if version.startswith("1.0"):
+            p["BBOX"] = f"{w},{s_},{e},{n},EPSG:4326"
+        else:
+            p["BBOX"] = f"{s_},{w},{n},{e},urn:ogc:def:crs:EPSG::4326"
+    return p
+
+
+# --- OGC API ---------------------------------------------------------------------------------------------------------
+
+REL_ITEMS = "items"
+REL_TILESETS_MAP = ("http://www.opengis.net/def/rel/ogc/1.0/tilesets-map", "tilesets-map")
+REL_TILESETS_VECTOR = ("http://www.opengis.net/def/rel/ogc/1.0/tilesets-vector", "tilesets-vector")
+REL_MAP = ("http://www.opengis.net/def/rel/ogc/1.0/map", "map")
+WEBMERCATOR_QUAD = "WebMercatorQuad"
+
+
+def _links(doc: dict, rels: tuple[str, ...] | str, base: str, mime: tuple[str, ...] = ()) -> list[dict]:
+    rels = (rels,) if isinstance(rels, str) else rels
+    out = []
+    for link in doc.get("links") or []:
+        if link.get("rel") in rels and link.get("href"):
+            if mime and link.get("type") and not any(m in link["type"] for m in mime):
+                continue
+            out.append({**link, "href": urljoin(base, link["href"])})
+    return out
+
+
+def _json(resp: Response) -> Any:
+    try:
+        return json.loads(resp.content)
+    except ValueError as exc:
+        raise OGCError(f"The service did not return JSON ({resp.content_type or 'no content type'})") from exc
+
+
+def get_json(url: str, params: dict | None = None) -> tuple[Any, str]:
+    r = fetch(url, params=params, accept="application/json, application/geo+json;q=0.9, */*;q=0.1")
+    return _json(r), r.url
+
+
+def _extent_bbox(coll: dict) -> list[float] | None:
+    """First spatial extent of an OGC API / STAC collection, as [w, s, e, n] (a 3-D box has six numbers)."""
+    try:
+        b = coll["extent"]["spatial"]["bbox"][0]
+        return _bbox_ok(list(b) if len(b) == 4 else [b[0], b[1], b[3], b[4]])
+    except (KeyError, IndexError, TypeError):
+        return None
+
+
+def parse_ogcapi(landing: dict, url: str) -> Service:
+    s = Service("ogcapi", url.split("?")[0].rstrip("/"), None, landing.get("title"), landing.get("description"))
+    data = _links(landing, ("data", "http://www.opengis.net/def/rel/ogc/1.0/data"), url)
+    coll_url = data[0]["href"] if data else s.url + "/collections"
+    doc, coll_final = get_json(coll_url, {"f": "json"} if "f=" not in coll_url else None)
+    for c in doc.get("collections", []):
+        cid = c.get("id") or ""
+        lyr = Layer(cid, c.get("title") or cid, c.get("description"), _extent_bbox(c), c.get("crs") or [],
+                    keywords=[k for k in c.get("keywords") or [] if isinstance(k, str)])
+        items = _links(c, REL_ITEMS, coll_final, mime=("json",))
+        if items or c.get("itemType") == "feature":
+            href = items[0]["href"] if items else f"{coll_url.split('?')[0].rstrip('/')}/{cid}/items"
+            lyr.imports.append({"kind": "ogcapi-features", "items_url": href})
+        tilesets = _links(c, REL_TILESETS_MAP, coll_final)
+        maps = _links(c, REL_MAP, coll_final)
+        if tilesets:
+            lyr.extra["tilesets_url"] = tilesets[0]["href"]
+        if maps:
+            href = maps[0]["href"].split("?")[0]
+            lyr.add = {"kind": "xyz", "url": f"{href}?bbox={{bbox-epsg-3857}}&bbox-crs="
+                       "http://www.opengis.net/def/crs/EPSG/0/3857&width=256&height=256&transparent=true&f=png",
+                       "bounds": lyr.bbox_wgs84, "api": "OGC API - Maps"}
+        if _links(c, REL_TILESETS_VECTOR, coll_final) and not lyr.add and not lyr.imports:
+            lyr.unsupported = "Only vector tiles are offered; vector-tile services are not supported yet."
+        if not lyr.add and not lyr.imports and not lyr.extra.get("tilesets_url") and not lyr.unsupported:
+            lyr.unsupported = "The collection offers neither features, map tiles nor maps."
+        s.layers.append(lyr)
+    return s
+
+
+def resolve_ogcapi_tiles(tilesets_url: str) -> dict:
+    """XYZ spec for the WebMercatorQuad map tileset of a collection."""
+    doc, final = get_json(tilesets_url, {"f": "json"})
+    for ts in doc.get("tilesets", []):
+        tms = ts.get("tileMatrixSetURI") or ts.get("tileMatrixSetId") or ""
+        if not tms.rstrip("/").endswith(WEBMERCATOR_QUAD) or ts.get("dataType", "map") != "map":
+            continue
+        items = [link for link in _links(ts, "item", final) if not link.get("type") or "image" in link["type"]]
+        if not items:
+            selfs = _links(ts, ("self", "http://www.opengis.net/def/rel/ogc/1.0/tiling-scheme"), final)
+            if selfs:
+                tdoc, tfinal = get_json(selfs[0]["href"], {"f": "json"})
+                items = [link for link in _links(tdoc, "item", tfinal) if not link.get("type") or "image" in link["type"]]
+        if items:
+            href = items[0]["href"]
+            url = (href.replace("{tileMatrix}", "{z}").replace("{tileRow}", "{y}").replace("{tileCol}", "{x}")
+                   .replace("{tileMatrixSetId}", WEBMERCATOR_QUAD))
+            if all(k in url for k in ("{z}", "{x}", "{y}")):
+                return {"kind": "xyz", "url": url, "api": "OGC API - Tiles", "tile_matrix_set": WEBMERCATOR_QUAD}
+    raise OGCError("The collection has no WebMercatorQuad map tileset with a tile URL template.")
+
+
+# --- STAC ------------------------------------------------------------------------------------------------------------
+
+RASTER_TYPES = ("image/tiff", "image/geotiff", "application/geotiff")
+VECTOR_TYPES = ("application/geo+json", "application/geopackage+sqlite3", "application/x-shapefile", "application/flatgeobuf")
+
+
+def parse_stac(doc: dict, url: str) -> Service:
+    s = Service("stac", url.split("?")[0], doc.get("stac_version"), doc.get("title") or doc.get("id"),
+                doc.get("description"))
+    s.extra["stac_type"] = doc.get("type")
+    search = _links(doc, "search", url)
+    s.extra["search_url"] = next((link["href"] for link in search if link.get("method", "GET") == "POST"),
+                                 search[0]["href"] if search else None)
+    s.extra["search_methods"] = sorted({link.get("method", "GET") for link in search})
+    if doc.get("type") == "Feature":
+        s.extra["items"] = [stac_item(doc, url)]
+        return s
+    data = _links(doc, "data", url)
+    collections: list[dict] = []
+    if doc.get("type") == "Collection":
+        collections = [doc]
+    elif data:
+        cdoc, _ = get_json(data[0]["href"])
+        collections = cdoc.get("collections", [])
+    else:
+        for child in _links(doc, "child", url)[:100]:
+            try:
+                cdoc, cfinal = get_json(child["href"])
+            except OGCError as exc:
+                s.warnings.append(f"Child {child['href']}: {exc}")
+                continue
+            if cdoc.get("type") == "Collection":
+                cdoc.setdefault("_self", cfinal)
+                collections.append(cdoc)
+    for c in collections:
+        lyr = Layer(c.get("id") or "", c.get("title") or c.get("id") or "", c.get("description"), _extent_bbox(c),
+                    keywords=[k for k in c.get("keywords") or [] if isinstance(k, str)])
+        lyr.extra["license"] = c.get("license")
+        lyr.extra["temporal"] = (c.get("extent") or {}).get("temporal", {}).get("interval", [[None, None]])[0]
+        lyr.extra["self"] = c.get("_self") or next((link["href"] for link in _links(c, "self", url)), None)
+        lyr.imports.append({"kind": "stac-search"})
+        s.layers.append(lyr)
+    if not s.extra["search_url"] and not collections:
+        s.warnings.append("This STAC catalog offers no search and no collections.")
+    return s
+
+
+def public_https(href: str, asset: dict | None = None) -> str:
+    """HTTPS address of an asset given as s3:// or gs:// (public buckets): an https "alternate" of the asset when the
+    catalog lists one, else the bucket's public endpoint."""
+    if not href.startswith(("s3://", "gs://")):
+        return href
+    for alt in ((asset or {}).get("alternate") or {}).values():
+        if isinstance(alt, dict) and str(alt.get("href", "")).startswith("https://"):
+            return alt["href"]
+    bucket, _, key = href[5:].partition("/")
+    return f"https://{bucket}.s3.amazonaws.com/{key}" if href.startswith("s3://") else f"https://storage.googleapis.com/{bucket}/{key}"
+
+
+def stac_item(item: dict, base: str) -> dict:
+    self_href = next((link["href"] for link in _links(item, "self", base)), base)
+    assets = []
+    for key, a in (item.get("assets") or {}).items():
+        raw = a.get("href", "")
+        href = public_https(raw, a) if raw.startswith(("s3://", "gs://")) else urljoin(self_href, raw)
+        t = (a.get("type") or "").lower()
+        kind = ("raster" if any(x in t for x in RASTER_TYPES) or (not t and href.lower().endswith((".tif", ".tiff")))
+                else "vector" if any(x in t for x in VECTOR_TYPES) or (not t and href.lower().endswith((".geojson", ".gpkg", ".fgb")))
+                else None)
+        assets.append({"key": key, "href": href, **({"original_href": raw} if href != raw and "://" in raw else {}),
+                       "type": a.get("type"), "title": a.get("title"), "roles": a.get("roles") or [],
+                       "size": a.get("file:size"), "importable": kind, "cloud_optimized": "cloud-optimized" in t})
+    props = item.get("properties") or {}
+    return {"id": item.get("id"), "collection": item.get("collection"), "bbox": _bbox_ok((item.get("bbox") or [])[:4]),
+            "geometry": item.get("geometry"), "datetime": props.get("datetime") or props.get("start_datetime"),
+            "properties": {k: v for k, v in props.items() if isinstance(v, (str, int, float, bool)) or v is None},
+            "self": self_href, "assets": assets}
+
+
+def stac_search(search_url: str | None, catalog_url: str, *, collections: list[str] | None, bbox: list[float] | None,
+                datetime_range: str | None, limit: int, method: str = "POST") -> dict:
+    """STAC API item search (POST, or GET when the API only offers that). Without a search endpoint, the items of the
+    given static collection are read through its item links."""
+    limit = max(1, min(int(limit), 500))
+    if search_url:
+        body: dict[str, Any] = {"limit": limit}
+        if collections:
+            body["collections"] = collections
+        if bbox:
+            body["bbox"] = bbox
+        if datetime_range:
+            body["datetime"] = datetime_range
+        if method == "POST":
+            r = fetch(search_url, method="POST", json_body=body, accept="application/geo+json, application/json")
+        else:
+            params = {k: (",".join(map(str, v)) if isinstance(v, list) else str(v)) for k, v in body.items()}
+            r = fetch(search_url, params=params, accept="application/geo+json, application/json")
+        doc = _json(r)
+        feats = doc.get("features", [])
+        matched = doc.get("numberMatched") or (doc.get("context") or {}).get("matched")
+        # Some APIs send a "next" link even on the last page; the count, when given, decides.
+        more = bool(_links(doc, "next", r.url)) and (matched is None or matched > len(feats))
+        return {"items": [stac_item(f, r.url) for f in feats[:limit]], "matched": matched, "more": more,
+                "request": {"url": search_url, "method": method, "body": body}}
+    doc, final = get_json(catalog_url)
+    items = []
+    for link in _links(doc, "item", final)[:limit]:
+        idoc, ifinal = get_json(link["href"])
+        if bbox and idoc.get("bbox") and not _intersects(idoc["bbox"][:4], bbox):
+            continue
+        items.append(stac_item(idoc, ifinal))
+    return {"items": items, "matched": None, "more": len(_links(doc, "item", final)) > limit,
+            "request": {"url": catalog_url, "method": "GET (static catalog)"}}
+
+
+def _intersects(a: list[float], b: list[float]) -> bool:
+    return not (a[2] < b[0] or b[2] < a[0] or a[3] < b[1] or b[3] < a[1])
+
+
+# --- detection -------------------------------------------------------------------------------------------------------
+
+def inspect_service(url: str, kind: str = "auto") -> Service:
+    """Read a service description and normalise it. `kind`: auto | wms | wmts | wfs | ogcapi | stac."""
+    url = url.strip()
+    if kind in ("wms", "wmts", "wfs"):
+        return _kvp_caps(url, kind)
+    if kind in ("ogcapi", "stac"):
+        doc, final = get_json(url)
+        return parse_stac(doc, final) if kind == "stac" else parse_ogcapi(doc, final)
+    q = {k.lower(): v for k, v in parse_qsl(urlsplit(url).query)}
+    if q.get("service", "").lower() in ("wms", "wmts", "wfs"):
+        return _kvp_caps(url, q["service"].lower())
+    r = fetch(url, accept="application/json, application/xml;q=0.9, text/xml;q=0.8, */*;q=0.1")
+    body = r.content.lstrip()
+    if body[:1] in (b"{", b"["):
+        doc = _json(r)
+        if isinstance(doc, dict) and (doc.get("stac_version") or doc.get("type") in ("Catalog", "Collection")):
+            return parse_stac(doc, r.url)
+        if isinstance(doc, dict) and doc.get("links"):
+            return parse_ogcapi(doc, r.url)
+        raise OGCError("JSON response that is neither an OGC API landing page nor a STAC catalog")
+    if body[:1] == b"<":
+        root = _xml(body)
+        name = _ln(root.tag)
+        if name in ("WMS_Capabilities", "WMT_MS_Capabilities"):
+            return parse_wms(root, r.url)
+        if name == "Capabilities" and "wmts" in root.tag.lower():
+            return parse_wmts(root, r.url)
+        if name == "WFS_Capabilities":
+            return parse_wfs(root, r.url)
+    # A bare KVP endpoint (often answering with an exception report when called without parameters): ask for
+    # capabilities of each service type in turn.
+    errors = []
+    for k in ("wms", "wmts", "wfs"):
+        try:
+            return _kvp_caps(url, k)
+        except OGCError as exc:
+            errors.append(f"{k.upper()}: {exc}")
+    raise OGCError("No WMS, WMTS, WFS, OGC API or STAC service found at this address (" + "; ".join(errors) + ")")
+
+
+def _kvp_caps(url: str, kind: str) -> Service:
+    params = {"SERVICE": kind.upper(), "REQUEST": "GetCapabilities"}
+    if kind == "wmts":
+        params["VERSION"] = "1.0.0"
+    r = fetch(url, params=params, accept="application/xml, text/xml")
+    root = _xml(r.content)
+    msg = exception_message(root)
+    if msg:
+        raise OGCError(msg)
+    name = _ln(root.tag)
+    if kind == "wms" and name in ("WMS_Capabilities", "WMT_MS_Capabilities"):
+        return parse_wms(root, url)
+    if kind == "wmts" and name == "Capabilities":
+        return parse_wmts(root, url)
+    if kind == "wfs" and name == "WFS_Capabilities":
+        return parse_wfs(root, url)
+    raise OGCError(f"The response is not {kind.upper()} capabilities (root element {name})")
+
+
+# --- downloads for import --------------------------------------------------------------------------------------------
+
+def now_iso() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def download_wfs(base_url: str, version: str, type_name: str, crs: str | None, fmt: str | None, max_features: int,
+                 bbox_wgs84: list[float] | None, dest_dir: Path) -> tuple[Path, dict, list[str]]:
+    params = wfs_getfeature_params(version, type_name, crs, fmt, max_features, bbox_wgs84)
+    is_json = bool(fmt) and any(j in fmt.lower() for j in ("json",))
+    safe = re.sub(r"[^\w.-]+", "_", type_name)[:80] or "features"
+    path = dest_dir / f"{safe}.{'geojson' if is_json else 'gml'}"
+    r = fetch(base_url, params=params, to_file=path, limit=get_settings().max_upload_bytes,
+              accept="application/json" if is_json else "application/gml+xml, text/xml")
+    head = path.read_bytes()[:4096].lstrip()
+    if head.startswith(b"<"):
+        try:
+            root = _xml(path.read_bytes()) if path.stat().st_size < CAPS_LIMIT else None
+        except OGCError:
+            root = None
+        msg = exception_message(root) if root is not None else None
+        if msg:
+            raise OGCError(f"WFS GetFeature failed: {msg}")
+    warnings = []
+    n = _count_features(path, is_json)
+    if n is not None and n >= max_features:
+        warnings.append(f"The service returned {n} features, the requested maximum: the layer may contain more. "
+                        "Raise the limit or restrict the area to get all of them.")
+    if n == 0:
+        warnings.append("The service returned no features for this request.")
+    request = {"url": with_params(base_url, params), "service": "WFS", "version": version, "type_name": type_name,
+               "srs_name": crs, "output_format": fmt or "(server default)", "max_features": max_features,
+               "bbox_wgs84": bbox_wgs84, "retrieved": now_iso(), "final_url": r.url}
+    return path, request, warnings
+
+
+def _count_features(path: Path, is_json: bool) -> int | None:
+    if is_json:
+        try:
+            doc = json.loads(path.read_bytes())
+            return len(doc.get("features", []))
+        except (ValueError, OSError):
+            return None
+    try:
+        n = 0
+        for _ev, el in ET.iterparse(path, events=("start",)):
+            if _ln(el.tag) in ("member", "featureMember"):
+                n += 1
+            elif _ln(el.tag) == "featureMembers":
+                n += sum(1 for _ in el)
+        return n
+    except ET.ParseError:
+        return None
+
+
+def download_ogcapi_features(items_url: str, max_features: int, bbox_wgs84: list[float] | None,
+                             dest_dir: Path) -> tuple[Path, dict, list[str]]:
+    """All pages of an items request (following rel="next") up to `max_features`, written as one GeoJSON file in
+    CRS84, the default of OGC API - Features."""
+    features: list[dict] = []
+    page_size = max(1, min(max_features, 1000))
+    params: dict | None = {"limit": str(page_size), "f": "json"}
+    if bbox_wgs84:
+        params["bbox"] = ",".join(f"{v:.8f}" for v in bbox_wgs84)
+    url, pages, more = items_url, 0, False
+    first_url = with_params(items_url, params)
+    while url and len(features) < max_features:
+        r = fetch(url, params=params, accept="application/geo+json, application/json",
+                  limit=get_settings().max_upload_bytes)
+        doc = _json(r)
+        if doc.get("type") != "FeatureCollection":
+            raise OGCError("The items response is not a GeoJSON FeatureCollection")
+        features += doc.get("features", [])
+        pages += 1
+        nxt = _links(doc, "next", r.url)
+        url, params = (nxt[0]["href"], None) if nxt else (None, None)
+        more = bool(nxt)
+    truncated = more or len(features) > max_features
+    features = features[:max_features]
+    path = dest_dir / "features.geojson"
+    path.write_text(json.dumps({"type": "FeatureCollection", "features": features}))
+    warnings = []
+    if truncated:
+        warnings.append(f"Stopped at {max_features} features; the collection has more. Raise the limit or restrict the area.")
+    if not features:
+        warnings.append("The service returned no features for this request.")
+    request = {"url": first_url, "service": "OGC API - Features", "pages": pages, "max_features": max_features,
+               "bbox_wgs84": bbox_wgs84, "crs": "OGC:CRS84 (default of the API)", "retrieved": now_iso()}
+    return path, request, warnings
+
+
+def download_asset(href: str, dest_dir: Path, size_hint: int | None = None) -> tuple[Path, dict]:
+    limit = get_settings().max_upload_bytes
+    if size_hint and size_hint > limit:
+        raise OGCError(f"The asset is {size_hint / 1e6:.0f} MB, above the import limit of {limit / 1e6:.0f} MB")
+    name = re.sub(r"[^\w.-]+", "_", urlsplit(href).path.rsplit("/", 1)[-1])[:120] or f"asset-{uuid.uuid4().hex[:8]}"
+    path = dest_dir / name
+    r = fetch(href, to_file=path, limit=limit, accept="*/*")
+    if path.read_bytes()[:512].lstrip().lower().startswith((b"<!doctype", b"<html")):
+        raise OGCError("The asset URL returned an HTML page (a sign-in or error page?), not data. Assets that need a "
+                       "signed URL or a token are not supported.")
+    return path, {"url": href, "final_url": r.url, "content_type": r.content_type, "retrieved": now_iso()}

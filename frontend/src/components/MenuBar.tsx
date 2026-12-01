@@ -41,7 +41,8 @@ export function MenuBar() {
     ],
     Layer: [
       { label: 'Add data (import)…', shortcut: 'Ctrl+I', action: () => st.openDialog('import'), testId: 'menu-import' },
-      { label: 'Add XYZ / WMS service layer…', action: () => st.openDialog('service') },
+      { label: 'Connect to OGC / STAC service (WMS, WMTS, WFS, OGC API, STAC)…', action: () => st.openDialog('ogc'), testId: 'menu-ogc' },
+      { label: 'Add XYZ / WMS layer by URL…', action: () => st.openDialog('service') },
       { label: 'Add group', action: () => st.addGroup('New group') },
       { sep: true, label: '' },
       { label: 'Layer properties…', disabled: !act, reason: 'Select a layer', action: () => act && st.openDialog('layer-props', { layerId: act.id }) },

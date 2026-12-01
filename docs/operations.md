@@ -220,5 +220,6 @@ older version, restore the backup taken before the upgrade with that version's c
 - [ ] `TERRAFORGE_ADMIN_PASSWORD` removed from `.env` after the first sign-in.
 - [ ] `TERRAFORGE_FORWARDED_ALLOW_IPS` limited to the proxy.
 - [ ] `TERRAFORGE_MAX_UPLOAD_BYTES` and the proxy body limit sized for your data.
+- [ ] `TERRAFORGE_OGC_ALLOW_PRIVATE` left unset (private addresses refused) unless intranet map servers are needed; outgoing traffic from the server filtered by a firewall.
 - [ ] Daily backups copied off the host; a restore rehearsed.
 - [ ] Host firewall, OS updates, Docker updates.

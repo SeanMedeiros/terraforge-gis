@@ -16,6 +16,17 @@ def _env(name: str, default: str) -> str:
     return os.environ.get(f"TERRAFORGE_{name}", default)
 
 
+def _opt_bool(v: str) -> bool | None:
+    v = v.strip().lower()
+    if not v:
+        return None
+    if v in ("1", "true", "yes", "on"):
+        return True
+    if v in ("0", "false", "no", "off"):
+        return False
+    raise ValueError(f"TERRAFORGE_OGC_ALLOW_PRIVATE must be true or false, not {v!r}")
+
+
 @dataclass(frozen=True)
 class Settings:
     database_url: str = field(
@@ -49,6 +60,9 @@ class Settings:
     login_window_minutes: float = field(default_factory=lambda: float(_env("LOGIN_WINDOW_MINUTES", "15")))
     # Desktop application: random per-session token required on every request (see terraforge.desktop_guard).
     desktop_token: str = field(default_factory=lambda: _env("DESKTOP_TOKEN", ""), repr=False)
+    # OGC/STAC client: may the server contact private, loopback and link-local addresses? Unset: only in auth mode
+    # "none" (desktop and single-user installations); a multi-user server refuses them (request forgery).
+    ogc_allow_private: bool | None = field(default_factory=lambda: _opt_bool(_env("OGC_ALLOW_PRIVATE", "")))
     # Directory containing a built frontend (served at "/" when present).
     frontend_dist: Path | None = field(
         default_factory=lambda: Path(p).resolve() if (p := _env("FRONTEND_DIST", "")) else None

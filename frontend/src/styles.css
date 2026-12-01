@@ -313,3 +313,31 @@ tr.selected td { background: #e5dbff; }
 .arrange-handle { position: absolute; right: -5px; bottom: -5px; width: 10px; height: 10px; background: #1d5f8c; border: 1px solid #fff; cursor: nwse-resize; }
 .annot-row { border: 1px solid var(--line-2); border-radius: var(--radius); padding: 6px; margin-bottom: 6px; display: flex; flex-direction: column; gap: 4px; }
 .annot-row textarea { width: 100%; }
+
+/* OGC / STAC service browser */
+.ogc-connect { display: grid; grid-template-columns: 1fr 250px auto auto; gap: 8px; align-items: end; margin-top: 10px; }
+.ogc-connect .field { margin: 0; }
+.ogc-saved { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; }
+.ogc-saved .chip { border: 1px solid var(--border); border-radius: 12px; padding: 1px 4px 1px 8px; }
+.ogc-body { display: grid; grid-template-columns: 320px 1fr; gap: 14px; margin-top: 10px; height: 52vh; min-height: 340px; }
+.ogc-list { display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+.ogc-list ul { list-style: none; margin: 0; padding: 0; overflow: auto; flex: 1; border: 1px solid var(--border); border-radius: 4px; }
+.ogc-list li { display: flex; justify-content: space-between; gap: 8px; padding: 5px 8px; cursor: pointer; font-size: 12.5px; border-bottom: 1px solid var(--border); }
+.ogc-list li:hover { background: #f2f4f7; }
+.ogc-list li.sel { background: #e6effa; }
+.ogc-tags { display: inline-flex; gap: 3px; flex: none; }
+.ogc-tags i { font-style: normal; font-size: 10px; line-height: 16px; padding: 0 5px; border-radius: 3px; background: #e7f0e7; color: #2c6a2c; }
+.ogc-tags i.off { background: #eee; color: #888; }
+.ogc-svc { font-size: 12.5px; }
+.ogc-svc .badge { margin-left: 4px; font-size: 11px; }
+.ogc-svc .warn { color: #9a5b00; }
+.ogc-detail { overflow: auto; min-height: 0; padding-right: 4px; }
+.ogc-title { margin: 0 0 2px; font-size: 14px; }
+.ogc-abstract { white-space: pre-wrap; max-height: 120px; overflow: auto; }
+.ogc-detail table.kv th { width: 120px; }
+.ogc-action { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 10px 0; padding: 10px; border: 1px solid var(--border); border-radius: 4px; background: #fafbfc; }
+.ogc-action.col { flex-direction: column; align-items: stretch; }
+.ogc-action .row .field { margin: 0; }
+.stac-items { list-style: none; margin: 0; padding: 0; max-height: 260px; overflow: auto; }
+.stac-items li { padding: 6px 0; border-bottom: 1px solid var(--border); }
+.stac-items .chip { border: 1px solid var(--border); border-radius: 10px; padding: 0 6px; }

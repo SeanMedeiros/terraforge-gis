@@ -1560,3 +1560,110 @@ def test_block_model_workflow(page: Page):
     csv = c.get(f"/api/datasets/{bm['id']}/blockmodel/download/blocks.csv").text.splitlines()
     assert len(csv) == 2 + before
     page.keyboard.press("Escape")
+
+
+def _synthetic_ogc_server():
+    """A SYNTHETIC WMS + WFS on 127.0.0.1 (the desktop / single-user backend may reach local servers)."""
+    import json as _json
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from urllib.parse import parse_qs, urlsplit
+
+    wms = """<?xml version="1.0"?><WMS_Capabilities version="1.3.0" xmlns="http://www.opengis.net/wms"
+ xmlns:xlink="http://www.w3.org/1999/xlink"><Service><Name>WMS</Name><Title>Synthetic E2E service</Title></Service>
+ <Capability><Request><GetMap><Format>image/png</Format><DCPType><HTTP><Get><OnlineResource xlink:href="{b}/ows?"/></Get>
+ </HTTP></DCPType></GetMap></Request><Layer><Title>Root</Title><CRS>EPSG:3857</CRS>
+ <Layer><Name>geo:units</Name><Title>Synthetic geological units</Title>
+ <EX_GeographicBoundingBox><westBoundLongitude>-45.2</westBoundLongitude><eastBoundLongitude>-44.8</eastBoundLongitude>
+ <southBoundLatitude>-23.2</southBoundLatitude><northBoundLatitude>-22.8</northBoundLatitude></EX_GeographicBoundingBox>
+ </Layer></Layer></Capability></WMS_Capabilities>"""
+    wfs = """<?xml version="1.0"?><wfs:WFS_Capabilities version="2.0.0" xmlns:wfs="http://www.opengis.net/wfs/2.0"
+ xmlns:ows="http://www.opengis.net/ows/1.1" xmlns:xlink="http://www.w3.org/1999/xlink">
+ <ows:ServiceIdentification><ows:Title>Synthetic E2E WFS</ows:Title></ows:ServiceIdentification>
+ <ows:OperationsMetadata><ows:Operation name="GetFeature"><ows:DCP><ows:HTTP><ows:Get xlink:href="{b}/ows?"/></ows:HTTP>
+ </ows:DCP><ows:Parameter name="outputFormat"><ows:AllowedValues><ows:Value>application/json</ows:Value></ows:AllowedValues>
+ </ows:Parameter></ows:Operation></ows:OperationsMetadata><wfs:FeatureTypeList><wfs:FeatureType><wfs:Name>geo:outcrops</wfs:Name>
+ <wfs:Title>Synthetic outcrops</wfs:Title><wfs:DefaultCRS>urn:ogc:def:crs:EPSG::4326</wfs:DefaultCRS></wfs:FeatureType>
+ </wfs:FeatureTypeList></wfs:WFS_Capabilities>"""
+    feats = {"type": "FeatureCollection", "features": [
+        {"type": "Feature", "id": i, "geometry": {"type": "Point", "coordinates": [-45 + 0.01 * i, -23 + 0.01 * i]},
+         "properties": {"station": f"OC-{i:02d}", "lith": "granite"}} for i in range(12)]}
+    png = bytes.fromhex("89504e470d0a1a0a0000000d4948445200000001000000010806000000"
+                        "1f15c4890000000d49444154789c6360000002000154a24f5d0000000049454e44ae426082")
+
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):  # noqa: N802
+            q = {k.lower(): v[0] for k, v in parse_qs(urlsplit(self.path).query).items()}
+            b = f"http://127.0.0.1:{srv.server_port}"
+            if q.get("request") == "GetCapabilities":
+                body, ctype = (wfs if q.get("service", "").upper() == "WFS" else wms).replace("{b}", b).encode(), "text/xml"
+            elif q.get("request") == "GetFeature":
+                body, ctype = _json.dumps(feats).encode(), "application/json"
+            elif q.get("request") == "GetMap":
+                body, ctype = png, "image/png"
+            else:
+                self.send_response(404)
+                self.end_headers()
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.end_headers()
+            self.wfile.write(body)
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv, f"http://127.0.0.1:{srv.server_port}/ows"
+
+
+def test_ogc_services_workflow(page: Page):
+    """Connect to a (synthetic) WMS, add a layer from its capabilities, save the connection; connect to a WFS and
+    import features; the connection and the service layer survive save and reload."""
+    srv, base = _synthetic_ogc_server()
+    try:
+        name = f"E2E OGC {int(time.time())}"
+        open_app(page)
+        page.get_by_test_id("new-project-name").fill(name)
+        pick_crs(page, ".start .crs-picker", "EPSG:31983")
+        page.get_by_test_id("create-project").click()
+        expect(page.get_by_test_id("project-title")).to_contain_text(name)
+
+        page.get_by_test_id("menu-layer").click()
+        page.get_by_test_id("menu-ogc").click()
+        dlg = page.get_by_test_id("ogc-dialog")
+        page.get_by_test_id("ogc-url").fill(base + "?SERVICE=WMS")
+        page.get_by_test_id("ogc-connect").click()
+        expect(dlg).to_contain_text("Synthetic E2E service")
+        expect(page.get_by_test_id("ogc-detail")).to_contain_text("Synthetic geological units")  # single layer: selected
+        expect(page.get_by_test_id("ogc-detail")).to_contain_text("-45.200, -23.200, -44.800, -22.800")
+        dlg.get_by_role("button", name="Save").click()
+        expect(dlg).to_contain_text("Saved:")
+        page.get_by_test_id("ogc-add").click()
+        expect(page.get_by_test_id("layer-tree")).to_contain_text("Synthetic geological units")
+
+        page.get_by_test_id("menu-layer").click()
+        page.get_by_test_id("menu-ogc").click()
+        page.get_by_test_id("ogc-url").fill(base + "?SERVICE=WFS")
+        page.get_by_test_id("ogc-connect").click()
+        expect(page.get_by_test_id("ogc-detail")).to_contain_text("Synthetic outcrops")
+        page.get_by_test_id("ogc-dialog").get_by_role("checkbox").first.uncheck()  # whole layer, not the view
+        page.get_by_test_id("ogc-import").click()
+        expect(page.get_by_test_id("layer-tree")).to_contain_text("Synthetic outcrops", timeout=60000)
+        shot(page, "18_ogc_services")
+        page.keyboard.press("Escape")
+
+        page.get_by_test_id("tb-save").click()
+        page.wait_for_timeout(800)
+        open_app(page)
+        page.locator(".project-open", has_text=name).click()
+        expect(page.get_by_test_id("layer-tree")).to_contain_text("Synthetic geological units")
+        expect(page.get_by_test_id("layer-tree")).to_contain_text("Synthetic outcrops")
+        page.get_by_test_id("menu-layer").click()
+        page.get_by_test_id("menu-ogc").click()
+        expect(page.get_by_test_id("ogc-dialog")).to_contain_text("Synthetic E2E service (WMS)")  # saved connection
+    finally:
+        srv.shutdown()

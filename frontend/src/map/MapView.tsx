@@ -90,6 +90,8 @@ export function MapView() {
       const c = map.getCenter();
       const view = { center: [c.lng, c.lat] as [number, number], zoom: map.getZoom(), bearing: map.getBearing(), pitch: map.getPitch() };
       useStore.getState().setView(view);
+      const b = map.getBounds();
+      useStore.setState({ viewBounds: [Math.max(-180, b.getWest()), Math.max(-85.05, b.getSouth()), Math.min(180, b.getEast()), Math.min(85.05, b.getNorth())] });
       extentHistory.push(view);
       if (useStore.getState().edit) void editorHolder.current?.refreshSnapCache();
     });

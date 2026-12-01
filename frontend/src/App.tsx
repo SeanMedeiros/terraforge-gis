@@ -1,4 +1,5 @@
 import { CompositeDialog } from './components/Compositing';
+import { OgcBrowserDialog } from './components/OgcBrowser';
 import { GradeStatsDialog } from './components/GradeStats';
 import { VariographyDialog } from './components/Variography';
 import { useEffect } from 'react';
@@ -59,6 +60,7 @@ function DialogHost() {
     case 'coord-settings': return <CoordSettings onClose={close} />;
     case 'transform': return <TransformTool onClose={close} />;
     case 'service': return <ServiceLayerDialog onClose={close} />;
+    case 'ogc': return <OgcBrowserDialog onClose={close} />;
     case 'export': return <ExportDialog payload={p} onClose={close} />;
     case 'validate': return <ValidateDialog onClose={close} />;
     case 'recovery': return <RecoveryDialog payload={p} onClose={close} />;

@@ -70,6 +70,7 @@ For a shared server set `TERRAFORGE_AUTH_MODE=local` and create the first admini
 | TERRAFORGE_SESSION_TTL_HOURS | 12 | absolute session lifetime |
 | TERRAFORGE_COOKIE_SECURE | auto | `auto` = Secure cookie over HTTPS; `true`/`false` force it |
 | TERRAFORGE_LOGIN_MAX_FAILURES / TERRAFORGE_LOGIN_WINDOW_MINUTES | 10 / 15 | sign-in throttling |
+| TERRAFORGE_OGC_ALLOW_PRIVATE | (unset) | may the OGC/STAC client contact private, loopback and link-local addresses? Unset: yes in auth mode `none`, no in `local` (request-forgery protection); see [web-services.md](web-services.md) |
 | FORWARDED_ALLOW_IPS (compose: TERRAFORGE_FORWARDED_ALLOW_IPS) | 127.0.0.1 | reverse proxies trusted for X-Forwarded-For/-Proto |
 
 The application needs no internet access.

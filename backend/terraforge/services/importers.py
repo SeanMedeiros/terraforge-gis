@@ -235,7 +235,9 @@ def import_vector(
     layer: str | None,
     assign_crs: str | None,
     upload_id: str,
+    service: dict | None = None,
 ) -> Dataset:
+    """`service`, for data downloaded from a web service, records the request in provenance."""
     ds = Dataset(id=uuid.uuid4(), project_id=project.id, kind="vector", data_status="raw")
     try:
         gdf = gpd.read_file(path, layer=layer, engine="pyogrio")
@@ -252,6 +254,8 @@ def import_vector(
     ds.source_sha256 = sha
     ds.source_path = rel_to_data(src_copy)
     params = {"upload_id": upload_id, "file": path.name, "layer": layer, "assign_crs": assign_crs, "crs_origin": origin}
+    if service:
+        params["service"] = service
     return _finish_vector(db, project, ds, gdf, crs, origin, params, {"source_crs": describe(crs).to_dict()})
 
 
@@ -432,6 +436,7 @@ def import_raster(
     name: str | None,
     assign_crs: str | None,
     upload_id: str,
+    service: dict | None = None,
 ) -> Dataset:
     with rasterio.open(path) as src:
         src_crs = CRS.from_wkt(src.crs.to_wkt()) if src.crs else None
@@ -456,6 +461,8 @@ def import_raster(
     if origin == "user_assigned":
         warnings.append(f"CRS was not present in the source and was assigned by the user: {crs.name}.")
     params = {"upload_id": upload_id, "file": path.name, "assign_crs": assign_crs, "crs_origin": origin, "working_format": "COG/DEFLATE"}
+    if service:
+        params["service"] = service
     return register_raster(db, project, ds, working, operation="import.raster", params=params, inputs=[], warnings=warnings)
 
 

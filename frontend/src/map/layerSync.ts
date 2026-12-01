@@ -77,17 +77,27 @@ export function buildLayer(l: LayerItem, ds: Dataset | undefined, tileVersion: n
     if (l.kind === 'wms') {
       const v = l.service.version ?? '1.3.0';
       const crsKey = v === '1.3.0' ? 'CRS' : 'SRS';
-      const params = new URLSearchParams({ SERVICE: 'WMS', REQUEST: 'GetMap', VERSION: v, LAYERS: l.service.layers ?? '', STYLES: '',
+      const params = new URLSearchParams({ SERVICE: 'WMS', REQUEST: 'GetMap', VERSION: v, LAYERS: l.service.layers ?? '', STYLES: l.service.styles ?? '',
         FORMAT: l.service.format ?? 'image/png', TRANSPARENT: 'true', WIDTH: '256', HEIGHT: '256', [crsKey]: 'EPSG:3857' });
       url = `${url}${url.includes('?') ? '&' : '?'}${params.toString()}&BBOX={bbox-epsg-3857}`;
     }
     return {
       sourceId: sid,
-      source: { type: 'raster', tiles: [url], tileSize: 256, attribution: l.service.attribution },
+      source: {
+        type: 'raster', tiles: [url], tileSize: l.service.tileSize ?? 256, attribution: l.service.attribution,
+        ...(l.service.minzoom != null ? { minzoom: l.service.minzoom } : {}),
+        ...(l.service.maxzoom != null ? { maxzoom: l.service.maxzoom } : {}),
+        ...(validBounds(l.service.bounds) ? { bounds: l.service.bounds as [number, number, number, number] } : {}),
+      },
       layers: [{ id: `lyr-${l.id}-raster`, type: 'raster', source: sid, paint: { 'raster-opacity': l.opacity, 'raster-fade-duration': 0 } }],
     };
   }
   return null;
+}
+
+/** A WGS 84 [w, s, e, n] box MapLibre accepts as source bounds (tiles outside it are not requested). */
+export function validBounds(b: number[] | null | undefined): boolean {
+  return !!b && b.length === 4 && b.every(Number.isFinite) && b[0] < b[2] && b[1] < b[3] && b[0] >= -180 && b[2] <= 180 && b[1] >= -90 && b[3] <= 90;
 }
 
 const applied = new WeakMap<MLMap, Map<string, string>>();

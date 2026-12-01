@@ -5,6 +5,7 @@ import type {
   ProjectSummary, Run, UploadResult, InspectItem, AuthStatus, AuthUser, MembersDoc, AuditRow, ProjectRole,
   LasInspectFile, LasImportResult, BhCurve, BhEditResult, BhHistoryEntry,
   EmProfile, EmSounding, GmPreview, GmScene, GmSpec, ErtModel, ErtPseudo, GeoProfile, GeoQC, GeoSurveyMeta, SectionData, SectionDoc, SectionDisplay, SectionSettings, InterpFeature,
+  OgcKind, OgcService, StacSearchResult,
 } from './types';
 
 export class ApiError extends Error {
@@ -84,6 +85,11 @@ export const api = {
     return req<UploadResult>('POST', '/api/uploads', fd);
   },
   inspect: (uploadId: string, path: string, layer?: string) => req<InspectItem>('GET', `/api/uploads/${uploadId}/inspect${q({ path, layer })}`),
+  ogcInspect: (url: string, kind: OgcKind = 'auto') => req<OgcService>('POST', '/api/ogc/inspect', { url, kind }),
+  ogcTiles: (tilesetsUrl: string) => req<Record<string, unknown> & { kind: 'xyz'; url: string }>('POST', '/api/ogc/tiles', { tilesets_url: tilesetsUrl }),
+  stacSearch: (body: Record<string, unknown>) => req<StacSearchResult>('POST', '/api/ogc/stac/search', body),
+  ogcImport: (projectId: string, body: Record<string, unknown>) =>
+    req<Dataset & { import_warnings: string[] }>('POST', `/api/projects/${projectId}/ogc/import`, body),
   importDataset: (projectId: string, uploadId: string, body: Record<string, unknown>) =>
     req<Dataset>('POST', `/api/projects/${projectId}/datasets/import?upload_id=${uploadId}`, body),
   listDatasets: (projectId: string) => req<Dataset[]>('GET', `/api/projects/${projectId}/datasets`),
