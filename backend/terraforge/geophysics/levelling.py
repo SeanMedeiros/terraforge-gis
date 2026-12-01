@@ -54,14 +54,15 @@ def parse_times(values) -> tuple[np.ndarray, str]:
     s = pd.Series(values)
     num = pd.to_numeric(s, errors="coerce")
     if num.notna().mean() > 0.9:
-        return num.to_numpy(dtype=float), "numeric"
+        return np.array(num.to_numpy(dtype=float), copy=True), "numeric"
     txt = s.astype(str).str.strip()
     if txt.str.fullmatch(r"\d{1,2}:\d{2}(:\d{2}(\.\d+)?)?").mean() > 0.9:
         td = pd.to_timedelta(txt.where(txt.str.count(":") == 2, txt + ":00"), errors="coerce")
-        return td.dt.total_seconds().to_numpy(dtype=float), "time_of_day"
+        return np.array(td.dt.total_seconds().to_numpy(dtype=float), copy=True), "time_of_day"
     dt = pd.to_datetime(txt, errors="coerce", utc=True, format="mixed")
     if dt.notna().mean() > 0.9:
-        return ((dt - pd.Timestamp("1970-01-01", tz="UTC")).dt.total_seconds()).to_numpy(dtype=float), "datetime"
+        # copies: with some pandas versions to_numpy() returns read-only views, and callers fill gaps in place
+        return np.array((dt - pd.Timestamp("1970-01-01", tz="UTC")).dt.total_seconds().to_numpy(dtype=float), copy=True), "datetime"
     raise LevellingError("Times could not be read: use numbers, date-times (ISO 8601) or HH:MM:SS")
 
 

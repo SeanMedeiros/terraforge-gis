@@ -87,6 +87,9 @@ def test_parse_times():
     assert k == "datetime" and s[1] - s[0] == 2
     with pytest.raises(lv.LevellingError):
         lv.parse_times(["a", "b", "c"])
+    for vals in ([1.0, 2.0], ["10:00:00", "10:00:01"], ["2024-05-01T10:00:00Z", "2024-05-01T10:00:01Z"]):
+        arr, _ = lv.parse_times(vals)
+        arr[0] = 0.0  # writable whatever the pandas version
 
 
 def test_diurnal_is_removed_exactly_and_nothing_is_extrapolated():
