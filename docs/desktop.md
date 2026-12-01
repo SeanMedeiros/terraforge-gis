@@ -131,8 +131,13 @@ Pushing a tag `vX.Y.Z` runs the Desktop workflow in release mode:
 
 A manual run with the `sources` option does steps 2–4 without publishing (dry run).
 
-To make a release: bump the five version strings, write `docs/releases/vX.Y.Z.md`, commit, run the dry run if
-packaging changed, then `git tag vX.Y.Z && git push origin vX.Y.Z`.
+To make a release: bump the five version strings, write `docs/releases/vX.Y.Z.md`, commit, and run the dry run if
+packaging changed. Then create the tag in either of two ways:
+- `git tag -a vX.Y.Z -m "…" && git push origin vX.Y.Z`;
+- in the GitHub interface (**Releases ▸ Draft a new release ▸ Choose a tag ▸** type `vX.Y.Z` ▸ *Create new tag on
+  publish*, target `main` ▸ **Publish release**; title and text can stay empty).
+
+Either way the workflow builds everything again, attaches the assets, and sets the title and notes from the notes file.
 
 ## Limitations
 
