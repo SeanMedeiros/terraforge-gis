@@ -246,3 +246,21 @@ def test_gnu_mirrors():
     assert B.gnu_mirrors(["https://download.savannah.gnu.org/releases/freetype/freetype-2.14.3.tar.gz"])[1:] == [
         "https://download-mirror.savannah.gnu.org/releases/freetype/freetype-2.14.3.tar.gz",
         "https://download.savannah.nongnu.org/releases/freetype/freetype-2.14.3.tar.gz"]
+
+
+def test_fetch_retries_an_empty_response(tmp_path, monkeypatch):
+    import hashlib
+
+    responses = iter([b"", b"archive"])
+    monkeypatch.setattr(B, "download", lambda url, target: Path(target).write_bytes(next(responses)))
+    B._fetch_verified(["https://git.kernel.org/snap.tar.gz"], hashlib.sha256(b"archive").hexdigest(),
+                      tmp_path / "k.tar.gz", pause=0)
+    assert (tmp_path / "k.tar.gz").read_bytes() == b"archive"
+    monkeypatch.setattr(B, "download", lambda url, target: Path(target).write_bytes(b""))
+    with pytest.raises(SystemExit, match="empty response"):
+        B._fetch_verified(["https://git.kernel.org/snap.tar.gz"], None, tmp_path / "e.tar.gz", pause=0)
+
+
+@pytest.fixture(autouse=True)
+def _no_retry_pause(monkeypatch):
+    monkeypatch.setattr(B, "RETRY_PAUSE", 0)

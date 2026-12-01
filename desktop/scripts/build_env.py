@@ -529,33 +529,41 @@ def gnu_mirrors(urls: list[str]) -> list[str]:
     return out
 
 
-def _fetch_verified(urls: list[str], sha256: str | None, target: Path) -> None:
+RETRY_PAUSE = 20.0  # seconds between attempts on one URL
+
+
+def _fetch_verified(urls: list[str], sha256: str | None, target: Path, retries: int = 3, pause: float | None = None) -> None:
     """Download the first of `urls` (mirrors of one archive) whose content matches `sha256`. Without a checksum, the
-    first download that is not an HTML page (some project sites answer automated downloads with one) is accepted."""
+    first download that is neither empty nor an HTML page (some project sites answer automated downloads with one) is
+    accepted. Each URL is tried `retries` times, `pause` seconds apart: generated snapshots (git.kernel.org) are
+    sometimes served empty for a moment."""
     import hashlib
+    import time
 
     tmp = target.with_name(target.name + ".part")
     problems = []
     for url in gnu_mirrors(urls):
-        for _attempt in range(2):
+        for attempt in range(retries):
+            if attempt:
+                time.sleep(RETRY_PAUSE if pause is None else pause)
             try:
                 download(url, tmp)
-                break
             except OSError as e:
-                err = e
-        else:
-            problems.append(f"{url}: {err}")
-            continue
-        data_head = tmp.read_bytes()[:512].lstrip().lower()
-        h = hashlib.sha256(tmp.read_bytes()).hexdigest()
-        if sha256 and h != sha256:
-            problems.append(f"{url}: sha256 {h} != {sha256}")
-        elif data_head.startswith((b"<!doctype", b"<html")):
-            problems.append(f"{url}: an HTML page, not an archive")
-        else:
-            tmp.rename(target)
-            return
-        tmp.unlink(missing_ok=True)
+                problem = f"{url}: {e}"
+            else:
+                data = tmp.read_bytes()
+                h = hashlib.sha256(data).hexdigest()
+                if not data:
+                    problem = f"{url}: empty response"
+                elif sha256 and h != sha256:
+                    problem = f"{url}: sha256 {h} != {sha256}"
+                elif data[:512].lstrip().lower().startswith((b"<!doctype", b"<html")):
+                    problem = f"{url}: an HTML page, not an archive"
+                else:
+                    tmp.rename(target)
+                    return
+            tmp.unlink(missing_ok=True)
+        problems.append(problem + (f" ({retries} attempts)" if retries > 1 else ""))
     raise SystemExit(f"No verified download of {target.name}:\n  " + "\n  ".join(problems))
 
 
