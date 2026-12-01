@@ -80,7 +80,9 @@ export function addDatasetsAsLayers(ds: Dataset[], zoom = true) {
   const mapable = ds.filter((d) => d.kind === 'raster' || d.kind === 'vector');
   for (const d of ds) st.upsertDataset(d);
   for (const d of mapable) st.addDatasetLayer(d);
-  if (zoom && mapable[0]) zoomToDataset(mapable[0]);
+  // attribute tables (no geometry) get a layer, so their table can be opened, but there is nothing to zoom to
+  const zoomable = mapable.find((d) => d.kind === 'raster' || d.geometry_type !== 'None');
+  if (zoom && zoomable) zoomToDataset(zoomable);
 }
 
 export function activeLayer(): LayerItem | undefined {

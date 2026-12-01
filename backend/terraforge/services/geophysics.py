@@ -114,7 +114,8 @@ class GeophysicsIn(BaseModel):
         ..., description="Magnetics: total field / anomaly. Gravity: observed gravity, relative reading or an anomaly. Radiometrics: concentration, count rate or dose rate")
     units: str = Field("nT", max_length=32)
     line_field: str | None = Field(None, description="Field with the line number (None: one line)")
-    order_field: str | None = Field(None, description="Fiducial/time field for along-line order (None: storage order)")
+    order_field: str | None = Field(None, description="Fiducial/time field for along-line order: numbers, date-times or "
+                                                      "HH:MM:SS (None: storage order)")
     data_status: Literal["raw", "corrected", "processed"] = "raw"
     survey: SurveyInfo = Field(default_factory=SurveyInfo)
     field: FieldInfo | None = None
@@ -153,7 +154,16 @@ def register(db: Session, ds: Dataset, body: GeophysicsIn) -> dict:
     if crs is None or not crs.is_projected:
         raise GeophysicsError("Survey coordinates must be in a projected CRS (metres). Reproject the layer first (Processing ▸ Reproject vector layer).")
     f = _fields(ds)
-    checks = [(body.channel, True), (body.line_field, False), (body.order_field, True)]
+    checks = [(body.channel, True), (body.line_field, False), (body.order_field, False)]
+    if body.order_field and body.order_field in f and f[body.order_field] not in ("real", "integer", "float", "int"):
+        from ..geophysics.levelling import LevellingError, parse_times
+
+        sample = db.execute(text("SELECT properties ->> :o FROM features WHERE dataset_id = :d ORDER BY id LIMIT 500"),
+                            {"o": body.order_field, "d": str(ds.id)}).scalars().all()
+        try:
+            parse_times(sample)
+        except LevellingError as exc:
+            raise GeophysicsError(f"Order field '{body.order_field}' must hold numbers, date-times or HH:MM:SS") from exc
     if body.method == "magnetics":
         if body.channel_kind not in MAG_KINDS:
             raise GeophysicsError(f"Channel kind '{body.channel_kind}' is not a magnetic quantity")
@@ -282,6 +292,14 @@ def survey_arrays(db: Session, ds: Dataset, channel: str | None = None) -> dict:
         "channel": ch, "meta": g,
     }
     if g.get("order_field"):
+        raw = [r[3] for r in rows]
+        if len(raw) and np.isnan(out["order"]).mean() > 0.9 and any(isinstance(v, str) for v in raw):
+            from ..geophysics.levelling import LevellingError, parse_times
+
+            try:  # date-times or HH:MM:SS: seconds
+                out["order"] = parse_times([v if isinstance(v, str) else None for v in raw])[0]
+            except LevellingError:
+                pass
         bad = ~np.isfinite(out["order"])
         out["order"][bad] = np.arange(len(rows))[bad]  # missing fiducials keep storage order
     return out

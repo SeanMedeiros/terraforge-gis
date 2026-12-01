@@ -382,6 +382,56 @@ def magnetics(out: Path, dem_path: Path, geology_path: Path) -> None:
     df.to_csv(out / "synthetic_mag_survey_utm23s.csv", index=False)
 
 
+def mag_levelling(out: Path) -> None:
+    """Airborne magnetic lines with tie lines, for diurnal correction and tie-line levelling (SYNTHETIC): a known field,
+    a known diurnal variation recorded by a base station, and known per-line offsets and traverse-line drifts."""
+    rng = np.random.default_rng(SEED + 41)
+    x0, y0 = 601000.0, 7791000.0
+    t_start = pd.Timestamp("2024-07-15T12:00:00Z")
+
+    def field(x, y):  # nT, around 23 500
+        return 23500 + 60 * np.exp(-((x - x0 - 2200) ** 2 + (y - y0 - 1500) ** 2) / (2 * 450.0**2)) + 0.003 * (x - x0)
+
+    def diurnal(sec):
+        return 12 * np.sin(2 * np.pi * sec / 4800) + 4 * np.sin(2 * np.pi * sec / 1100 + 0.7)
+
+    def wander(u):
+        return 9 * np.sin(2 * np.pi * u / 1900 + rng.uniform(0, 6.3)) + 3 * np.sin(2 * np.pi * u / 600 + rng.uniform(0, 6.3))
+
+    rows, truth, sec0 = [], {"traverse": {}, "tie": {}}, 0.0
+    lines = [(f"{1000 + 10 * i}", "traverse", yv) for i, yv in enumerate(np.arange(0, 3001, 200.0))]
+    lines += [(f"{9000 + 10 * j}", "tie", xv) for j, xv in enumerate(np.arange(500, 4001, 1000.0))]
+    for k, (name, kind, c) in enumerate(lines):
+        u = np.arange(0, 4001, 10.0) if kind == "traverse" else np.arange(-150, 3151, 10.0)
+        u = u if k % 2 == 0 else u[::-1]
+        if kind == "traverse":
+            x, y = x0 + u, y0 + c + wander(u)
+            dc, drift = rng.normal(0, 6), rng.normal(0, 0.0015)
+        else:
+            x, y = x0 + c + wander(u), y0 + u
+            dc, drift = rng.normal(0, 1.5), 0.0
+        sec = sec0 + np.arange(u.size) * 0.15  # 0.15 s per 10 m sample (~67 m/s)
+        sec0 = sec[-1] + 150
+        dist = np.r_[0, np.cumsum(np.hypot(np.diff(x), np.diff(y)))]
+        tmi = field(x, y) + dc + drift * dist + diurnal(sec) + rng.normal(0, 0.02, u.size)
+        truth[kind][name] = {"offset_nT": round(float(dc), 4), "drift_nT_per_km": round(float(drift * 1000), 4)}
+        times = (t_start + pd.to_timedelta(sec, unit="s")).strftime("%Y-%m-%dT%H:%M:%S.%f").str[:-4] + "Z"
+        for xi, yi, ti, vi in zip(x, y, times, tmi):
+            rows.append({"LINE": name, "TIME": ti, "X": round(xi, 2), "Y": round(yi, 2), "TMI": round(vi, 3)})
+    df = pd.DataFrame(rows)
+    df["data_origin"] = "SYNTHETIC"
+    df.to_csv(out / "synthetic_mag_levelling_utm23s.csv", index=False)
+    bsec = np.arange(-120.0, sec0 + 120.0, 1.0)
+    base = pd.DataFrame({"TIME": (t_start + pd.to_timedelta(bsec, unit="s")).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                         "BASEMAG": np.round(23380.0 + diurnal(bsec) + rng.normal(0, 0.02, bsec.size), 3)})
+    base["data_origin"] = "SYNTHETIC"
+    base.to_csv(out / "synthetic_mag_base_station.csv", index=False)
+    (out / "synthetic_mag_levelling_truth.json").write_text(json.dumps({
+        "SYNTHETIC": True, "field": "23500 + 60 exp(-r^2 / (2 * 450^2)) around (x0+2200, y0+1500) + 0.003 nT/m * (x - x0)",
+        "x0": x0, "y0": y0, "diurnal": "12 sin(2 pi t / 4800 s) + 4 sin(2 pi t / 1100 s + 0.7), t from 2024-07-15T12:00:00Z",
+        "base_level_nT": 23380.0, "noise_nT": 0.02, "lines": truth}, indent=1))
+
+
 GRAVITY_BASE = ("BASE-1", 604900.0, 7795950.0)
 
 
@@ -861,6 +911,7 @@ def main() -> None:
     drillholes(out, out / "synthetic_dem_utm23s.tif", g)
     drillhole_logs(out)
     magnetics(out, out / "synthetic_dem_utm23s.tif", g)
+    mag_levelling(out)
     gravity(out, out / "synthetic_dem_utm23s.tif", g)
     resistivity(out, out / "synthetic_dem_utm23s.tif", g)
     radiometrics(out, g)
@@ -894,6 +945,12 @@ def write_readme(out: Path) -> None:
         "fiducial (FID), X/Y (EPSG:31983), sensor elevation ALT (100 m drape), TMI (nT). Field I = -36.5°, D = -22.0°, F = 23 500 nT "
         "(nominal, not IGRF). Deliberate QC issues: spikes on L1050 FID 120, L1130 FID 300, L1260 FID 77; dummy -99999 on L1100 FID 200; "
         "400 m gap on L1190 |\n"
+        "| synthetic_mag_levelling_utm23s.csv / synthetic_mag_base_station.csv / synthetic_mag_levelling_truth.json | airborne "
+        "magnetic lines for levelling: 16 E-W traverse lines (LINE 1000-1150, 200 m apart, alternating direction) and 4 N-S tie lines "
+        "(LINE 9000-9030, 1000 m apart), 10 m sampling, smooth flight-path deviations, TIME as ISO 8601 UTC, TMI (nT) containing a "
+        "known diurnal variation, per-line offsets (traverse ~6 nT, ties ~1.5 nT) and traverse-line drifts; the base-station record "
+        "(TIME, BASEMAG, 1 s, no coordinates: import it as an attribute table) holds the same diurnal; offsets, drifts and formulas "
+        "in the truth file |\n"
         "| synthetic_gravity_stations_utm23s.csv | ground gravity survey: STATION, X/Y (EPSG:31983), ELEV (m, **ellipsoidal** by construction), "
         "TIME_H (decimal hours), READING (relative meter units, calibration factor 1.00035), BASE (1 = base-station reading). Three daily loops "
         "starting and ending at BASE-1 (absolute gravity in synthetic_gravity_base.json), linear drift, five repeated stations, 0.01 mGal noise |\n"

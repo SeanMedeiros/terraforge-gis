@@ -24,6 +24,10 @@
 4. If the source has **no CRS**, you must pick the CRS the coordinates were recorded in. Nothing is guessed, and the choice is recorded in provenance.
 5. **Import** shows a summary with feature counts, invalid geometries and rows without coordinates.
 
+A table with **no coordinates at all**, such as a magnetic base-station record (time, value) or laboratory results,
+can be imported with *No coordinates: import as an attribute table*. Its rows have no geometry, so there is nothing to
+draw or zoom to, but its attribute table opens like any other layer's and processing operations can read it.
+
 Rasters are added beneath vector layers. Original files are kept unchanged. Download one from *Layer properties ▸ Metadata*.
 
 ### From web services (OGC, STAC)
@@ -295,6 +299,18 @@ See [scientific/cross-sections.md](scientific/cross-sections.md).
 6. Show grid profiles in a cross-section (see §14).
 
 See [scientific/magnetics.md](scientific/magnetics.md).
+
+**Levelling.** In *Processing ▸ Geophysics*:
+- **Diurnal correction (base station)** subtracts the base-station variation, interpolated in time, from the total
+  field. The base values come from a base-station layer (time and value fields) or from a column of the survey.
+- **Tie-line levelling** adjusts every line to the tie lines at their crossings, with a constant per line and,
+  optionally, a drift along each traverse line.
+
+Each writes a new survey layer with the correction and the corrected channel (`TMI_DC`, `TMI_DC_LEV`), keeps the QC
+flags, and records what was done. Levelling also adds a layer of crossings with the differences before and after.
+Run QC first. Note that levelling cannot recover the overall level, nor (with drift) the tie lines' own gradient along
+the traverse lines: see [scientific/magnetics.md](scientific/magnetics.md).
+
 
 ## 16. Gravity
 

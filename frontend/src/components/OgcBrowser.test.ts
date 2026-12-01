@@ -38,3 +38,4 @@ describe('validBounds', () => {
     expect(validBounds([0, 0, 1])).toBe(false);
   });
 });
+

@@ -7,7 +7,7 @@ import { useStore } from '../store/store';
 import { CrsPicker } from './CrsPicker';
 import { Field, Modal, fmtNum } from './ui';
 
-interface Choice { item: InspectItem; layers: string[]; name: string; assignCrs: string | null; x?: string; y?: string; z?: string }
+interface Choice { item: InspectItem; layers: string[]; name: string; assignCrs: string | null; x?: string; y?: string; z?: string; noCoords?: boolean }
 
 export function ImportWizard({ onClose }: { onClose: () => void }) {
   const st = useStore();
@@ -51,8 +51,9 @@ export function ImportWizard({ onClose }: { onClose: () => void }) {
   const runImport = async () => {
     if (!up || !choice || !st.project) return;
     const it = choice.item;
-    if (it.crs_missing && !choice.assignCrs) { st.toast('warning', 'This source has no CRS. Select the CRS of its coordinates.'); return; }
-    if (it.kind === 'table' && (!choice.x || !choice.y)) { st.toast('warning', 'Choose the X and Y columns'); return; }
+    const attrTable = it.kind === 'table' && !!choice.noCoords;
+    if (it.crs_missing && !attrTable && !choice.assignCrs) { st.toast('warning', 'This source has no CRS. Select the CRS of its coordinates.'); return; }
+    if (it.kind === 'table' && !attrTable && (!choice.x || !choice.y)) { st.toast('warning', 'Choose the X and Y columns'); return; }
     setBusy(true);
     const ok: Dataset[] = [];
     const errors: string[] = [];
@@ -61,8 +62,8 @@ export function ImportWizard({ onClose }: { onClose: () => void }) {
       try {
         const d = await api.importDataset(st.project.id, up.upload_id, {
           path: it.path, layer, name: (it.layers?.length ?? 0) > 1 ? layer : choice.name,
-          assign_crs: it.crs_missing ? choice.assignCrs : null,
-          x_field: choice.x, y_field: choice.y, z_field: choice.z || null,
+          assign_crs: it.crs_missing && !attrTable ? choice.assignCrs : null,
+          ...(attrTable ? { attribute_table: true } : { x_field: choice.x, y_field: choice.y, z_field: choice.z || null }),
         });
         ok.push(d);
       } catch (e) { errors.push(`${layer ?? it.file}: ${(e as Error).message}`); }
@@ -156,6 +157,9 @@ export function ImportWizard({ onClose }: { onClose: () => void }) {
               <Field label="Dataset name"><input value={choice.name} onChange={(e) => setChoice({ ...choice, name: e.target.value })} /></Field>
             )}
             {it.kind === 'table' && (
+              <label className="check small"><input type="checkbox" checked={!!choice.noCoords} onChange={(e) => setChoice({ ...choice, noCoords: e.target.checked })} data-testid="no-coords" /> No coordinates: import as an attribute table (e.g. a base-station record)</label>
+            )}
+            {it.kind === 'table' && !choice.noCoords && (
               <div className="row gap">
                 {(['x', 'y', 'z'] as const).map((k) => (
                   <Field key={k} label={`${k.toUpperCase()} column${k === 'z' ? ' (optional)' : ''}`}>
@@ -167,7 +171,7 @@ export function ImportWizard({ onClose }: { onClose: () => void }) {
                 ))}
               </div>
             )}
-            <Field label="Coordinate reference system">
+            {!(it.kind === 'table' && choice.noCoords) && <Field label="Coordinate reference system">
               {it.crs_missing ? (
                 <div>
                   <div className="warn-box">{it.note ?? 'The source does not declare a CRS.'} Select the CRS in which the coordinates were recorded. It will be recorded as <em>user-assigned</em> in the dataset provenance. No transformation is applied.</div>
@@ -176,7 +180,7 @@ export function ImportWizard({ onClose }: { onClose: () => void }) {
               ) : (
                 <div className="ok-box">Detected from source: <strong>{it.crs?.name}</strong> {it.crs?.auth ? `(${it.crs.auth})` : '(custom definition preserved)'}. To change it, import first and then run a reprojection.</div>
               )}
-            </Field>
+            </Field>}
             {preview && (
               <div className="preview">
                 <div className="muted small">

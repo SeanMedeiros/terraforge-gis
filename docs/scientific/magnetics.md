@@ -197,18 +197,120 @@ Further checks:
 End to end through the API: analytic lines → cubic grid (≤ 1 % of the amplitude) → RTP (< 3 % RMS) and upward
 continuation (< 1 %) against analytic grids.
 
+## Diurnal correction and tie-line levelling
+
+Code:
+- `backend/terraforge/geophysics/levelling.py` (pure functions);
+- `backend/terraforge/processing/levelling.py` (the operations `magnetics.diurnal` and `geophysics.tie_line_levelling`).
+
+Both operations write a **new survey layer**; the input is never changed. The new layer:
+- holds every original field, the correction and the corrected channel (`<channel>_DC`, `<channel>_LEV`);
+- is registered with the corrected channel and status `corrected`;
+- lists the corrections applied so far (`corrections` in the metadata);
+- carries over the QC flags of the input, for every channel. Records flagged as dummies, spikes or out of range stay
+  flagged, and are left blank in the corrected channel.
+
+### Diurnal correction (`magnetics.diurnal`)
+
+    corrected(t) = observed(t) − (base(t) − datum)
+
+- **Base values** come from one of two places:
+  - a base-station record: a layer with a time field and a value field, usually a CSV imported as an **attribute
+    table**, without coordinates;
+  - a survey column already holding the base value interpolated onto the records, as many contractors deliver it.
+- **Interpolation:** the base record is interpolated linearly in time. Survey records outside the record, or inside a
+  gap longer than `max_base_gap`, are **left blank**; nothing is extrapolated.
+- **Datum:** the mean or median of the base record over the survey period, or a given value (for example a regional
+  base level). The correction removes the time variation without moving the survey level arbitrarily. The datum, the
+  diurnal range, the base span and the counts are recorded.
+- **Times:** numbers (same unit on both sides), ISO 8601 date-times, or HH:MM:SS. Both series must use the same kind;
+  otherwise the operation stops instead of guessing an offset or a time zone. The registered order field may also hold
+  date-times or HH:MM:SS.
+
+### Tie-line levelling (`geophysics.tie_line_levelling`)
+
+1. **Lines.** Records are grouped by the line field and ordered by the order field. QC-flagged records are left out.
+   Tie lines are those within `direction_tolerance` of perpendicular to the traverse direction (the registered one, or
+   that of the longest line), unless listed explicitly.
+2. **Crossings.**
+   - Every traverse line is intersected with every tie line, segment by segment, and the channel is interpolated
+     linearly along both lines at the crossing.
+   - A crossing is discarded if either line has no sample within `max_gap` of it (default 5 × the median sample
+     spacing).
+   - A wandering track can cross another line several times within a few metres; those crossings are merged into one.
+3. **Adjustment.** A single robust least-squares solution (Huber weights, threshold 1.5 × the robust spread,
+   iteratively reweighted) estimates:
+   - one constant per line, tie lines included;
+   - with `method = dc_trend`, one slope in along-line distance per traverse line that has at least
+     `min_trend_crossings` crossings.
+
+   Estimating constants and slopes together matters. Fitted one after the other, the constants absorb part of the
+   traverse-line drift into the tie lines; in tests this left 0.8 nT of error where the joint fit recovers the field
+   exactly.
+4. **Gauge** (what levelling cannot know):
+   - Adding the same constant to every line changes no crossing difference. So in each connected part of the network
+     the tie-line corrections sum to zero.
+   - With slopes, a linear gradient along the traverse direction is also invisible. Added to the tie lines (as
+     constants depending on their position) and to the traverse lines (as slopes), it changes no crossing difference,
+     **whatever the flight directions**. So the tie-line corrections are also given no gradient along the traverse
+     direction.
+   - The levelled survey therefore keeps the **level and the along-line regional gradient of the tie lines**. Any
+     error in that gradient (for example tie lines with offsets that grow across the survey) stays in the result and
+     cannot be detected from the crossings.
+5. **Outputs:**
+   - the levelled survey, with `level_corr` and `<channel>_LEV`;
+   - a point layer of the crossings with the misfits before and after;
+   - in the metadata: statistics (RMS, max, 95th percentile) before and after, the corrections per line (constant,
+     slope in units/km), lines without crossings (left uncorrected) and traverse lines that got a constant only
+     (too few crossings).
+
+### Validation
+
+`backend/tests/test_levelling.py` uses synthetic surveys:
+- 26 traverse lines, 6 tie lines extending past the outer traverse lines, alternating flight directions;
+- smooth flight-path deviations of up to 12 m;
+- per-line offsets of about 8 nT (traverse) and 2 nT (ties), traverse-line drifts of about 2 nT/km, and a two-period
+  diurnal of 15 + 5 nT.
+
+Results:
+- **Diurnal:** removed exactly up to the datum (residual 1.6 × 10⁻⁵ nT). Records outside the base record or in its
+  gaps are blank.
+- **Crossing geometry:** an analytic crossing gives the position and values exactly.
+- **Constant model:** offsets are recovered to < 0.001 nT, up to the common level.
+- **Constant and drift, joint:**
+  - the field is recovered to < 0.005 nT, up to a constant and a gradient along the lines;
+  - that gradient equals the gradient of the tie lines' true offsets (to 2 × 10⁻⁶ nT/m), as the gauge predicts;
+  - a constant per line alone leaves several nT.
+- **Robustness:** a 500 nT error at one crossing leaves the robust solution within 0.01 nT; ordinary least squares
+  is pulled off.
+- **Short lines:** a traverse line with a single crossing is reported as "constant only".
+- **Through the API** (and in the browser test, on `sample-data/synthetic_mag_levelling_utm23s.csv`): the chain QC →
+  diurnal (base record imported as an attribute table) → levelling → minimum-curvature grid. In the browser test the
+  crossing RMS falls from 7.97 nT to 0.021 nT, and the result matches the known field to the noise (0.02 nT) after
+  removing a constant and the tie lines' gradient.
+
+**Not implemented:**
+- microlevelling (directional filtering of grids);
+- heading, lag and altitude corrections;
+- levelling by line-to-line correlation (without tie lines);
+- filtering or time-shifting of the base record.
+
 ## Limitations
 
 - The operators assume data on a **flat, horizontal observation surface**. Draped surveys, such as the synthetic one
   at 100 m above a smoothed DEM, violate this slightly. Level-to-drape continuation is not implemented.
 - Edge effects remain within about one source depth of the data edges and of NoData holes. Padding and tapering
   reduce them but do not remove them.
-- Diurnal correction, tie-line levelling, micro-levelling, lag/heading corrections and IGRF computation are not
-  implemented. State what the source already applied.
+- Diurnal correction and tie-line levelling are implemented (see above). Micro-levelling, lag/heading corrections
+  and IGRF computation are not. Record in the survey registration what the source already applied.
 - RTP assumes induced magnetisation unless a remanent direction is known. It is unstable at low magnetic latitudes.
 - Regional–residual separation is not unique.
 
 ## References
+
+- Luyendyk, A.P.J. (1997). Processing of airborne magnetic data. *AGSO Journal of Australian Geology & Geophysics* 17(2), 31–38.
+- Huang, H. (2008). Airborne geophysical data leveling based on line-to-line correlations. *Geophysics* 73(3), F83–F89.
+- Huber, P.J. (1964). Robust estimation of a location parameter. *Annals of Mathematical Statistics* 35(1), 73–101.
 
 - Briggs, I.C. (1974). Machine contouring using minimum curvature. *Geophysics* 39(1), 39–48.
 - Smith, W.H.F., Wessel, P. (1990). Gridding with continuous curvature splines in tension. *Geophysics* 55(3), 293–305.

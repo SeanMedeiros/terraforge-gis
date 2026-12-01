@@ -21,6 +21,11 @@ function propType(p: JsonSchemaProp): { type: string; nullable: boolean; enumv?:
   return { type: p.type ?? 'string', nullable: false, enumv: p.enum };
 }
 
+/** "a, b ,c" -> ["a", "b", "c"] (empty items dropped). */
+export function splitList(v: string): string[] {
+  return v.split(',').map((x) => x.trim()).filter(Boolean);
+}
+
 export function ProcessingPanel() {
   const st = useStore();
   const [ops, setOps] = useState<OperationDef[]>([]);
@@ -111,6 +116,10 @@ export function ProcessingPanel() {
               if (t.type === 'number' || t.type === 'integer') return (
                 <Field key={k} label={label}><input type="number" step={t.type === 'integer' ? 1 : 'any'} value={params[k] === null || params[k] === undefined ? '' : String(params[k])}
                   onChange={(e) => setParams({ ...params, [k]: e.target.value === '' ? (t.nullable ? null : undefined) : Number(e.target.value) })} data-testid={`param-${k}`} /></Field>
+              );
+              if (t.type === 'array') return (
+                <Field key={k} label={`${label} (comma-separated)`}><input value={Array.isArray(params[k]) ? (params[k] as string[]).join(', ') : ''}
+                  onChange={(e) => { const items = splitList(e.target.value); setParams({ ...params, [k]: items.length ? items : (t.nullable ? null : []) }); }} data-testid={`param-${k}`} /></Field>
               );
               return <Field key={k} label={label}><input value={(params[k] as string) ?? ''} onChange={(e) => setParams({ ...params, [k]: e.target.value || (t.nullable ? null : '') })} data-testid={`param-${k}`} /></Field>;
             })}

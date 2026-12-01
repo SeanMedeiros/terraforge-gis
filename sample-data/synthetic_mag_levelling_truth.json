@@ -1,0 +1,95 @@
+{
+ "SYNTHETIC": true,
+ "field": "23500 + 60 exp(-r^2 / (2 * 450^2)) around (x0+2200, y0+1500) + 0.003 nT/m * (x - x0)",
+ "x0": 601000.0,
+ "y0": 7791000.0,
+ "diurnal": "12 sin(2 pi t / 4800 s) + 4 sin(2 pi t / 1100 s + 0.7), t from 2024-07-15T12:00:00Z",
+ "base_level_nT": 23380.0,
+ "noise_nT": 0.02,
+ "lines": {
+  "traverse": {
+   "1000": {
+    "offset_nT": 1.4196,
+    "drift_nT_per_km": 0.1288
+   },
+   "1010": {
+    "offset_nT": -1.2163,
+    "drift_nT_per_km": 1.4689
+   },
+   "1020": {
+    "offset_nT": 10.2192,
+    "drift_nT_per_km": -2.8321
+   },
+   "1030": {
+    "offset_nT": -6.068,
+    "drift_nT_per_km": -0.3954
+   },
+   "1040": {
+    "offset_nT": -2.6032,
+    "drift_nT_per_km": 1.3672
+   },
+   "1050": {
+    "offset_nT": -2.7904,
+    "drift_nT_per_km": 2.8472
+   },
+   "1060": {
+    "offset_nT": -9.0192,
+    "drift_nT_per_km": -1.1483
+   },
+   "1070": {
+    "offset_nT": -2.2967,
+    "drift_nT_per_km": 1.6109
+   },
+   "1080": {
+    "offset_nT": 1.6628,
+    "drift_nT_per_km": -1.7435
+   },
+   "1090": {
+    "offset_nT": 10.5375,
+    "drift_nT_per_km": -0.1386
+   },
+   "1100": {
+    "offset_nT": -16.7919,
+    "drift_nT_per_km": -1.4408
+   },
+   "1110": {
+    "offset_nT": -5.9775,
+    "drift_nT_per_km": 0.9152
+   },
+   "1120": {
+    "offset_nT": 4.175,
+    "drift_nT_per_km": -0.5483
+   },
+   "1130": {
+    "offset_nT": 3.7131,
+    "drift_nT_per_km": -0.8643
+   },
+   "1140": {
+    "offset_nT": -12.0394,
+    "drift_nT_per_km": -0.0483
+   },
+   "1150": {
+    "offset_nT": -4.0371,
+    "drift_nT_per_km": 0.9314
+   }
+  },
+  "tie": {
+   "9000": {
+    "offset_nT": -0.8178,
+    "drift_nT_per_km": 0.0
+   },
+   "9010": {
+    "offset_nT": -0.4868,
+    "drift_nT_per_km": 0.0
+   },
+   "9020": {
+    "offset_nT": -0.3146,
+    "drift_nT_per_km": 0.0
+   },
+   "9030": {
+    "offset_nT": 2.7391,
+    "drift_nT_per_km": 0.0
+   }
+  }
+ }
+}

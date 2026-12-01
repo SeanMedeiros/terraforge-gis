@@ -453,7 +453,7 @@ export function GeophysicsPanel() {
                 <button className="btn primary" onClick={runGrid} disabled={busy} data-testid="geo-grid"><Grid3x3 size={13} /> Grid {gridChannel ?? meta.channel}</button>
                 {meta.method === 'radiometrics' && <RadioProducts ds={ds} meta={meta} />}
                 </>}
-                <p className="small muted">Potential-field operators (upward/downward continuation, derivatives, analytic signal, RTP/RTE, regional–residual) are in <a href="#" onClick={(e) => { e.preventDefault(); st.togglePanel('processing', true); }}>Processing ▸ Geophysics</a>; the grid inherits the field direction and units.</p>
+                <p className="small muted">Potential-field operators (upward/downward continuation, derivatives, analytic signal, RTP/RTE, regional–residual) are in <a href="#" onClick={(e) => { e.preventDefault(); st.togglePanel('processing', true); }}>Processing ▸ Geophysics</a>; the grid inherits the field direction and units. Diurnal correction (base station) and tie-line levelling are there too: each writes a corrected survey layer that keeps the QC flags.</p>
               </>
             )}
           </>

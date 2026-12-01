@@ -1693,3 +1693,97 @@ def test_ogc_services_workflow(page: Page):
         expect(page.get_by_test_id("ogc-dialog")).to_contain_text("Synthetic E2E service (WMS)")  # saved connection
     finally:
         srv.shutdown()
+
+
+def test_levelling_workflow(page: Page):
+    """Base-station record imported as an attribute table (wizard), diurnal correction and tie-line levelling from the
+    Processing toolbox, results compared with the known synthetic field."""
+    import json as _json
+
+    import httpx
+    import numpy as np
+    import pandas as pd
+
+    name = f"E2E levelling {int(time.time())}"
+    c = httpx.Client(base_url=URL, timeout=120)
+    pid = c.post("/api/projects", json={"name": name, "crs": "EPSG:31983"}).raise_for_status().json()["id"]
+    f = SAMPLES / "synthetic_mag_levelling_utm23s.csv"
+    u = c.post("/api/uploads", files=[("files", (f.name, f.read_bytes()))]).raise_for_status().json()
+    sid = c.post(f"/api/projects/{pid}/datasets/import", params={"upload_id": u["upload_id"]},
+                 json={"path": u["items"][0]["path"], "x_field": "X", "y_field": "Y", "assign_crs": "EPSG:31983",
+                       "name": "Levelling lines (synthetic)"}).raise_for_status().json()["id"]
+    c.put(f"/api/datasets/{sid}/geophysics", json={
+        "method": "magnetics", "channel": "TMI", "channel_kind": "total_field", "units": "nT", "line_field": "LINE",
+        "order_field": "TIME", "data_status": "raw",
+        "survey": {"platform": "airborne", "line_spacing_m": 200, "line_direction_deg": 90}}).raise_for_status()
+    c.post(f"/api/datasets/{sid}/geophysics/qc", json={}).raise_for_status()
+
+    open_app(page)
+    page.locator(".project-open", has_text=name).click()
+    expect(page.get_by_test_id("project-title")).to_contain_text(name)
+
+    def base_cfg():
+        page.get_by_test_id("no-coords").check()
+        expect(page.get_by_test_id("col-x")).to_have_count(0)  # no coordinate columns, no CRS to choose
+
+    summary = import_files(page, [SAMPLES / "synthetic_mag_base_station.csv"], base_cfg)
+    assert "synthetic_mag_base_station" in summary
+    base = next(d for d in c.get(f"/api/projects/{pid}/datasets").json() if d["name"] == "synthetic_mag_base_station")
+    assert base["geometry_type"] == "None" and base["crs"]["origin"] == "attribute_table"
+
+    page.get_by_test_id("tb-processing").click()
+    page.get_by_test_id("op-magnetics.diurnal").click()
+    page.get_by_test_id("input-survey").select_option(label=page.get_by_test_id("input-survey").locator(
+        "option", has_text="Levelling lines").first.inner_text())
+    page.get_by_test_id("input-base").select_option(label=page.get_by_test_id("input-base").locator(
+        "option", has_text="synthetic_mag_base_station").first.inner_text())
+    page.get_by_test_id("param-survey_time_field").fill("TIME")
+    page.get_by_test_id("param-base_time_field").fill("TIME")
+    page.get_by_test_id("param-base_value_field").fill("BASEMAG")
+    page.get_by_test_id("param-max_base_gap").fill("5")
+    expect(page.get_by_test_id("run-op")).to_be_enabled(timeout=10000)
+    page.get_by_test_id("run-op").click()
+    expect(page.get_by_test_id("layer-tree")).to_contain_text("diurnal corrected", timeout=120000)
+
+    page.get_by_text("← all operations").click()
+    page.get_by_test_id("op-geophysics.tie_line_levelling").click()
+    sel = page.get_by_test_id("input-survey")
+    sel.select_option(label=sel.locator("option", has_text="diurnal corrected").first.inner_text())
+    expect(page.get_by_test_id("run-op")).to_be_enabled(timeout=10000)
+    page.get_by_test_id("run-op").click()
+    expect(page.get_by_test_id("layer-tree")).to_contain_text("tie-line crossings", timeout=120000)
+    shot(page, "g4_levelling")
+
+    ds = c.get(f"/api/projects/{pid}/datasets").json()
+    lev = next(d for d in ds if d["name"].endswith("— levelled"))
+    g = lev["metadata"]["geophysics"]
+    rec = g["corrections"][-1]
+    assert [x["operation"] for x in g["corrections"]] == ["magnetics.diurnal", "geophysics.tie_line_levelling"]
+    assert g["corrections"][0]["time_kind"] == "datetime"
+    assert rec["tie_lines"] == ["9000", "9010", "9020", "9030"]
+    assert rec["crossings"]["after"]["rms"] < rec["crossings"]["before"]["rms"] / 20
+    # compare with the known field (formula in the truth file)
+    truth = _json.loads((SAMPLES / "synthetic_mag_levelling_truth.json").read_text())
+    x0, y0 = truth["x0"], truth["y0"]
+    rows, off = [], 0
+    while True:
+        page_ = c.get(f"/api/datasets/{lev['id']}/features", params={"offset": off, "limit": 5000, "geometry": True}).json()
+        rows += page_["features"]
+        off += 5000
+        if off >= page_["total"]:
+            break
+    df = pd.DataFrame([{"v": r["properties"]["TMI_DC_LEV"], "X": r["properties"]["X"], "Y": r["properties"]["Y"]} for r in rows]).dropna()
+    field = 23500 + 60 * np.exp(-((df.X - x0 - 2200) ** 2 + (df.Y - y0 - 1500) ** 2) / (2 * 450.0**2)) + 0.003 * (df.X - x0)
+    raw = pd.DataFrame([{"v": r["properties"]["TMI"], "X": r["properties"]["X"], "Y": r["properties"]["Y"]} for r in rows])
+    raw_field = 23500 + 60 * np.exp(-((raw.X - x0 - 2200) ** 2 + (raw.Y - y0 - 1500) ** 2) / (2 * 450.0**2)) + 0.003 * (raw.X - x0)
+    assert np.std(raw.v - raw_field) > 3  # nT: the raw data carry diurnal, offsets and drift
+    # Exact up to a constant and a gradient along the traverse lines (the documented gauge: the ties keep their
+    # regional gradient, which the crossings cannot observe); the gradient left is the tie offsets' own.
+    e = (df.v - field).to_numpy()
+    a = np.column_stack([np.ones(len(e)), (df.X - x0).to_numpy()])
+    coef, *_ = np.linalg.lstsq(a, e, rcond=None)
+    assert np.std(e - a @ coef) < 0.05  # noise is 0.02 nT
+    ties = truth["lines"]["tie"]
+    tie_x = np.array([500.0, 1500.0, 2500.0, 3500.0])
+    tie_off = np.array([ties[k]["offset_nT"] for k in ("9000", "9010", "9020", "9030")])
+    assert coef[1] == pytest.approx(np.polyfit(tie_x, tie_off, 1)[0], abs=2e-5)

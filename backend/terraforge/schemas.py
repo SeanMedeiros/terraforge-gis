@@ -39,6 +39,8 @@ class ImportRequest(BaseModel):
     y_field: str | None = None
     z_field: str | None = None
     delimiter: str | None = None
+    attribute_table: bool = Field(False, description="Delimited text without coordinates: import the rows as an attribute "
+                                  "table (no geometry), e.g. a base-station record or laboratory results")
 
 
 class DatasetUpdate(BaseModel):

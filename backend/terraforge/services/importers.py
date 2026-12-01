@@ -428,6 +428,32 @@ def write_cog(src_path: Path, dst: Path, assign_crs: CRS | None = None) -> None:
         )
 
 
+def import_attribute_table(db: Session, project: Project, path: Path, *, name: str | None, delimiter: str | None,
+                           upload_id: str) -> Dataset:
+    """Delimited text without coordinates, as a vector dataset whose rows have no geometry. The dataset carries the
+    project CRS only so that geometry added later by editing has one; with no coordinates nothing is assumed about them
+    (crs_origin "attribute_table")."""
+    sep = delimiter or (r"\s+" if path.suffix.lower() == ".xyz" else None)
+    try:
+        df = pd.read_csv(path, sep=sep, engine="python")
+    except Exception as exc:
+        raise ImportErrorTF(f"Could not read table: {exc}") from exc
+    if df.empty:
+        raise ImportErrorTF("The table has no rows")
+    crs = parse_crs(project.crs)
+    gdf = gpd.GeoDataFrame(df, geometry=[None] * len(df), crs=crs)
+    ds = Dataset(id=uuid.uuid4(), project_id=project.id, kind="vector", data_status="raw")
+    src_copy, sha = _preserve_original(path, ds.id)
+    ds.name = name or path.stem
+    ds.source_filename = path.name
+    ds.source_format = path.suffix.lower().lstrip(".")
+    ds.source_sha256 = sha
+    ds.source_path = rel_to_data(src_copy)
+    params = {"upload_id": upload_id, "file": path.name, "delimiter": delimiter, "attribute_table": True,
+              "crs_origin": "attribute_table"}
+    return _finish_vector(db, project, ds, gdf, crs, "attribute_table", params, {"attribute_table": True})
+
+
 def import_raster(
     db: Session,
     project: Project,
@@ -485,8 +511,10 @@ def import_from_upload(db: Session, project: Project, upload_id: str, req) -> Da
     if kind == "raster":
         return import_raster(db, project, path, name=req.name, assign_crs=req.assign_crs, upload_id=upload_id)
     if kind == "table":
+        if getattr(req, "attribute_table", False):
+            return import_attribute_table(db, project, path, name=req.name, delimiter=req.delimiter, upload_id=upload_id)
         if not req.x_field or not req.y_field:
-            raise ImportErrorTF("x_field and y_field are required for delimited text")
+            raise ImportErrorTF("x_field and y_field are required for delimited text (or import it as an attribute table)")
         return import_table(
             db, project, path, name=req.name, x_field=req.x_field, y_field=req.y_field, z_field=req.z_field,
             assign_crs=req.assign_crs, delimiter=req.delimiter, upload_id=upload_id,

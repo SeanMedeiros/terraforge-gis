@@ -6,7 +6,7 @@ Legend:
 - 🟡 partial (limits noted).
 - ⬜ not started.
 
-Last update: 2026-12-01 (session 24: minimum-curvature gridding).
+Last update: 2026-12-01 (session 25: diurnal correction and tie-line levelling).
 
 ## Phase 0–1 — Environment & architecture
 | Item | Status | Notes |
@@ -156,7 +156,10 @@ Last update: 2026-12-01 (session 24: minimum-curvature gridding).
 | Provenance: chain of operations, units and field carried by every grid | ✅ | |
 | Grid profiles above cross-sections | ✅ | |
 | Synthetic airborne survey + demo (QC, grid, RTP, section profile) | ✅ | |
-| Diurnal correction, tie-line levelling, IGRF computation, drape-to-level | ⬜ | |
+| Diurnal correction from a base-station record or a survey column (numeric, date-time or HH:MM:SS times; no extrapolation; datum recorded) | ✅ | exact on synthetic data; E2E with the sample base record imported as an attribute table |
+| Tie-line levelling: crossings, joint robust adjustment of line constants and traverse drifts, explicit gauge (tie level and along-line gradient kept), crossings layer, before/after statistics, QC flags carried over | ✅ | offsets and drifts recovered to < 0.005 nT up to the documented gauge; E2E crossing RMS 7.97 → 0.021 nT |
+| Attribute-table import (CSV without coordinates); date-time order fields | ✅ | |
+| Micro-levelling, lag/heading corrections, IGRF computation, drape-to-level, base-record filtering | ⬜ | |
 | Minimum-curvature gridding with tension (Briggs 1974; Smith & Wessel 1990) | ✅ | exact sparse solve; per-square block means; converges to the thin-plate spline at second order; beats Clough–Tocher on line data; validated through the API and E2E |
 | Minimum curvature above 400 000 nodes (iterative/multigrid solver); kriging gridding of survey data | ⬜ | larger grids: larger cell or gridding in parts |
 | QC flags honoured by default when gridding from the panel | ✅ | fixed: the panel had left "exclude flagged" off after QC; validation now warns when flagged records would be included |
