@@ -326,10 +326,11 @@ export function GeophysicsPanel() {
   const [gridChannel, setGridChannel] = useState<string | null>(null);
   useEffect(() => { setQcChannel(null); setGridChannel(null); }, [ds?.id]);
   const spacing = meta?.survey.line_spacing_m ?? null;
-  const [grid, setGrid] = useState<{ cell: number; method: 'cubic' | 'linear'; blank: string; exclude: boolean; log: boolean }>({ cell: spacing ? spacing / 4 : 25, method: 'cubic', blank: spacing ? String(spacing * 1.25) : '', exclude: true, log: false });
+  const [grid, setGrid] = useState<{ cell: number; method: 'cubic' | 'linear' | 'minimum_curvature'; tension: number; blank: string; exclude: boolean; log: boolean }>({ cell: spacing ? spacing / 4 : 25, method: 'cubic', tension: 0.25, blank: spacing ? String(spacing * 1.25) : '', exclude: true, log: false });
   useEffect(() => {
-    if (spacing) setGrid((g) => ({ ...g, cell: spacing / 4, blank: String(spacing * 1.25), exclude: !!qc }));
-    else if (meta?.method === 'gravity') setGrid((g) => ({ ...g, cell: 100, blank: '', method: 'linear', exclude: false }));
+    // "exclude" stays on by default: it only takes effect once a QC run exists for the channel (see the checkbox).
+    if (spacing) setGrid((g) => ({ ...g, cell: spacing / 4, blank: String(spacing * 1.25), exclude: true }));
+    else if (meta?.method === 'gravity') setGrid((g) => ({ ...g, cell: 100, blank: '', method: 'linear' }));
     setGrid((g) => ({ ...g, log: meta?.channel_kind === 'apparent_conductivity' || meta?.channel_kind === 'apparent_resistivity' }));
   }, [spacing, ds?.id, meta?.method]);
 
@@ -357,7 +358,7 @@ export function GeophysicsPanel() {
     if (!ds || !st.project) return;
     setBusy(true);
     try {
-      const params: Record<string, unknown> = { cell_size: grid.cell, method: grid.method, exclude_flagged: grid.exclude && (meta?.qc_by_channel ? !!meta.qc_by_channel[gridChannel ?? meta.channel] : !!qc), channel: gridChannel ?? undefined,
+      const params: Record<string, unknown> = { cell_size: grid.cell, method: grid.method, ...(grid.method === 'minimum_curvature' ? { tension: grid.tension } : {}), exclude_flagged: grid.exclude && (meta?.qc_by_channel ? !!meta.qc_by_channel[gridChannel ?? meta.channel] : !!qc), channel: gridChannel ?? undefined,
         transform: grid.log ? 'log10' : 'none' };
       if (grid.blank !== '') params.blank_distance = Number(grid.blank);
       const v = await api.validateJob(st.project.id, 'geophysics.grid', { survey: ds.id }, params);
@@ -436,7 +437,10 @@ export function GeophysicsPanel() {
                 {(meta.method === 'radiometrics' || meta.method === 'electromagnetics') && <Field label="Channel"><select value={gridChannel ?? meta.channel} onChange={(e) => setGridChannel(e.target.value)} data-testid="geo-grid-channel">{(meta.method === 'radiometrics' ? radioChannels(meta, ds) : emChannelFields(meta)).map((c) => <option key={c}>{c}</option>)}</select></Field>}
                 <div className="row gap wrap">
                   <Field label="Cell (m)"><input type="number" value={grid.cell} onChange={(e) => setGrid({ ...grid, cell: +e.target.value })} style={{ width: 70 }} data-testid="geo-cell" /></Field>
-                  <Field label="Method"><select value={grid.method} onChange={(e) => setGrid({ ...grid, method: e.target.value as 'cubic' | 'linear' })}><option value="cubic">Clough-Tocher cubic</option><option value="linear">Delaunay linear</option></select></Field>
+                  <Field label="Method"><select data-testid="grid-method" value={grid.method} onChange={(e) => setGrid({ ...grid, method: e.target.value as 'cubic' | 'linear' | 'minimum_curvature' })}><option value="cubic">Clough-Tocher cubic</option><option value="linear">Delaunay linear</option><option value="minimum_curvature">Minimum curvature (with tension)</option></select></Field>
+                  {grid.method === 'minimum_curvature' && (
+                    <Field label="Tension (0–1)" hint="0 = minimum curvature (smoothest, may overshoot); 1 = harmonic. 0.25 is usual for potential fields, 0.75 for topography."><input data-testid="grid-tension" type="number" min={0} max={1} step={0.05} value={grid.tension} onChange={(e) => setGrid({ ...grid, tension: Math.min(1, Math.max(0, Number(e.target.value) || 0)) })} /></Field>
+                  )}
                   <Field label="Blank beyond (m)"><input type="number" value={grid.blank} onChange={(e) => setGrid({ ...grid, blank: e.target.value })} style={{ width: 70 }} /></Field>
                 </div>
                 <label className="check small"><input type="checkbox" checked={grid.log} onChange={(e) => setGrid({ ...grid, log: e.target.checked })} data-testid="geo-grid-log" /> Interpolate log10(value) (positive quantities spanning decades)</label>

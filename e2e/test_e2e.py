@@ -699,6 +699,32 @@ def test_magnetics_workflow(page: Page):
     lin = c.get(f"/api/datasets/{rtp['id']}/lineage").json()
     assert {"geophysics.grid", "magnetics.reduction_to_pole"} <= {r["operation"] for r in lin["runs"]}
     shot(page, "g2_rtp_map")
+
+    # the same survey gridded by minimum curvature with tension
+    page.get_by_test_id("grid-method").select_option("minimum_curvature")
+    expect(page.get_by_test_id("grid-tension")).to_have_value("0.25")
+    page.get_by_test_id("geo-grid").click()
+    def mc_grid():
+        return next((d for d in c.get(f"/api/projects/{pid}/datasets").json()
+                     if (d["metadata"].get("geophysics") or {}).get("gridding", {}).get("method") == "minimum_curvature"), None)
+
+    deadline = time.time() + 120
+    while (mcg := mc_grid()) is None and time.time() < deadline:
+        page.wait_for_timeout(1000)
+    assert mcg is not None, "minimum-curvature grid not created"
+    info = mcg["metadata"]["geophysics"]["gridding"]["minimum_curvature"]
+    assert info["tension"] == 0.25 and info["max_misfit"] < 1e-6
+    cubic = next(d for d in c.get(f"/api/projects/{pid}/datasets").json()
+                 if (d["metadata"].get("geophysics") or {}).get("gridding", {}).get("method") == "cubic")
+    # QC ran before gridding: both grids must leave out the planted dummy (-99999) and spikes
+    assert cubic["metadata"]["geophysics"]["gridding"]["exclude_flagged"] is True
+    assert mcg["metadata"]["geophysics"]["gridding"]["exclude_flagged"] is True
+    a, b = c.get(f"/api/datasets/{mcg['id']}/stats").json(), c.get(f"/api/datasets/{cubic['id']}/stats").json()
+    band = lambda st: st["bands"][0] if "bands" in st else st[0]  # noqa: E731
+    for st_ in (a, b):
+        assert 23300 < band(st_)["min"] and band(st_)["max"] < 23700  # synthetic TMI around 23 500 nT
+    assert abs(band(a)["mean"] - band(b)["mean"]) < 2  # nT: both grids describe the same field
+    shot(page, "g3_mincurv_grid")
     page.get_by_test_id("tb-save").click()
     expect(page.get_by_test_id("toast-success").last).to_contain_text("saved")
 

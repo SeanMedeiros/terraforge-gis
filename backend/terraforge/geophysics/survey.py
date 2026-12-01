@@ -226,4 +226,26 @@ def grid_points(x, y, v, spec: GridSpec, method: str = "linear", blank_distance:
     return z
 
 
-__all__ = ["SurveyError", "fourth_difference", "qc_lines", "GridSpec", "grid_spec", "grid_points"]
+def mask_grid(x, y, z: np.ndarray, spec: GridSpec, blank_distance: float | None) -> np.ndarray:
+    """NoData outside the convex hull of the samples and, if given, beyond `blank_distance` from the nearest sample: the
+    same mask the Delaunay methods produce, applied to a grid computed over the whole rectangle."""
+    from scipy.spatial import Delaunay
+
+    x, y = np.asarray(x, dtype=float), np.asarray(y, dtype=float)
+    ok = np.isfinite(x) & np.isfinite(y)
+    pts = np.unique(np.round(np.column_stack([x[ok], y[ok]]), 6), axis=0)
+    GX, GY = np.meshgrid(spec.xs, spec.ys)
+    q = np.column_stack([GX.ravel(), GY.ravel()])
+    z = np.array(z, dtype=float, copy=True)
+    try:
+        outside = Delaunay(pts).find_simplex(q) < 0
+    except Exception as exc:  # noqa: BLE001 - Qhull raises its own error type for degenerate input
+        raise SurveyError(f"Cannot build the convex hull of the samples: {exc}") from exc
+    z[outside.reshape(z.shape)] = np.nan
+    if blank_distance is not None:
+        d, _ = cKDTree(pts).query(q, k=1)
+        z[(d > blank_distance).reshape(z.shape)] = np.nan
+    return z
+
+
+__all__ = ["SurveyError", "fourth_difference", "qc_lines", "GridSpec", "grid_spec", "grid_points", "mask_grid"]

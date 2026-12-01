@@ -2,6 +2,7 @@
 
 Implementation:
 - `backend/terraforge/geophysics/survey.py` (QC, gridding);
+- `backend/terraforge/geophysics/mincurv.py` (minimum curvature);
 - `backend/terraforge/geophysics/potential_field.py` (operators and analytic references);
 - `backend/terraforge/processing/geophysics.py` (processing operations);
 - `backend/terraforge/services/geophysics.py` (survey registration, QC runs, profiles).
@@ -60,6 +61,7 @@ The profile viewer shows the channel and its fourth difference along each line, 
 |---|---|
 | `linear` | Piecewise-linear interpolation on the Delaunay triangulation (Qhull) |
 | `cubic` | Clough–Tocher C¹ piecewise cubic on the same triangulation |
+| `minimum_curvature` | Minimum curvature (Briggs 1974) with tension (Smith & Wessel 1990); see below |
 
 - Grid nodes are cell centres, aligned to multiples of the cell size.
 - Exactly repeated positions are averaged.
@@ -71,7 +73,72 @@ The profile viewer shows the channel and its fourth difference along each line, 
 Validation: lines 50 m apart sampled every 10 m over an analytic sphere anomaly of 78 nT amplitude, gridded at
 25 m. The 99th percentile of the error is 0.28 % of the amplitude for `linear` and 0.02 % for `cubic`.
 
-Minimum-curvature and kriging gridding are **not implemented**.
+### Minimum curvature with tension
+
+Code: `backend/terraforge/geophysics/mincurv.py`.
+
+**Formulation.** The grid u minimises
+
+    E(u) = (1 − T) Σ (u_xx² + 2 u_xy² + u_yy²) + T Σ (u_x² + u_y²)
+
+with finite differences in grid units, subject to honouring the data.
+- T = 0 is the minimum-curvature surface of Briggs (1974).
+- 0 < T < 1 is the continuous-curvature spline in tension of Smith & Wessel (1990), who suggest T ≈ 0.25 for
+  potential-field data and T ≈ 0.75 for topography.
+- T = 1 is harmonic interpolation.
+
+In the interior of the grid the stationarity condition is the finite-difference form of
+(1 − T) ∇⁴u − T ∇²u = 0, as in those papers. At the grid edges the natural ("free plate") conditions of the energy
+apply. These differ from the edge conditions of Briggs and of GMT `surface`, so results agree away from the edges.
+
+**Data.**
+- The samples falling in one interpolation square (the square between four nodes) are averaged, position and value.
+  This is the usual "block mean" step.
+- Each mean is an exact constraint on the bilinear interpolation of the four surrounding nodes. Samples in the outer
+  half cell use the nearest square's interpolant, extrapolated; their positions are not moved.
+- Averaging per square, rather than per cell centred on a node, is deliberate. With per-node cells, a flight line
+  running halfway between two node rows put two nearly coincident means with different values in one square. The
+  exact constraints then forced spurious steep gradients, with overshoots of several percent of the range.
+
+**Solver.** The equality-constrained least-squares problem is solved directly, by sparse LU of the KKT system. The
+result therefore depends on no iteration count or convergence threshold, and the misfit at the constraints (about
+10⁻¹² of the range) is recorded in the grid metadata.
+
+**Size limit.** The direct factorisation needs memory growing somewhat faster than the number of nodes:
+
+| Nodes | Time | Peak memory (measured) |
+|---|---|---|
+| 40 000 | 1.5 s | 0.3 GB |
+| 160 000 | 10 s | 1.1 GB |
+| 490 000 | 53 s | 3.6 GB |
+
+The operation is limited to 400 000 nodes (for example 630 × 630). Larger areas need a larger cell, or gridding in
+parts. An iterative multigrid solver for larger grids is not implemented.
+
+**Masking.** Minimum curvature fills the whole rectangle. The result is then masked like the Delaunay methods: to the
+convex hull of the samples and, if given, to the blanking distance.
+
+**Outliers.** The method honours every block mean exactly and propagates oscillations from a bad value over a wide area.
+- Grid only after QC, with flagged records excluded (the default once QC has run).
+- Validation warns, with the number of flagged records, when they would be included.
+
+**Validation** (`backend/tests/test_mincurv.py`, synthetic data):
+- **Affine data** are reproduced exactly at every node (error < 10⁻⁹). The plane has zero curvature energy, so it is
+  the unique minimiser.
+- **Thin-plate spline:** with T = 0 and data far from the edges, the grid converges to the thin-plate spline computed
+  independently by SciPy (same energy on the infinite plane). The RMS difference falls from 0.33 % to 0.08 % of the
+  data range when the cell size is halved: second order.
+- **Line survey** (lines 200 m apart, 10 m sampling, 3 m position noise) over two Gaussian anomalies:
+  - minimum curvature (T = 0): RMS error 0.036 % and maximum error 0.42 % of the range;
+  - Clough–Tocher on the same data: 0.09 % and 1.1 %;
+  - no overshoot beyond the data range.
+- **Tension:** T = 1 exceeds the data range by less than 0.1 % of it.
+- **Through the API, analytic dipole** (lines 200 m apart, source 500 m deep):
+  - minimum curvature (T = 0.25): maximum error 3.1 % and RMS 0.13 % of the amplitude;
+  - Clough–Tocher on the same data: 3.0 % and 0.11 %;
+  - with lines this far apart, across-line sampling limits every method.
+
+Kriging (geostatistical) gridding of survey data is **not implemented**.
 
 ## Wavenumber-domain operators
 
@@ -142,6 +209,9 @@ continuation (< 1 %) against analytic grids.
 - Regional–residual separation is not unique.
 
 ## References
+
+- Briggs, I.C. (1974). Machine contouring using minimum curvature. *Geophysics* 39(1), 39–48.
+- Smith, W.H.F., Wessel, P. (1990). Gridding with continuous curvature splines in tension. *Geophysics* 55(3), 293–305.
 
 - Blakely, R.J. (1995). *Potential Theory in Gravity and Magnetic Applications*. Cambridge University Press, ch. 12.
 - Baranov, V. (1957). A new method for interpretation of aeromagnetic maps: pseudo-gravimetric anomalies.

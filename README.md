@@ -142,7 +142,7 @@
 - **Magnetics**:
   - Survey registration with explicit units, status, line and fiducial fields, survey information and field direction. IGRF is never guessed.
   - Line QC (dummies, range, fourth-difference spikes with a single-spike signature, gaps, coordinates); profile viewer.
-  - Delaunay linear and Clough–Tocher gridding with blanking; QC flags excluded.
+  - gridding: Delaunay linear, Clough–Tocher and minimum curvature with tension (Briggs; Smith & Wessel), with blanking; QC flags excluded.
   - Upward/downward continuation, vertical and horizontal derivatives, analytic signal, RTP/RTE (with remanence), regional–residual. All are validated against analytic sphere fields to < 0.2 %.
   - Grid profiles drawn above cross-sections.
 - **Web services**: OGC WMS, WMTS, WFS, OGC API (Features, Tiles, Maps) and STAC. A browser lists the layers from the capabilities. Layers can be added to the map; features and STAC assets can be imported with provenance. Plain XYZ tiles are also supported. All of this is optional; the application works fully offline ([docs/web-services.md](docs/web-services.md)).
@@ -204,7 +204,7 @@ Details: [docs/installation.md](docs/installation.md) · Development: [docs/deve
 
 | Suite | Command | Count |
 |---|---|---|
-| Backend (real PostGIS) | `cd backend && pytest` | 345 |
+| Backend (real PostGIS) | `cd backend && pytest` | 354 |
 | Frontend unit | `cd frontend && npm test` | 67 |
 | Browser end-to-end | `pytest e2e/` (server running; the multi-user test starts its own) | 22 workflows (GIS core, web services (OGC), geology, layouts, drillholes, downhole logs, drillhole editing, compositing, grade statistics, variography, block models, cross-sections, magnetics, gravity, resistivity/IP, radiometrics, seismic, electromagnetics, 3-D model, point clouds, raster tools, multi-user accounts and sharing); fails on any CSP violation |
 

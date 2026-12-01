@@ -6,7 +6,7 @@ Legend:
 - 🟡 partial (limits noted).
 - ⬜ not started.
 
-Last update: 2026-12-01 (session 23: OGC and STAC services).
+Last update: 2026-12-01 (session 24: minimum-curvature gridding).
 
 ## Phase 0–1 — Environment & architecture
 | Item | Status | Notes |
@@ -157,7 +157,9 @@ Last update: 2026-12-01 (session 23: OGC and STAC services).
 | Grid profiles above cross-sections | ✅ | |
 | Synthetic airborne survey + demo (QC, grid, RTP, section profile) | ✅ | |
 | Diurnal correction, tie-line levelling, IGRF computation, drape-to-level | ⬜ | |
-| Minimum-curvature / kriging gridding | ⬜ | |
+| Minimum-curvature gridding with tension (Briggs 1974; Smith & Wessel 1990) | ✅ | exact sparse solve; per-square block means; converges to the thin-plate spline at second order; beats Clough–Tocher on line data; validated through the API and E2E |
+| Minimum curvature above 400 000 nodes (iterative/multigrid solver); kriging gridding of survey data | ⬜ | larger grids: larger cell or gridding in parts |
+| QC flags honoured by default when gridding from the panel | ✅ | fixed: the panel had left "exclude flagged" off after QC; validation now warns when flagged records would be included |
 | Gravity survey registration (relative/absolute, height type, geoid N, base tie, calibration) | ✅ | refusals for incomplete drift information |
 | Drift correction (linear between base occupations, no extrapolation), repeat-station statistics | ✅ | exact recovery in tests |
 | WGS 84 normal gravity, 2nd-order free-air, atmospheric, Bouguer slab | ✅ | TR8350.2 constants, Somigliana original form |

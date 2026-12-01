@@ -73,6 +73,9 @@ def test_register_qc_profile_and_grid_sample_survey(client, project):
     lines = client.get(f"/api/datasets/{ds['id']}/geophysics/lines").json()
     assert len(lines) == 37 and lines[0]["median_spacing_m"] == pytest.approx(20.0)
 
+    r = client.post(f"/api/projects/{project['id']}/jobs/validate", json={"operation": "geophysics.grid", "inputs": {"survey": ds["id"]},
+                    "parameters": {"cell_size": 50, "method": "minimum_curvature", "exclude_flagged": False}})
+    assert r.json()["valid"] and any("will be INCLUDED" in w and "minimum curvature" in w for w in r.json()["warnings"])
     j = job(client, project, "geophysics.grid", {"survey": ds["id"]}, {"cell_size": 50, "method": "cubic", "blank_distance": 250})
     assert any("excluded" in w for w in j["warnings"])
     g = client.get(f"/api/datasets/{j['output_dataset_ids'][0]}").json()
@@ -145,3 +148,36 @@ def test_grid_and_operators_reproduce_analytic_fields(client, project, tmp_path)
     r = client.post(f"/api/projects/{project['id']}/jobs/validate",
                     json={"operation": "magnetics.reduction_to_pole", "inputs": {"grid": j["output_dataset_ids"][0]}, "parameters": {}})
     assert not r.json()["valid"] and "IGRF" in " ".join(r.json()["errors"])
+
+
+def test_minimum_curvature_grid_of_analytic_dipole(client, project, tmp_path):
+    """Line samples of an analytic dipole gridded by minimum curvature: compared with the exact field, chained into RTP,
+    parameters and solver details recorded in the grid metadata."""
+    src = (605000.0, 7795000.0, -500.0)
+    mom = pf.sphere_moment(250.0, 0.05, 23500.0)
+    rows = []
+    for li, y in enumerate(np.arange(7789000.0, 7801001.0, 200.0)):
+        xs = np.arange(599000.0, 611001.0, 20.0)
+        t = 23500 + pf.dipole_total_field_anomaly(xs, np.full_like(xs, y), 0.0, src, mom, FIELD, FIELD)
+        rows += [{"LINE": li, "FID": k, "X": x, "Y": y, "TMI": v} for k, (x, v) in enumerate(zip(xs, t))]
+    p = tmp_path / "synthetic_dipole_lines_200m.csv"
+    pd.DataFrame(rows).to_csv(p, index=False)
+    ds = import_csv(client, project, p)
+    assert client.put(f"/api/datasets/{ds['id']}/geophysics", json=REG | {"survey": {"line_spacing_m": 200}}).status_code == 200
+    j = job(client, project, "geophysics.grid", {"survey": ds["id"]},
+            {"cell_size": 50, "method": "minimum_curvature", "tension": 0.25, "exclude_flagged": False, "blank_distance": 300})
+    g = client.get(f"/api/datasets/{j['output_dataset_ids'][0]}").json()
+    mc = g["metadata"]["geophysics"]["gridding"]["minimum_curvature"]
+    assert mc["tension"] == 0.25 and mc["max_misfit"] < 1e-6 and mc["constraints"] > 1000
+    with rasterio.open(abs_from_data(_storage(g["id"]))) as s:
+        z = s.read(1, masked=True).filled(np.nan).astype(float)
+        X, Y = np.meshgrid(s.xy(0, np.arange(s.width))[0], np.array(s.xy(np.arange(s.height), 0)[1]))
+    inner = (np.abs(X - src[0]) < 3000) & (np.abs(Y - src[1]) < 3000)
+    truth = 23500 + pf.dipole_total_field_anomaly(X, Y, 0.0, src, mom, FIELD, FIELD)
+    amp = np.ptp(truth[inner])
+    err = np.abs(z - truth)[inner]
+    # Lines 200 m apart over a source 500 m deep: across-line sampling limits every method (Clough-Tocher: 3.0 % max,
+    # 0.11 % rms of the amplitude on these data; minimum curvature T = 0.25: 3.1 %, 0.13 %).
+    assert np.nanmax(err) < 0.04 * amp and np.sqrt(np.nanmean(err**2)) < 0.002 * amp
+    rtp = job(client, project, "magnetics.reduction_to_pole", {"grid": g["id"]}, {})
+    assert rtp["status"] == "succeeded"

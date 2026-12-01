@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 from pyproj import CRS
 from rasterio.transform import from_origin
 
+from ..geophysics import mincurv as mcv
 from ..geophysics import potential_field as pf
 from ..geophysics import survey as sv
 from ..models import Dataset
@@ -24,6 +25,9 @@ REF_BLAKELY = "Blakely, R.J. (1995). Potential Theory in Gravity and Magnetic Ap
 REF_ROEST = "Roest, W.R., Verhoef, J., Pilkington, M. (1992). Magnetic interpretation using the 3-D analytic signal. Geophysics 57(1), 116-125."
 REF_BARANOV = "Baranov, V. (1957). A new method for interpretation of aeromagnetic maps: pseudo-gravimetric anomalies. Geophysics 22(2), 359-383."
 REF_MACLEOD = "MacLeod, I.N., Jones, K., Dai, T.F. (1993). 3-D analytic signal in the interpretation of total magnetic field data at low magnetic latitudes. Exploration Geophysics 24, 679-688."
+REF_BRIGGS = "Briggs, I.C. (1974). Machine contouring using minimum curvature. Geophysics 39(1), 39-48."
+REF_SMITH_WESSEL = ("Smith, W.H.F., Wessel, P. (1990). Gridding with continuous curvature splines in tension. "
+                    "Geophysics 55(3), 293-305.")
 REF_QHULL = "Barber, C.B., Dobkin, D.P., Huhdanpaa, H. (1996). The Quickhull algorithm for convex hulls. ACM TOMS 22(4), 469-483."
 FFT_LIMITS = [
     "Wavenumber-domain operator: the grid is detrended, padded by even reflection and tapered; results within about one "
@@ -68,7 +72,11 @@ def _qc_for_channel(g: dict, channel: str | None) -> dict | None:
 
 class GridParams(BaseModel):
     cell_size: float = Field(..., gt=0, description="Grid cell size (m). Rule of thumb: 1/4 to 1/5 of the line spacing")
-    method: Literal["linear", "cubic"] = Field("cubic", description="Delaunay linear or Clough-Tocher cubic (no extrapolation)")
+    method: Literal["linear", "cubic", "minimum_curvature"] = Field(
+        "cubic", description="Delaunay linear, Clough-Tocher cubic, or minimum curvature (Briggs 1974; with tension, Smith & "
+                             "Wessel 1990)")
+    tension: float = Field(0.25, ge=0.0, le=1.0, description="Minimum curvature only: 0 = pure minimum curvature (smoothest, "
+                           "may overshoot), 1 = harmonic (practically no overshoot). Smith & Wessel suggest 0.25 for potential-field data")
     blank_distance: float | None = Field(None, gt=0, description="NoData beyond this distance from the nearest sample (m); default: none (convex hull only)")
     channel: str | None = Field(None, description="Channel to grid (default: the registered channel)")
     exclude_flagged: bool = Field(True, description="Leave out records flagged by the last QC run")
@@ -101,15 +109,22 @@ class GridOp(Operation):
     id = "geophysics.grid"
     title = "Grid survey data"
     category = "Geophysics"
-    description = "Interpolate a registered survey channel onto a regular grid (Delaunay linear or Clough-Tocher cubic), with blanking."
+    description = ("Interpolate a registered survey channel onto a regular grid: Delaunay linear, Clough-Tocher cubic, or "
+                   "minimum curvature with tension; with blanking.")
     inputs = [InputSpec("survey", "vector", "Registered geophysical survey (points)", ["Point"])]
     Params = GridParams
     output_kind = "raster"
-    references = [REF_QHULL, "Alfeld, P. (1984). A trivariate Clough-Tocher scheme for tetrahedral data. CAGD 1(2), 169-181."]
+    references = [REF_QHULL, "Alfeld, P. (1984). A trivariate Clough-Tocher scheme for tetrahedral data. CAGD 1(2), 169-181.",
+                  REF_BRIGGS, REF_SMITH_WESSEL]
     limitations = [
-        "No extrapolation outside the convex hull of the data.",
+        "No extrapolation outside the convex hull of the data (minimum curvature computes the whole rectangle and is then "
+        "masked to the hull, or to the blanking distance).",
         "Line-direction aliasing: anomalies narrower than the line spacing are not resolved by any gridding method.",
-        "Minimum-curvature and kriging gridding are not implemented.",
+        f"Minimum curvature is solved directly (sparse LU) up to {mcv.MAX_NODES:,} grid nodes, which needs about 3 GB of memory; "
+        "larger grids need a larger cell size or gridding in parts. Edge conditions are the natural ones of the curvature "
+        "energy, not those of GMT surface; results agree away from the grid edges.",
+        "Minimum curvature honours the block means of the samples in each grid square exactly; it does not smooth noise.",
+        "Kriging (geostatistical) gridding of survey data is not implemented.",
     ]
 
     def validate(self, inputs, params) -> list[str]:
@@ -121,11 +136,21 @@ class GridOp(Operation):
         if params.exclude_flagged and _qc_for_channel(g, params.channel or g.get("channel")) is None:
             raise OperationValidationError(f"exclude_flagged requires a QC run on channel {params.channel or g.get('channel')}; "
                                            "run QC on that channel or set exclude_flagged = false")
+        if not params.exclude_flagged:
+            qrec = _qc_for_channel(g, params.channel or g.get("channel")) or {}
+            n_flagged = len(qrec.get("flagged_ids") or [])
+            if n_flagged:
+                w.append(f"{n_flagged} record(s) flagged by QC on {params.channel or g.get('channel')} will be INCLUDED "
+                         "(dummies, spikes, out-of-range values)"
+                         + ("; minimum curvature honours every value exactly, so a single outlier distorts a wide area."
+                            if params.method == "minimum_curvature" else "."))
         ls = (g.get("survey") or {}).get("line_spacing_m")
         if ls and params.cell_size > ls / 2:
             w.append(f"Cell size {params.cell_size:g} m is more than half the line spacing ({ls:g} m).")
         if params.blank_distance is None:
             w.append("No blanking distance: interpolation spans every gap inside the convex hull of the data.")
+        if params.method != "minimum_curvature" and params.tension != 0.25:
+            w.append("Tension applies to minimum curvature only; it is ignored for this method.")
         return w
 
     def execute(self, ctx: ExecContext, params) -> list[Dataset]:
@@ -152,7 +177,15 @@ class GridOp(Operation):
         ctx.progress(0.1, f"Gridding {int(keep.sum())} samples")
         try:
             spec = sv.grid_spec(a["x"][keep], a["y"][keep], params.cell_size)
-            z = sv.grid_points(a["x"][keep], a["y"][keep], vals[keep], spec, params.method, params.blank_distance)
+            mc_info = None
+            if params.method == "minimum_curvature":
+                ctx.progress(0.15, f"Minimum curvature on {spec.nx} x {spec.ny} nodes (tension {params.tension:g})")
+                res = mcv.min_curvature(a["x"][keep], a["y"][keep], vals[keep], spec, params.tension)
+                z = sv.mask_grid(a["x"][keep], a["y"][keep], res.z, spec, params.blank_distance)
+                mc_info = {"tension": params.tension, "constraints": res.n_constraints, "max_misfit": res.max_misfit,
+                           "solver": "sparse LU of the KKT system (exact)"}
+            else:
+                z = sv.grid_points(a["x"][keep], a["y"][keep], vals[keep], spec, params.method, params.blank_distance)
             if params.transform == "log10":
                 z = np.power(10.0, z)
         except sv.SurveyError as exc:
@@ -162,7 +195,8 @@ class GridOp(Operation):
         ctx.progress(0.8, "Writing grid")
         units = _channel_units(g, a["channel"], g.get("units"))
         meta = {k: g.get(k) for k in ("method", "channel_kind", "field", "survey", "radiometrics")} | {"units": units,
-            "channel": a["channel"], "quantity": a["channel"], "gridding": params.model_dump() | {"n_samples": int(keep.sum())}}
+            "channel": a["channel"], "quantity": a["channel"], "gridding": params.model_dump() | {"n_samples": int(keep.sum())}
+            | ({"minimum_curvature": mc_info} if mc_info else {})}
         out = _write_grid(ctx, z, from_origin(spec.x0, spec.y1, spec.dx, spec.dx), ds.crs_wkt,
                           params.output_name or f"{ds.name} — {a['channel']} grid {params.cell_size:g} m",
                           f"{a['channel']} ({units})", self.id, params.model_dump(), [str(ds.id)], meta)
