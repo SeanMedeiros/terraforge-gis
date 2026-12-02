@@ -2,7 +2,7 @@
 
 **Open-source GIS for geology and geophysics.** A self-hosted web GIS (React + MapLibre, FastAPI + PostGIS + GDAL/PROJ) aimed at geological surveys, universities, consultancies and exploration teams.
 
-> Status: **v0.22 — GIS core (Phase 2), geological mapping, structural geology and map layouts (Phase 3), drillholes with downhole logs and editing, and geological cross-sections (Phase 4), magnetics, magnetic levelling, gravity, resistivity/IP, radiometrics, 2-D seismic display and electromagnetics (Phase 5), 3-D implicit geological modelling (Phase 6), lidar point clouds and raster tools (Phase 7), and production readiness (Phase 8): multi-user accounts with private projects and roles, an audit log, verified Docker Compose deployment, and checksummed backup/restore.** See [CHECKLIST.md](CHECKLIST.md) for the honest, per-feature status.
+> Status: **v0.23 (latest release: [v0.23.0](https://github.com/SeanMedeiros/terraforge-gis/releases/tag/v0.23.0); `main` also has IGRF-14, not yet released) — GIS core (Phase 2), geological mapping, structural geology and map layouts (Phase 3), drillholes with downhole logs and editing, and geological cross-sections (Phase 4), magnetics with diurnal correction, tie-line levelling and IGRF-14, gravity, resistivity/IP, radiometrics, 2-D seismic display and electromagnetics (Phase 5), 3-D implicit geological modelling (Phase 6), lidar point clouds and raster tools (Phase 7), and production readiness (Phase 8): multi-user accounts with private projects and roles, an audit log, verified Docker Compose deployment, and checksummed backup/restore.** See [CHECKLIST.md](CHECKLIST.md) for the honest, per-feature status.
 
 ![Demo project (synthetic data)](docs/img/demo-project.png)
 
@@ -48,7 +48,7 @@
 - **CRS**: EPSG search (from the PROJ database), a coordinate transformation tool that shows the PROJ pipeline and its accuracy, raster and vector **reprojection** (a true transformation, kept separate from CRS assignment), and export to any CRS.
 - **Processing engine**:
   - Asynchronous jobs with progress, validation, references and limitations.
-  - Operations: **hillshade, slope, aspect** (Horn 1981; validated against analytic surfaces), **raster reprojection**, **vector reprojection**.
+  - General operations: **hillshade, slope, aspect** (Horn 1981; validated against analytic surfaces), **raster reprojection**, **vector reprojection**; the method-specific operations are listed below.
   - Every run records its parameters, software and library versions, inputs and outputs. You can browse the lineage and export it as JSON.
 - **Export**: GeoPackage, GeoJSON (RFC 7946), FlatGeobuf, Shapefile (.zip, with a field-name mapping file so truncated names are never lost silently), CSV+WKT, and COG GeoTIFF.
 - **Geological mapping**:
@@ -206,9 +206,9 @@ Details: [docs/installation.md](docs/installation.md) · Development: [docs/deve
 
 | Suite | Command | Count |
 |---|---|---|
-| Backend (real PostGIS) | `cd backend && pytest` | 363 |
-| Frontend unit | `cd frontend && npm test` | 68 |
-| Browser end-to-end | `pytest e2e/` (server running; the multi-user test starts its own) | 23 workflows (GIS core, web services (OGC), geology, layouts, drillholes, downhole logs, drillhole editing, compositing, grade statistics, variography, block models, cross-sections, magnetics, gravity, resistivity/IP, radiometrics, seismic, electromagnetics, 3-D model, point clouds, raster tools, multi-user accounts and sharing); fails on any CSP violation |
+| Backend (real PostGIS) | `cd backend && pytest` | 375 |
+| Frontend unit | `cd frontend && npm test` | 71 |
+| Browser end-to-end | `pytest e2e/` (server running; the multi-user test starts its own) | 23 workflows (GIS core, web services (OGC), geology, layouts, drillholes, downhole logs, drillhole editing, compositing, grade statistics, variography, block models, cross-sections, magnetics, magnetic levelling and IGRF removal, gravity, resistivity/IP, radiometrics, seismic, electromagnetics, 3-D model, point clouds, raster tools, multi-user accounts and sharing); fails on any CSP violation |
 
 The scientific tests check numbers, not just that code runs. Examples:
 - The UTM central meridian on the equator must land at exactly (500000, 10000000).
@@ -216,6 +216,7 @@ The scientific tests check numbers, not just that code runs. Examples:
 - Hillshade on flat ground must equal sin(altitude).
 - A geodesic meridian arc must match its reference value to 1 cm.
 - Exported coordinates must equal the source to 1e-9.
+- IGRF-14 must match the IAGA/BGS reference Fortran program to 0.02 nT at 81 points from 1900 to 2030.
 
 ## Documentation
 
@@ -223,4 +224,4 @@ The scientific tests check numbers, not just that code runs. Examples:
 
 ## License
 
-Copyright 2026 Sean Carlos Medeiros Souza. Licensed under Apache-2.0. See [LICENSE](LICENSE), [NOTICE](NOTICE), [docs/licensing.md](docs/licensing.md) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Sample data: CC0-1.0, synthetic.
+Copyright 2026 Sean Carlos Medeiros Souza. Licensed under Apache-2.0. See [LICENSE](LICENSE), [NOTICE](NOTICE), [docs/licensing.md](docs/licensing.md) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Sample data: CC0-1.0, synthetic. Bundled IGRF-14 coefficients: IAGA, CC BY 4.0 (see THIRD_PARTY_NOTICES.md).
