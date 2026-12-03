@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { LayoutAnnotation, LayoutDoc } from '../api/types';
 import { ELEMENT_LABEL, MIN_SIZE, annotationBox, clampRect, type ElementKey } from '../layout/compose';
 import type { Rect } from '../layout/geometry';
-import { niceScale } from '../layout/geometry';
+import { niceScale, snapRect, type Guide } from '../layout/geometry';
 import { defaultSources, exportPdf, exportPng, exportSvg, renderLayout, type RenderResult } from '../layout/render';
 import { mapHolder } from '../map/mapHolder';
 import { newId, useStore } from '../store/store';
@@ -68,6 +68,7 @@ export function LayoutComposer({ payload, onClose }: { payload?: { layoutId?: st
   const [arrange, setArrange] = useState(true);
   const visible: Record<ElementKey, boolean> = {
     frame: true, title: true, legend: L.show.legend, info: true, northArrow: L.show.northArrow, scaleBar: L.show.scaleBar,
+    inset: !!L.show.inset,
   };
   const addAnnotation = () => {
     const pg = preview?.page ?? { w: 420, h: 297 };
@@ -146,7 +147,13 @@ export function LayoutComposer({ payload, onClose }: { payload?: { layoutId?: st
               <label key={k} className="check"><input type="checkbox" checked={L.show[k]} onChange={(e) => set({ show: { ...L.show, [k]: e.target.checked } })} /> {({ legend: 'Legend (visible layers)', northArrow: 'North arrow', scaleBar: 'Scale bar', crsInfo: 'Scale, CRS and grid information' })[k]}</label>
             ))}
             <label className="check"><input type="checkbox" checked={L.grid.show} onChange={(e) => set({ grid: { ...L.grid, show: e.target.checked } })} data-testid="grid-show" /> Coordinate grid</label>
+            <label className="check"><input type="checkbox" checked={!!L.show.inset} onChange={(e) => set({ show: { ...L.show, inset: e.target.checked } })} data-testid="inset-show" /> Location map (inset)</label>
           </div>
+          {L.show.inset && (
+            <Field label="Location map scale 1: (empty = automatic)" hint="The same layers as the map frame, at a smaller scale; the frame's extent is outlined in red">
+              <input type="number" min={100} value={L.inset?.scale ?? ''} onChange={(e) => set({ inset: { scale: e.target.value ? Number(e.target.value) : null } })} data-testid="inset-scale" />
+            </Field>
+          )}
           {L.grid.show && (
             <div className="row gap">
               <Field label="Grid CRS"><button className="btn" onClick={() => setGridCrsOpen(!gridCrsOpen)}>{L.grid.crs}</button></Field>
@@ -186,7 +193,7 @@ export function LayoutComposer({ payload, onClose }: { payload?: { layoutId?: st
   );
 }
 
-type Drag = { key: string; mode: 'move' | 'resize'; start: [number, number]; orig: Rect; cur: Rect } | null;
+type Drag = { key: string; mode: 'move' | 'resize'; start: [number, number]; orig: Rect; cur: Rect; guides: Guide[] } | null;
 
 /** Boxes over the preview, in page millimetres scaled to the preview's width. */
 function ArrangeOverlay({ page, rects, visible, annotations, onRect, onAnnotation }: {
@@ -200,7 +207,7 @@ function ArrangeOverlay({ page, rects, visible, annotations, onRect, onAnnotatio
     e.preventDefault();
     e.stopPropagation();
     (e.target as Element).setPointerCapture(e.pointerId);
-    setDrag({ key, mode, start: [e.clientX, e.clientY], orig, cur: orig });
+    setDrag({ key, mode, start: [e.clientX, e.clientY], orig, cur: orig, guides: [] });
   };
   const move = (e: React.PointerEvent) => {
     if (!drag) return;
@@ -210,11 +217,16 @@ function ArrangeOverlay({ page, rects, visible, annotations, onRect, onAnnotatio
     const o = drag.orig;
     const raw = drag.mode === 'move' ? { ...o, x: o.x + dx, y: o.y + dy } : { ...o, w: o.w + dx, h: o.h + dy };
     const min = (MIN_SIZE as Record<string, [number, number]>)[drag.key] ?? [3, 3];
-    setDrag({ ...drag, cur: clampRect(raw, page, min) });
+    // Alignment guides: snap to the edges and centres of the other elements and of the page (2 mm), unless Alt is held
+    const others = (Object.keys(rects) as ElementKey[]).filter((key) => visible[key] && key !== drag.key).map((key) => rects[key]);
+    const snapped = e.altKey ? { rect: raw, guides: [] } : snapRect(raw, others, page, drag.mode);
+    setDrag({ ...drag, cur: clampRect(snapped.rect, page, min), guides: snapped.guides });
   };
   const end = () => {
     if (!drag) return;
-    const r = { x: Math.round(drag.cur.x), y: Math.round(drag.cur.y), w: Math.round(drag.cur.w), h: Math.round(drag.cur.h) };
+    // Snapped positions are kept to 0.1 mm (aligned edges may fall between whole millimetres); free moves to 1 mm
+    const q = (v: number) => (drag.guides.length ? Math.round(v * 10) / 10 : Math.round(v));
+    const r = { x: q(drag.cur.x), y: q(drag.cur.y), w: q(drag.cur.w), h: q(drag.cur.h) };
     const moved = JSON.stringify(r) !== JSON.stringify(drag.orig);
     if (moved) {
       if (drag.key.startsWith('annot:')) onAnnotation(drag.key.slice(6), r.x, r.y);
@@ -238,6 +250,10 @@ function ArrangeOverlay({ page, rects, visible, annotations, onRect, onAnnotatio
     <div ref={ref} className="arrange-overlay" onPointerMove={move} onPointerUp={end} onPointerCancel={end} data-testid="arrange-overlay">
       {(Object.keys(rects) as ElementKey[]).filter((key) => visible[key]).map((key) => box(key, rects[key], ELEMENT_LABEL[key], true))}
       {annotations.map((a) => box(`annot:${a.id}`, annotationBox(a), 'Text', false))}
+      {drag?.guides.map((g, i) => (
+        <div key={i} className={`arrange-guide ${g.axis}`} data-testid="arrange-guide"
+          style={g.axis === 'x' ? { left: g.at * k(), top: 0, bottom: 0 } : { top: g.at * k(), left: 0, right: 0 }} />
+      ))}
     </div>
   );
 }

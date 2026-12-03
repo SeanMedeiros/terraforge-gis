@@ -1,5 +1,5 @@
 import type { LayoutDoc } from '../api/types';
-import { crossingsX, crossingsY, formatGridValue, scaleBar, wrap, type Rect, type Template } from './geometry';
+import { crossingsX, crossingsY, formatGridValue, niceScale, scaleBar, wrap, type Rect, type Template } from './geometry';
 import type { LegendGroup, LegendSymbol } from './legend';
 
 export interface GridData {
@@ -21,6 +21,8 @@ export interface ComposeInput {
   software: string;
   synthetic: boolean;
   warnings: string[];
+  /** Location map: image, the main frame's outline in inset millimetres [x0, y0, x1, y1], and its scale. */
+  inset?: { image: string; box: [number, number, number, number]; scale: number } | null;
 }
 
 const FONT = 'Helvetica, Arial, sans-serif';
@@ -68,13 +70,32 @@ function patternTile(id: string, wMm: number, hMm: number): string {
   return patternCache[k];
 }
 
-export type ElementKey = 'frame' | 'title' | 'legend' | 'info' | 'northArrow' | 'scaleBar';
+export type ElementKey = 'frame' | 'title' | 'legend' | 'info' | 'northArrow' | 'scaleBar' | 'inset';
 export const ELEMENT_LABEL: Record<ElementKey, string> = {
   frame: 'Map frame', title: 'Title', legend: 'Legend', info: 'Information', northArrow: 'North arrow', scaleBar: 'Scale bar',
+  inset: 'Location map',
 };
 export const MIN_SIZE: Record<ElementKey, [number, number]> = {
-  frame: [30, 30], title: [20, 8], legend: [20, 15], info: [20, 8], northArrow: [5, 10], scaleBar: [25, 8],
+  frame: [30, 30], title: [20, 8], legend: [20, 15], info: [20, 8], northArrow: [5, 10], scaleBar: [25, 8], inset: [20, 15],
 };
+
+/** Default location-map rectangle: lower-left corner inside the map frame, about a quarter of its width. */
+export function defaultInsetRect(frame: Rect): Rect {
+  const w = Math.round(Math.max(30, Math.min(frame.w * 0.26, 90)));
+  const h = Math.round(w * 0.75);
+  return { x: frame.x + 3, y: frame.y + frame.h - h - 3, w, h };
+}
+
+/** Effective location-map rectangle (needed before the inset is rendered). */
+export function insetRect(L: LayoutDoc, t: Template): Rect {
+  const o = L.items?.inset;
+  return o ? clampRect(o, t.page, MIN_SIZE.inset) : defaultInsetRect(frameRect(L, t));
+}
+
+/** Automatic location-map scale: the main frame spans about a fifth of the inset's width. */
+export function autoInsetScale(scale: number, frameW: number, insetW: number): number {
+  return niceScale(scale * (frameW / insetW) * 5);
+}
 
 export interface Composed { svg: string; rects: Record<ElementKey, Rect>; warnings: string[] }
 
@@ -146,12 +167,14 @@ export function layoutRects(c: ComposeInput): Record<ElementKey, Rect> {
     info: { x: ic.x, y: iy + graphicsH, w: ic.w, h: textH },
     northArrow: { x: ic.x + 2, y: iy, w: 10, h: 24 },
     scaleBar: { x: ic.x + (L.show.northArrow ? 18 : 2), y: iy + 3, w: Math.min(70, ic.w - 4) + 12, h: 10 },
+    inset: { x: 0, y: 0, w: 0, h: 0 },
   };
   const out = {} as Record<ElementKey, Rect>;
   for (const k of Object.keys(def) as ElementKey[]) {
     const o = L.items?.[k];
     out[k] = o ? clampRect(o, t.page, MIN_SIZE[k]) : def[k];
   }
+  if (!L.items?.inset) out.inset = defaultInsetRect(out.frame);
   return out;
 }
 
@@ -190,6 +213,31 @@ export function composeLayout(c: ComposeInput): Composed {
     parts.push(`<g clip-path="url(#frameclip)">${lines.join('')}</g>`, ...labels);
   }
   parts.push(`<rect x="${n(f.x)}" y="${n(f.y)}" width="${n(f.w)}" height="${n(f.h)}" fill="none" stroke="#1d1d1d" stroke-width="0.4"/>`);
+
+  // ---- location (inset) map: same layers at a smaller scale, the main frame's extent outlined in red
+  if (L.show.inset && c.inset) {
+    const r = R.inset;
+    const [bx0, by0, bx1, by1] = c.inset.box;
+    const bw = bx1 - bx0;
+    const bh = by1 - by0;
+    parts.push('<g data-element="inset">',
+      `<defs><clipPath id="insetclip"><rect x="${n(r.x)}" y="${n(r.y)}" width="${n(r.w)}" height="${n(r.h)}"/></clipPath></defs>`,
+      `<rect x="${n(r.x)}" y="${n(r.y)}" width="${n(r.w)}" height="${n(r.h)}" fill="#ffffff"/>`,
+      `<image x="${n(r.x)}" y="${n(r.y)}" width="${n(r.w)}" height="${n(r.h)}" preserveAspectRatio="none" href="${c.inset.image}"/>`);
+    if (bw >= 1 && bh >= 1) {
+      parts.push(`<rect data-role="extent" clip-path="url(#insetclip)" x="${n(r.x + bx0)}" y="${n(r.y + by0)}" width="${n(bw)}" height="${n(bh)}" fill="none" stroke="#d01c1c" stroke-width="0.45"/>`);
+    } else {  // frame too small to outline at this scale: a cross marks its centre
+      const cx = r.x + (bx0 + bx1) / 2;
+      const cy = r.y + (by0 + by1) / 2;
+      parts.push(`<path data-role="extent" d="M${n(cx - 2)},${n(cy)} L${n(cx + 2)},${n(cy)} M${n(cx)},${n(cy - 2)} L${n(cx)},${n(cy + 2)}" stroke="#d01c1c" stroke-width="0.45"/>`);
+    }
+    const lab = `Location · 1:${Math.round(c.inset.scale).toLocaleString('en-US').replace(/,/g, ' ')}`;
+    parts.push(`<rect x="${n(r.x + 0.6)}" y="${n(r.y + r.h - 3.6)}" width="${n(Math.min(r.w - 1.2, lab.length * 1.05 + 1.2))}" height="3" fill="#ffffff" fill-opacity="0.85"/>`,
+      text(r.x + 1.2, r.y + r.h - 1.4, lab, 1.9, { fill: '#1d1d1d' }),
+      `<rect x="${n(r.x)}" y="${n(r.y)}" width="${n(r.w)}" height="${n(r.h)}" fill="none" stroke="#1d1d1d" stroke-width="0.35"/>`, '</g>');
+    if (bw > 0.9 * r.w || bh > 0.9 * r.h) warnings.push('The location map barely shows more than the map frame: give it a smaller scale (a larger 1:N).');
+    if (c.inset.scale <= L.scale) warnings.push('The location map is not at a smaller scale than the map frame.');
+  }
 
   // ---- north arrow (drawn for a 10 × 24 mm box, scaled to its rectangle's height)
   const info: string[] = [];

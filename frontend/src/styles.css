@@ -344,3 +344,8 @@ tr.selected td { background: #e5dbff; }
 
 /* a fieldset used only to disable a group of inputs: no border, padding or margin of its own */
 fieldset.plain { border: 0; padding: 0; margin: 0; min-width: 0; }
+
+/* alignment guides in the layout composer */
+.arrange-guide { position: absolute; pointer-events: none; z-index: 5; }
+.arrange-guide.x { width: 0; border-left: 1px dashed #e0007a; }
+.arrange-guide.y { height: 0; border-top: 1px dashed #e0007a; }

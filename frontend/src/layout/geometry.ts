@@ -118,3 +118,37 @@ export function wrap(text: string, widthMm: number, fontMm: number): string[] {
   }
   return lines;
 }
+
+export interface Guide { axis: 'x' | 'y'; at: number }
+
+/**
+ * Snap a rectangle being moved (all edges and the centre) or resized (right and bottom edges) to the edges and centres of
+ * other rectangles and of the page, when within `tol` millimetres. Returns the snapped rectangle and the guide lines that
+ * caught it (vertical guides: axis 'x' at a page x; horizontal: axis 'y').
+ */
+export function snapRect(r: Rect, others: Rect[], page: { w: number; h: number }, mode: 'move' | 'resize', tol = 2): { rect: Rect; guides: Guide[] } {
+  const targetsX = [0, page.w / 2, page.w, ...others.flatMap((o) => [o.x, o.x + o.w / 2, o.x + o.w])];
+  const targetsY = [0, page.h / 2, page.h, ...others.flatMap((o) => [o.y, o.y + o.h / 2, o.y + o.h])];
+  const best = (cands: { v: number }[], targets: number[]) => {
+    let pick: { d: number; shift: number; at: number } | null = null;
+    for (const c of cands) for (const t of targets) {
+      const d = Math.abs(t - c.v);
+      if (d <= tol && (!pick || d < pick.d)) pick = { d, shift: t - c.v, at: t };
+    }
+    return pick;
+  };
+  const out = { ...r };
+  const guides: Guide[] = [];
+  if (mode === 'move') {
+    const bx = best([{ v: r.x }, { v: r.x + r.w / 2 }, { v: r.x + r.w }], targetsX);
+    if (bx) { out.x = r.x + bx.shift; guides.push({ axis: 'x', at: bx.at }); }
+    const by = best([{ v: r.y }, { v: r.y + r.h / 2 }, { v: r.y + r.h }], targetsY);
+    if (by) { out.y = r.y + by.shift; guides.push({ axis: 'y', at: by.at }); }
+  } else {
+    const bx = best([{ v: r.x + r.w }], targetsX);
+    if (bx && r.w + bx.shift > 0) { out.w = r.w + bx.shift; guides.push({ axis: 'x', at: bx.at }); }
+    const by = best([{ v: r.y + r.h }], targetsY);
+    if (by && r.h + by.shift > 0) { out.h = r.h + by.shift; guides.push({ axis: 'y', at: by.at }); }
+  }
+  return { rect: out, guides };
+}

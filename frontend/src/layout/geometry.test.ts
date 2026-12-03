@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { metersPerPixel } from '../utils/geo';
 import {
   CSS_PX_M, crossingsY, formatGridValue, mercatorScaleVariation, niceScale, scaleBar, template, wrap, zoomForPrintScale,
+  snapRect,
 } from './geometry';
 
 describe('print scale', () => {
@@ -61,5 +62,28 @@ describe('grid labels and template', () => {
   });
   it('wraps text', () => {
     expect(wrap('aaa bbb ccc ddd', 10, 3).length).toBeGreaterThan(1);
+  });
+});
+
+describe('alignment guides (snapRect)', () => {
+  const page = { w: 420, h: 297 };
+  const other = { x: 100, y: 50, w: 80, h: 40 };
+  it('snaps a moved box edge, centre or page centre within the tolerance and reports the guide', () => {
+    const a = snapRect({ x: 101.4, y: 120, w: 30, h: 20 }, [other], page, 'move');
+    expect(a.rect.x).toBeCloseTo(100, 9);
+    expect(a.guides).toContainEqual({ axis: 'x', at: 100 });
+    const c = snapRect({ x: 124.2, y: 120, w: 30, h: 20 }, [other], page, 'move'); // centre 139.2 -> 140
+    expect(c.rect.x + c.rect.w / 2).toBeCloseTo(140, 9);
+    const p = snapRect({ x: 10, y: 137.6, w: 30, h: 20 }, [], page, 'move'); // centre 147.6 -> page centre 148.5
+    expect(p.rect.y + p.rect.h / 2).toBeCloseTo(148.5, 9);
+    expect(p.guides).toEqual([{ axis: 'y', at: 148.5 }]);
+  });
+  it('leaves boxes alone beyond the tolerance and resizes only the right and bottom edges', () => {
+    const far = snapRect({ x: 104, y: 120, w: 30, h: 21 }, [other], page, 'move');
+    expect(far.rect).toEqual({ x: 104, y: 120, w: 30, h: 21 });
+    expect(far.guides).toEqual([]);
+    const rs = snapRect({ x: 20, y: 10, w: 81, h: 38.5 }, [other], page, 'resize'); // right 101 -> 100, bottom 48.5 -> 50
+    expect(rs.rect).toEqual({ x: 20, y: 10, w: 80, h: 40 });
+    expect(rs.guides.length).toBe(2);
   });
 });

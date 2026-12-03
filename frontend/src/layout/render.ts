@@ -4,7 +4,7 @@ import { api } from '../api/client';
 import type { LayoutDoc } from '../api/types';
 import { patternSwatchDataUrl } from '../map/geoSymbols';
 import { effectiveLayers, useStore } from '../store/store';
-import { composeLayout, frameRect, setPatternFactory, type ElementKey, type GridData } from './compose';
+import { autoInsetScale, composeLayout, frameRect, insetRect, setPatternFactory, type ElementKey, type GridData } from './compose';
 import { mercatorScaleVariation, template, type Rect } from './geometry';
 import { buildLegend } from './legend';
 import { printableStyle, renderMap } from './mapRender';
@@ -20,7 +20,19 @@ export async function renderLayout(layout: LayoutDoc, dpi: number, format: 'png'
   const fr = frameRect(layout, t);
   const map = await renderMap({ style: printableStyle(), widthMm: fr.w, heightMm: fr.h, dpi, center: layout.center, scale: layout.scale, format });
   const warnings = [...map.warnings];
+  let insetMap: Awaited<ReturnType<typeof renderMap>> | null = null;
   try {
+    let inset = null;
+    if (layout.show.inset) {
+      const ir = insetRect(layout, t);
+      const scale = layout.inset?.scale || autoInsetScale(layout.scale, fr.w, ir.w);
+      insetMap = await renderMap({ style: printableStyle(), widthMm: ir.w, heightMm: ir.h, dpi: Math.min(dpi, 300), center: layout.center, scale, format });
+      warnings.push(...insetMap.warnings.map((w) => `Location map: ${w}`));
+      const [w, s, e, nth] = map.bounds;
+      const [x0, y0] = insetMap.toFrameMm(w, nth);
+      const [x1, y1] = insetMap.toFrameMm(e, s);
+      inset = { image: insetMap.dataUrl, box: [x0, y0, x1, y1] as [number, number, number, number], scale };
+    }
     let grid: GridData | null = null;
     if (layout.grid.show) {
       try {
@@ -42,12 +54,13 @@ export async function renderLayout(layout: LayoutDoc, dpi: number, format: 'png'
       scaleVariation: mercatorScaleVariation(layout.center[1], map.latTop, map.latBottom),
       projectCrs: st.project?.crs ?? '',
       software: `Produced with TerraForge GIS ${health?.version ?? ''} on ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC · map frame ${map.effectiveDpi} dpi${format === 'jpeg' ? ' (JPEG q95)' : ''}`,
-      synthetic, warnings,
+      synthetic, warnings, inset,
     });
     warnings.push(...comp.warnings);
     return { svg: comp.svg, warnings, effectiveDpi: map.effectiveDpi, page: t.page, rects: comp.rects };
   } finally {
     map.dispose();
+    insetMap?.dispose();
   }
 }
 

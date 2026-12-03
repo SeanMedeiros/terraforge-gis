@@ -99,7 +99,9 @@ Last update: 2026-12-01 (session 25: diurnal correction and tie-line levelling).
 | Export SVG / PDF / PNG | ✅ | E2E downloads checked (%PDF, PNG signature) |
 | Layouts saved in the project | ✅ | E2E: reopened after reload |
 | Free element positioning: move/resize frame, title, legend, information, north arrow, scale bar (1 mm snap, kept on page); text annotations (pt, bold, colour, rotation); reset to template; stored in the project | ✅ | unit tests on rectangles/fit/overflow; E2E: legend dragged, frame shrunk with grid still 40.0 mm at 1:25 000, annotation exported and persisted |
-| Inset maps, atlas, alignment guides | ⬜ | |
+| Location (inset) map: same layers at a smaller (entered or automatic) scale, frame extent outlined | ✅ | unit tests on placement/outline/warnings; E2E: at 1:250 000 the outline is frame width / 10 (0.5 %) |
+| Alignment guides: snapping to other elements' and the page's edges/centres (2 mm), guide lines, Alt to disable | ✅ | unit tests (move/resize/tolerance); E2E: inset snapped to the frame edge to 0.05 mm |
+| Multi-page atlas; separate layer selection for the location map | ⬜ | |
 | Stratigraphic colour tables, overturned-bedding symbol | ⬜ | |
 
 ## Phase 4 — Drillholes (part 1) and cross-sections (part 2)

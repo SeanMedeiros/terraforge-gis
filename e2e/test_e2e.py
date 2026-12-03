@@ -414,6 +414,40 @@ def test_layout_composer_exports(page: Page):
     assert gaps and all(abs(g - 40.0) < 0.15 for g in gaps), gaps  # the scale is unchanged by the smaller frame
     (OUT / "layout_arranged.svg").write_text(svg2)
 
+    # Location (inset) map at 1:250 000: the main frame's outline is 25 000 / 250 000 of the frame's size
+    page.get_by_test_id("inset-show").check()
+    page.get_by_test_id("inset-scale").fill("250000")
+    page.get_by_test_id("layout-refresh").click()
+    expect(page.get_by_test_id("layout-refresh")).to_be_enabled(timeout=60000)
+    expect(page.get_by_test_id("arrange-inset")).to_be_visible()
+    shot(page, "l1c_layout_inset")
+    with page.expect_download(timeout=120000) as d:
+        page.get_by_test_id("export-svg").click()
+    svg3 = Path(d.value.path()).read_text()
+    ins = svg3[svg3.index('<g data-element="inset">'):]
+    ins = ins[:ins.index("</g>")]
+    ext = re.search(r'data-role="extent"[^>]* width="([^"]+)" height="([^"]+)"', ins)
+    fw = frame_width(svg3)
+    assert ext and abs(float(ext.group(1)) - fw / 10) < 0.005 * fw / 10 + 0.05, (ext.group(1) if ext else None, fw)
+    assert "Location · 1:250 000" in ins and "<image" in ins
+    (OUT / "layout_inset.svg").write_text(svg3)
+
+    # Alignment guides: drag the location map 3 mm left; it snaps to the map frame's left edge (tolerance 2 mm)
+    px_mm = page.get_by_test_id("arrange-overlay").bounding_box()["width"] / 420.0  # A3 landscape
+    ib = page.get_by_test_id("arrange-inset").bounding_box()
+    page.mouse.move(ib["x"] + ib["width"] / 2, ib["y"] + ib["height"] / 2)
+    page.mouse.down()
+    page.mouse.move(ib["x"] + ib["width"] / 2 - 3.6 * px_mm, ib["y"] + ib["height"] / 2, steps=6)
+    expect(page.get_by_test_id("arrange-guide").first).to_be_visible()
+    page.mouse.up()
+    expect(page.get_by_test_id("layout-refresh")).to_be_enabled(timeout=60000)
+    with page.expect_download(timeout=120000) as d:
+        page.get_by_test_id("export-svg").click()
+    svg4 = Path(d.value.path()).read_text()
+    frame_x = float(re.search(r'<image x="([^"]+)"', svg4).group(1))
+    inset_x = float(re.search(r'<g data-element="inset">.*?<image x="([^"]+)"', svg4, re.S).group(1))
+    assert abs(inset_x - frame_x) < 0.051, (inset_x, frame_x)
+
     with page.expect_download(timeout=180000) as d:
         page.get_by_test_id("export-pdf").click()
     pdf = Path(d.value.path()).read_bytes()

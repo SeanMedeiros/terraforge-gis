@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { LayoutDoc } from '../api/types';
-import { PT_MM, annotationBox, clampRect, composeLayout, frameRect, layoutRects, type ComposeInput } from './compose';
+import { PT_MM, annotationBox, autoInsetScale, clampRect, composeLayout, defaultInsetRect, frameRect, insetRect, layoutRects, type ComposeInput } from './compose';
 import { template } from './geometry';
 import type { LegendGroup } from './legend';
 
@@ -105,5 +105,45 @@ describe('layout arrangement', () => {
     expect(num(ts[0], 'font-size')).toBeCloseTo(10 * PT_MM, 3);
     expect(ts[0].attrs['font-weight']).toBe('bold');
     expect(annotationBox(L.annotations![0]).h).toBeCloseTo(2 * 10 * PT_MM * 1.25 + 10 * PT_MM * 0.3, 6);
+  });
+});
+
+describe('location (inset) map', () => {
+  const withInset: LayoutDoc = { ...base, show: { ...base.show, inset: true } };
+  it('defaults to the lower-left corner inside the frame and outlines the main frame', () => {
+    const c = { ...input(withInset), inset: { image: 'data:,', box: [20, 10, 30, 18] as [number, number, number, number], scale: 250000 } };
+    const r = layoutRects(c).inset;
+    const f = c.t.frame;
+    expect(r.x).toBeGreaterThanOrEqual(f.x);
+    expect(r.y + r.h).toBeLessThanOrEqual(f.y + f.h);
+    expect(r.w / r.h).toBeCloseTo(4 / 3, 1);
+    const { svg, warnings } = composeLayout(c);
+    const els = within(svg, 'data-element', 'inset');
+    const img = els.find((e) => e.tag === 'image');
+    expect(num(img, 'x')).toBeCloseTo(r.x, 3);
+    const box = els.find((e) => e.attrs['data-role'] === 'extent');
+    expect(num(box, 'x')).toBeCloseTo(r.x + 20, 3);
+    expect(num(box, 'width')).toBeCloseTo(10, 3);
+    expect(num(box, 'height')).toBeCloseTo(8, 3);
+    expect(els.some((e) => e.text.includes('Location · 1:250 000'))).toBe(true);
+    expect(warnings).toEqual([]);
+  });
+  it('is absent unless switched on, follows a stored rectangle, and warns about a useless scale', () => {
+    const off = composeLayout({ ...input(base), inset: { image: 'data:,', box: [0, 0, 5, 5], scale: 1e5 } });
+    expect(off.svg).not.toContain('data-element="inset"');
+    const moved: LayoutDoc = { ...withInset, items: { inset: { x: 300, y: 200, w: 60, h: 45 } } };
+    const c = { ...input(moved), inset: { image: 'data:,', box: [1, 1, 59, 44] as [number, number, number, number], scale: 20000 } };
+    expect(layoutRects(c).inset).toEqual({ x: 300, y: 200, w: 60, h: 45 });
+    const w = composeLayout(c).warnings.join(' ');
+    expect(w).toContain('barely shows more than the map frame');
+    expect(w).toContain('not at a smaller scale');
+  });
+  it('marks a frame too small to outline with a cross, and picks an automatic scale', () => {
+    const c = { ...input(withInset), inset: { image: 'data:,', box: [30, 20, 30.4, 20.3] as [number, number, number, number], scale: 5e6 } };
+    const box = within(composeLayout(c).svg, 'data-element', 'inset').find((e) => e.attrs['data-role'] === 'extent');
+    expect(box?.tag).toBe('path');
+    // frame 300 mm wide in an inset 75 mm wide at 1:25 000 -> about 1:500 000 (frame a fifth of the inset)
+    expect(autoInsetScale(25000, 300, 75)).toBe(500000);
+    expect(insetRect(withInset, c.t)).toEqual(defaultInsetRect(frameRect(withInset, c.t)));
   });
 });
