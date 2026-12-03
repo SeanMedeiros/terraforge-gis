@@ -301,8 +301,21 @@ export interface LayoutDoc {
 
 export interface LayoutAnnotation { id: string; text: string; x: number; y: number; size: number; bold: boolean; color: string; rotate: number }
 
+/** Additional map view shown beside the main map, with its own visible layers. */
+export interface MapPane {
+  id: string;
+  name: string;
+  /** Ids of the project layers drawn in this view (draw order and styles follow the main layer tree). */
+  layerIds: string[];
+  /** linked: same centre, zoom and rotation as the main map; center: same centre, own zoom; independent: own view. */
+  sync: 'linked' | 'center' | 'independent';
+  view?: ViewState;
+}
+
 export interface ProjectStateDoc {
   layouts?: LayoutDoc[];
+  /** Additional map views (0–3). */
+  mapViews?: MapPane[];
   layers?: LayerNode[];
   view?: ViewState;
   bookmarks?: Bookmark[];

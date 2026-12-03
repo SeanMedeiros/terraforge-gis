@@ -33,6 +33,7 @@ import { StartScreen } from './components/StartScreen';
 import { NorthArrow, StatusBar } from './components/StatusBar';
 import { Toolbar } from './components/Toolbar';
 import { MapView } from './map/MapView';
+import { MapPaneView } from './map/MapPaneView';
 import { saveProject, startAutosave } from './store/projectActions';
 import { useStore } from './store/store';
 import type { IdentifyResult } from './api/types';
@@ -96,6 +97,7 @@ function DialogHost() {
 function Workspace() {
   const panels = useStore((s) => s.panels);
   const dialog = useStore((s) => s.dialog);
+  const mapViews = useStore((s) => s.mapViews);
   const close = useStore((s) => s.closeDialog);
   const runs = useJobPoller();
 
@@ -119,10 +121,13 @@ function Workspace() {
       <div className="main">
         <LayerPanel />
         <div className="center">
-          <div className="map-area">
-            <MapView />
-            <NorthArrow />
-            {dialog?.kind === 'identify' && <IdentifyPanel payload={dialog.payload as { lon: number; lat: number; results: IdentifyResult[] }} onClose={close} />}
+          <div className="map-row">
+            <div className="map-area">
+              <MapView />
+              <NorthArrow />
+              {dialog?.kind === 'identify' && <IdentifyPanel payload={dialog.payload as { lon: number; lat: number; results: IdentifyResult[] }} onClose={close} />}
+            </div>
+            {mapViews.map((p) => <MapPaneView key={p.id} pane={p} />)}
           </div>
           {panels.attributes && <AttributeTable layerId={panels.attributes} />}
         </div>

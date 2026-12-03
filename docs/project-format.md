@@ -33,6 +33,8 @@ A JSON document. It holds **references** to datasets, never the data itself.
                   "date": "2026-11-24", "notes": "", "sources": "...",
                   "grid": { "show": true, "crs": "EPSG:31983", "interval": null },
                   "show": { "legend": true, "northArrow": true, "scaleBar": true, "crsInfo": true }, "exportDpi": 300 }],
+    "mapViews": [{ "id": "v1", "name": "Map 2", "layerIds": ["a1"], "sync": "linked|center|independent",
+                   "view": { /* own view, used when not linked */ } }],   // optional, 0–3 additional map views
     "displayCrs": "EPSG:31983",
     "coordFormat": "dd|dms|crs"
   },

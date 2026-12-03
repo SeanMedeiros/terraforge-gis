@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api } from '../api/client';
 import { extentHistory } from '../map/mapHolder';
 import { activeLayer, saveProject, startEditing, stopEditing, zoomToFullExtent } from '../store/projectActions';
-import { useStore } from '../store/store';
+import { MAX_MAP_VIEWS, useStore } from '../store/store';
 import { UserMenu } from './Auth';
 import { downloadUrl } from './ui';
 
@@ -56,6 +56,8 @@ export function MenuBar() {
       { label: 'Zoom to full extent', action: zoomToFullExtent },
       { label: 'Previous extent', action: () => extentHistory.go(-1) },
       { label: 'Next extent', action: () => extentHistory.go(1) },
+      { sep: true, label: '' },
+      { label: 'Add map view', action: () => st.addMapView(), disabled: st.mapViews.length >= MAX_MAP_VIEWS, reason: `At most ${MAX_MAP_VIEWS} additional map views`, testId: 'menu-add-map-view' },
       { sep: true, label: '' },
       { label: `${st.panels.bookmarks ? 'Hide' : 'Show'} bookmarks`, action: () => st.togglePanel('bookmarks') },
       { label: `${st.panels.processing ? 'Hide' : 'Show'} processing toolbox`, action: () => st.togglePanel('processing') },

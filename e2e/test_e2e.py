@@ -1951,3 +1951,100 @@ def test_levelling_workflow(page: Page):
     assert gm["channel"] == "TMI_DC_LEV_ML"
     assert [x["operation"] for x in gm["corrections"]][-1] == "geophysics.micro_level_lines"
 
+
+
+def test_multiple_map_views(page: Page):
+    """Additional map views: own layer list, linked / same-centre / independent synchronisation, cursor
+    cross-hair, saved with the project."""
+    name = f"E2E map views {int(time.time())}"
+    page.goto(URL)
+    page.get_by_test_id("new-project-name").fill(name)
+    pick_crs(page, ".start .crs-picker", "EPSG:31983")
+    page.get_by_test_id("create-project").click()
+    expect(page.get_by_test_id("project-title")).to_contain_text(name)
+    def all_layers():
+        for n in ("geological_units", "structural_measurements", "faults"):
+            page.get_by_test_id(f"layer-check-{n}").check()
+
+    import_files(page, [SAMPLES / "synthetic_geology_utm23s.gpkg"], all_layers)
+    for n in ("geological_units", "structural_measurements", "faults"):
+        expect(page.get_by_test_id(f"layer-{n}")).to_be_visible()
+
+    page.get_by_test_id("menu-view").click()
+    page.get_by_test_id("menu-add-map-view").click()
+    pane = page.get_by_test_id("map-pane-Map 2")
+    expect(pane).to_be_visible()
+    expect(pane.get_by_test_id("pane-layers-btn")).to_have_text("Layers (3)")
+    page.wait_for_function("() => window.__tfPanes && Object.keys(window.__tfPanes).length === 1 && Object.values(window.__tfPanes)[0].loaded()")
+
+    visible_sources = """(m) => [...new Set(m.getStyle().layers.filter((l) => l.id.startsWith('lyr-')
+        && (!l.layout || l.layout.visibility !== 'none')).map((l) => l.source))].length"""
+    pane_js = "Object.values(window.__tfPanes)[0]"
+
+    # own layer list: only the geological units in the second view; the main map is unchanged
+    pane.get_by_test_id("pane-layers-btn").click()
+    pane.get_by_test_id("pane-layer-structural_measurements").uncheck()
+    pane.get_by_test_id("pane-layer-faults").uncheck()
+    expect(pane.get_by_test_id("pane-layers-btn")).to_have_text("Layers (1)")
+    pane.get_by_test_id("pane-layers-btn").click()
+    page.wait_for_function(f"() => ({visible_sources})({pane_js}) === 1")
+    assert page.evaluate(f"() => ({visible_sources})(window.__tfMap)") == 3
+
+    page.get_by_test_id("tb-full-extent").click()
+    page.wait_for_timeout(500)
+
+    def cams():
+        return page.evaluate(f"""() => {{ const f = (m) => ({{ x: m.getCenter().lng, y: m.getCenter().lat, z: m.getZoom(), b: m.getBearing() }});
+            return [f(window.__tfMap), f({pane_js})]; }}""")
+
+    # linked (default): both ways, centre + zoom + rotation
+    page.evaluate("() => window.__tfMap.jumpTo({ zoom: window.__tfMap.getZoom() + 0.7, bearing: 15 })")
+    m, p = cams()
+    assert abs(m["x"] - p["x"]) < 1e-9 and abs(m["y"] - p["y"]) < 1e-9 and abs(m["z"] - p["z"]) < 1e-9 and abs(p["b"] - 15) < 1e-9
+    box = pane.get_by_test_id("pane-map").bounding_box()
+    page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    page.mouse.down()
+    page.mouse.move(box["x"] + box["width"] / 2 + 80, box["y"] + box["height"] / 2 + 40, steps=8)
+    page.mouse.up()
+    page.wait_for_timeout(800)  # inertia
+    m2, p2 = cams()
+    assert abs(m2["x"] - m["x"]) > 1e-6, "dragging the second view did not move the main map"
+    assert abs(m2["x"] - p2["x"]) < 1e-9 and abs(m2["y"] - p2["y"]) < 1e-9 and abs(m2["z"] - p2["z"]) < 1e-9
+
+    # cursor cross-hair: the main map's cursor position is shown in the other view
+    mb = page.get_by_test_id("map").bounding_box()
+    page.mouse.move(mb["x"] + mb["width"] / 2 + 20, mb["y"] + mb["height"] / 2 - 10)
+    expect(pane.get_by_test_id("pane-cursor")).to_be_visible()
+    shot(page, "mv1_linked_views")
+
+    # same centre: the second view keeps its own scale
+    pane.get_by_test_id("pane-sync").select_option("center")
+    page.evaluate("() => window.__tfMap.jumpTo({ zoom: window.__tfMap.getZoom() - 1, center: [window.__tfMap.getCenter().lng + 0.002, window.__tfMap.getCenter().lat] })")
+    m3, p3 = cams()
+    assert abs(m3["x"] - p3["x"]) < 1e-9 and abs(m3["y"] - p3["y"]) < 1e-9
+    assert abs((p3["z"] - m3["z"]) - 1) < 1e-6
+
+    # independent: nothing follows
+    pane.get_by_test_id("pane-sync").select_option("independent")
+    page.evaluate("() => window.__tfMap.jumpTo({ center: [window.__tfMap.getCenter().lng + 0.003, window.__tfMap.getCenter().lat], zoom: window.__tfMap.getZoom() + 0.5 })")
+    m4, p4 = cams()
+    assert abs(p4["x"] - p3["x"]) < 1e-9 and abs(p4["z"] - p3["z"]) < 1e-9 and abs(m4["x"] - p4["x"]) > 1e-4
+    page.evaluate(f"() => {pane_js}.jumpTo({{ zoom: {p4['z']} + 0.25 }})")
+    page.wait_for_timeout(300)
+    assert abs(cams()[0]["z"] - m4["z"]) < 1e-9
+
+    # saved with the project
+    pane.get_by_test_id("pane-name").fill("Units only")
+    page.get_by_test_id("tb-save").click()
+    expect(page.get_by_test_id("toast-success").last).to_contain_text("saved")
+    page.reload()
+    page.locator(".project-open", has_text=name).click()
+    pane = page.get_by_test_id("map-pane-Units only")
+    expect(pane).to_be_visible()
+    expect(pane.get_by_test_id("pane-sync")).to_have_value("independent")
+    expect(pane.get_by_test_id("pane-layers-btn")).to_have_text("Layers (1)")
+    page.wait_for_function("() => window.__tfPanes && Object.values(window.__tfPanes).length === 1 && Object.values(window.__tfPanes)[0].loaded()")
+    assert abs(page.evaluate(f"() => {pane_js}.getZoom()") - (p4["z"] + 0.25)) < 1e-6
+    page.wait_for_function(f"() => ({visible_sources})({pane_js}) === 1")
+    pane.get_by_test_id("pane-close").click()
+    expect(page.locator("[data-testid^='map-pane-']")).to_have_count(0)

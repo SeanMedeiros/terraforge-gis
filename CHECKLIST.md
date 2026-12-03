@@ -56,7 +56,7 @@ Last update: 2026-12-01 (session 25: diurnal correction and tie-line levelling).
 | STAC search and asset import | ✅ | POST/GET search, static catalogs, relative and s3/gs hrefs, size check, HTML/sign-in pages refused; verified on Earth Search (Copernicus DEM tile imported) |
 | Service connection manager (GetCapabilities browser, saved connections, metadata) | ✅ | connections stored in the project; SSRF protection on multi-user servers (`TERRAFORGE_OGC_ALLOW_PRIVATE`) |
 | Vector tiles, WMS GetFeatureInfo, WFS paging, authenticated services, non-Web-Mercator WMTS grids | ⬜ | see docs/web-services.md |
-| Multiple map views | ⬜ | |
+| Multiple map views: up to 3 additional views beside the main map, each with its own layer list (order and styles from the main tree), synchronisation linked / same centre / independent (two-way), cursor cross-hair, saved with the project | ✅ | unit tests (sync modes, layer visibility, limit, serialisation); E2E: own layers, linked both ways by dragging, same-centre keeps its scale, independent, cross-hair, restored after reload |
 | Authentication / multi-user | ✅ | accounts, project roles, audit log and sharing (`TERRAFORGE_AUTH_MODE=local`); see Phase 8 and SECURITY.md |
 
 ## Processing engine

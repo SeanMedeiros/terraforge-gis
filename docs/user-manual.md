@@ -55,6 +55,14 @@ limitations: [web-services.md](web-services.md).
 - Type a scale (e.g. `1:25000`) in the status bar.
 - Toolbar arrows give the previous and next extent.
 - **Bookmarks** save named views with the project.
+- **Additional map views** (*View ▸ Add map view*, up to 3) are shown beside the main map, for example to compare a
+  reduced-to-pole grid with its derivative, or geology with magnetics. Each view has:
+  - its own layer list (*Layers* button); the draw order and styles follow the main layer list;
+  - a synchronisation mode: **linked** (same centre, scale and rotation as the main map, in both directions),
+    **same centre** (own scale) or **independent**;
+  - a red cross-hair showing where the cursor is in the other map.
+  Editing, selection, identify and measuring work in the main map only. Views, with their names, layers and
+  synchronisation, are saved with the project.
 - Coordinate display (click *Project CRS* in the status bar): decimal degrees, DMS, or any EPSG CRS.
 
 ## 4. Layers

@@ -68,7 +68,15 @@ h4 { font-size: 12px; margin: 14px 0 6px; text-transform: uppercase; letter-spac
 .app { display: grid; grid-template-rows: auto auto 1fr auto; height: 100vh; }
 .main { display: grid; grid-template-columns: 290px 1fr auto; min-height: 0; }
 .center { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-.map-area { position: relative; flex: 1; min-height: 0; }
+.map-row { display: flex; flex: 1; min-height: 0; }
+.map-area { position: relative; flex: 1; min-height: 0; min-width: 0; }
+.map-pane { display: flex; flex-direction: column; border-left: 2px solid var(--border, #c9cfd4); }
+.map-pane-bar { display: flex; gap: 4px; align-items: center; padding: 3px 4px; background: var(--panel, #f7f8f6); border-bottom: 1px solid var(--border, #d6dbdf); z-index: 2; }
+.map-pane-bar input { flex: 1; min-width: 60px; }
+.map-pane-layers { position: absolute; top: 32px; right: 4px; z-index: 5; max-height: 60%; overflow: auto; display: flex; flex-direction: column; gap: 2px; padding: 6px 8px; background: #fff; border: 1px solid var(--border, #d6dbdf); border-radius: 4px; box-shadow: 0 2px 8px rgba(0,0,0,.15); }
+.map-pane-canvas { position: relative; flex: 1; min-height: 0; }
+.pane-cursor { position: absolute; width: 17px; height: 17px; margin: -8px 0 0 -8px; pointer-events: none; z-index: 3;
+  background: linear-gradient(#c2255c, #c2255c) center / 1.5px 100% no-repeat, linear-gradient(#c2255c, #c2255c) center / 100% 1.5px no-repeat; }
 .map-wrap, .map { position: absolute; inset: 0; }
 .right-dock { width: 340px; display: flex; flex-direction: column; border-left: 1px solid var(--line); background: var(--panel); min-height: 0; overflow: hidden; }
 .right-dock > .panel { flex: 1; min-height: 0; border-bottom: 1px solid var(--line); }

@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import type {
-  LayoutDoc, SectionDoc, Bookmark, ServiceConnection, Dataset, GroupNode, LayerItem, LayerNode, ProjectFull, ProjectStateDoc, RasterStyle, VectorStyle, ViewState,
+  LayoutDoc, MapPane, SectionDoc, Bookmark, ServiceConnection, Dataset, GroupNode, LayerItem, LayerNode, ProjectFull, ProjectStateDoc, RasterStyle, VectorStyle, ViewState,
 } from '../api/types';
 
 export type Tool = 'pan' | 'identify' | 'measure-line' | 'measure-area' | 'select' | 'edit' | 'section-line';
@@ -54,6 +54,14 @@ export function layerForDataset(ds: Dataset, index: number): LayerItem {
     : { id: uid(), type: 'layer', kind: 'vector', datasetId: ds.id, name: ds.name, visible: true, opacity: 1, vectorStyle: defaultVectorStyle(ds.geometry_type, index), filter: null };
 }
 
+export const MAX_MAP_VIEWS = 3;
+
+/** Layers in draw order for an additional map view: visibility comes from the view's own layer list. */
+export function paneLayers(nodes: LayerNode[], pane: MapPane): (LayerItem & { effectiveVisible: boolean })[] {
+  const on = new Set(pane.layerIds);
+  return effectiveLayers(nodes).map((l) => ({ ...l, effectiveVisible: on.has(l.id) }));
+}
+
 export function flattenLayers(nodes: LayerNode[]): LayerItem[] {
   const out: LayerItem[] = [];
   for (const n of nodes) {
@@ -83,6 +91,7 @@ interface State {
   /** West, south, east, north of the visible map (WGS 84); not saved. */
   viewBounds: [number, number, number, number] | null;
   layouts: LayoutDoc[];
+  mapViews: MapPane[];
   displayCrs: string;
   coordFormat: 'dd' | 'dms' | 'crs';
   dirty: boolean;
@@ -126,6 +135,10 @@ interface State {
   removeBookmark: (id: string) => void;
   saveLayout: (l: LayoutDoc) => void;
   removeLayout: (id: string) => void;
+  /** Adds a map view showing the layers currently visible in the main map (at most MAX_MAP_VIEWS). */
+  addMapView: () => void;
+  updateMapView: (id: string, patch: Partial<MapPane>, markDirty?: boolean) => void;
+  removeMapView: (id: string) => void;
 
   setTool: (t: Tool) => void;
   setSelection: (s: { layerId: string; ids: number[] } | null) => void;
@@ -188,6 +201,7 @@ export const useStore = create<State>((set, get) => ({
   connections: [],
   viewBounds: null,
   layouts: [],
+  mapViews: [],
   displayCrs: 'EPSG:4326',
   coordFormat: 'dd',
   dirty: false,
@@ -220,6 +234,7 @@ export const useStore = create<State>((set, get) => ({
       bookmarks: st.bookmarks ?? [],
       connections: st.connections ?? [],
       layouts: st.layouts ?? [],
+      mapViews: st.mapViews ?? [],
       displayCrs: st.displayCrs ?? p.crs,
       coordFormat: st.coordFormat ?? (p.crs === 'EPSG:4326' ? 'dd' : 'crs'),
       dirty: !!override,
@@ -233,10 +248,10 @@ export const useStore = create<State>((set, get) => ({
       sections: [],
     });
   },
-  closeProject: () => set({ project: null, datasets: {}, layers: [], sections: [], selection: null, edit: null, dirty: false, dialog: null }),
+  closeProject: () => set({ project: null, datasets: {}, layers: [], mapViews: [], sections: [], selection: null, edit: null, dirty: false, dialog: null }),
   serialize: () => {
     const s = get();
-    return { layers: s.layers, view: s.view, bookmarks: s.bookmarks, connections: s.connections, layouts: s.layouts, displayCrs: s.displayCrs, coordFormat: s.coordFormat };
+    return { layers: s.layers, view: s.view, bookmarks: s.bookmarks, connections: s.connections, layouts: s.layouts, mapViews: s.mapViews, displayCrs: s.displayCrs, coordFormat: s.coordFormat };
   },
   markSaved: (at) => set({ dirty: false, lastSavedAt: at }),
   setProjectMeta: (m) => set((s) => ({ project: s.project ? { ...s.project, ...m } : null })),
@@ -330,6 +345,16 @@ export const useStore = create<State>((set, get) => ({
   removeBookmark: (id) => set((s) => ({ bookmarks: s.bookmarks.filter((b) => b.id !== id), dirty: true })),
   saveConnection: (c) => set((s) => ({ connections: [...s.connections.filter((x) => x.url !== c.url), { ...c, id: c.id || uid() }], dirty: true })),
   removeConnection: (id) => set((s) => ({ connections: s.connections.filter((c) => c.id !== id), dirty: true })),
+  addMapView: () => set((s) => {
+    if (s.mapViews.length >= MAX_MAP_VIEWS) return {};
+    const used = new Set(s.mapViews.map((v) => v.name));
+    let n = s.mapViews.length + 2;
+    while (used.has(`Map ${n}`)) n++;
+    const layerIds = effectiveLayers(s.layers).filter((l) => l.effectiveVisible).map((l) => l.id);
+    return { mapViews: [...s.mapViews, { id: uid(), name: `Map ${n}`, layerIds, sync: 'linked', view: s.view }], dirty: true };
+  }),
+  updateMapView: (id, patch, markDirty = true) => set((s) => ({ mapViews: s.mapViews.map((v) => (v.id === id ? { ...v, ...patch } : v)), ...(markDirty ? { dirty: true } : {}) })),
+  removeMapView: (id) => set((s) => ({ mapViews: s.mapViews.filter((v) => v.id !== id), dirty: true })),
   saveLayout: (l) => set((s) => ({ layouts: s.layouts.some((x) => x.id === l.id) ? s.layouts.map((x) => (x.id === l.id ? l : x)) : [...s.layouts, l], dirty: true })),
   removeLayout: (id) => set((s) => ({ layouts: s.layouts.filter((x) => x.id !== id), dirty: true })),
 

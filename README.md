@@ -56,6 +56,7 @@
   - Strike/dip and lineation symbols rotated by attribute, with dip labels; overturned bedding drawn with its own symbol from the facing attribute.
   - Fault styles by certainty, with normal and thrust decorations; lithological pattern fills; scale-dependent visibility.
   - **ICS chronostratigraphic colours**: units are coloured from the bundled International Chronostratigraphic Chart v2026-06 (CGMW colours, CC BY 4.0), matched by name (English/Portuguese) or CCGM notation.
+- **Map views**: up to three additional map views beside the main one, each with its own layers, linked, sharing the centre or independent.
 - **Structural geology**:
   - Explicit conventions with conversions (RHR strike, quadrant notation, dip direction, rake, plane intersections).
   - Equal-area and equal-angle stereonets with Fisher mean/α95, eigen analysis (Woodcock K/C, π-axis), **Kamb and exponential-Kamb density contours** (statistically calibrated: random data give 3σ ± 1σ) and rose diagrams, linked to the map selection. SVG export.
@@ -207,9 +208,9 @@ Details: [docs/installation.md](docs/installation.md) · Development: [docs/deve
 
 | Suite | Command | Count |
 |---|---|---|
-| Backend (real PostGIS) | `cd backend && pytest` | 384 |
-| Frontend unit | `cd frontend && npm test` | 71 |
-| Browser end-to-end | `pytest e2e/` (server running; the multi-user test starts its own) | 23 workflows (GIS core, web services (OGC), geology, layouts, drillholes, downhole logs, drillhole editing, compositing, grade statistics, variography, block models, cross-sections, magnetics, magnetic levelling, micro-levelling and IGRF removal, gravity, resistivity/IP, radiometrics, seismic, electromagnetics, 3-D model, point clouds, raster tools, multi-user accounts and sharing); fails on any CSP violation |
+| Backend (real PostGIS) | `cd backend && pytest` | 391 |
+| Frontend unit | `cd frontend && npm test` | 81 |
+| Browser end-to-end | `pytest e2e/` (server running; the multi-user test starts its own) | 24 workflows (GIS core, multiple map views, web services (OGC), geology, layouts, drillholes, downhole logs, drillhole editing, compositing, grade statistics, variography, block models, cross-sections, magnetics, magnetic levelling, micro-levelling and IGRF removal, gravity, resistivity/IP, radiometrics, seismic, electromagnetics, 3-D model, point clouds, raster tools, multi-user accounts and sharing); fails on any CSP violation |
 
 The scientific tests check numbers, not just that code runs. Examples:
 - The UTM central meridian on the equator must land at exactly (500000, 10000000).
