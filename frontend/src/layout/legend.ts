@@ -75,6 +75,11 @@ export async function buildLegend(layers: LayerItem[], datasets: Record<string, 
         const src = symbolDataUrl(`tf-sym|${shape}|${hexNoHash(st.color)}`);
         if (src) items.push({ symbol: { kind: 'image', src }, label: `${names.join(', ')}${linear ? ' (trend, plunge°)' : ' (strike, dip°)'}` });
       }
+      if (!linear && st.facingField && shapes.has('bedding')) {
+        const facings = (await api.uniqueValues(ds.id, st.facingField)).map((v) => String(v.value).toLowerCase());
+        const ov = symbolDataUrl(`tf-sym|bedding_overturned|${hexNoHash(st.color)}`);
+        if (ov && facings.includes('overturned')) items.push({ symbol: { kind: 'image', src: ov }, label: 'overturned bedding (strike, dip°)' });
+      }
       if (!linear) {
         const h = symbolDataUrl(`tf-sym|horizontal|${hexNoHash(st.color)}`);
         const v = symbolDataUrl(`tf-sym|vertical|${hexNoHash(st.color)}`);

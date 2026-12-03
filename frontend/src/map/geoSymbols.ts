@@ -55,6 +55,13 @@ function drawStructural(ctx: Ctx, shape: string, color: string, S: number) {
       strike(); ctx.beginPath(); ctx.moveTo(c - t * 0.8, c); ctx.lineTo(c + t * 0.8, c); ctx.stroke();
       break;
     case 'bedding': strike(); tick(); break;
+    case 'bedding_overturned': {
+      // Overturned bedding: dip tick ending in a hook bent back toward the strike line (FGDC-STD-013-2006, section 6)
+      strike();
+      const r = t * 0.28;
+      ctx.beginPath(); ctx.moveTo(c, c); ctx.lineTo(c + t - r, c); ctx.arc(c + t - r, c - r, r, Math.PI / 2, -Math.PI / 2, true); ctx.lineTo(c + t - 2.2 * r, c - 2 * r); ctx.stroke();
+      break;
+    }
     case 'foliation':
       strike();
       ctx.beginPath(); ctx.moveTo(c, c - t * 0.55); ctx.lineTo(c + t, c); ctx.lineTo(c, c + t * 0.55); ctx.closePath(); ctx.fill();

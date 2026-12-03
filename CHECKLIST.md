@@ -103,7 +103,7 @@ Last update: 2026-12-01 (session 25: diurnal correction and tie-line levelling).
 | Alignment guides: snapping to other elements' and the page's edges/centres (2 mm), guide lines, Alt to disable | ✅ | unit tests (move/resize/tolerance); E2E: inset snapped to the frame edge to 0.05 mm |
 | Multi-page atlas; separate layer selection for the location map | ⬜ | |
 | Stratigraphic colour table: ICS International Chronostratigraphic Chart v2026-06 (178 units, CGMW colours, CC BY 4.0) bundled; *ICS colours* on categorized styles matches names (EN/PT-BR, Early/Lower) or CCGM notation; colour source in the legend note | ✅ | 3 backend tests (extraction, matching, API); E2E: Paleo-/Neoproterozoic → #F74370/#FEB342, source shown and cleared on reclassify |
-| Overturned-bedding symbol | ⬜ | |
+| Overturned-bedding symbol: bedding with facing = overturned (schema field `facing`, role-bound automatically) drawn with a hooked dip tick (FGDC-STD-013-2006 §6); legend entry | ✅ | unit tests on the MapLibre expression (case, other types, dip 90, no facing field); E2E: a digitised overturned bed renders the `bedding_overturned` symbol |
 
 ## Phase 4 — Drillholes (part 1) and cross-sections (part 2)
 | Item | Status | Notes |

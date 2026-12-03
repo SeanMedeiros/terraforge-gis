@@ -122,7 +122,7 @@ A test checks the equal-area property statistically: 200 000 uniformly distribut
 
 - Schmidt 1 %-area counting is not offered: its fixed area ignores sample size, which Kamb's method accounts for.
 - Bingham statistics and confidence regions for the eigenvectors are not yet implemented.
-- Facing and younging is stored, but overturned bedding has no dedicated symbol yet.
+- Overturned bedding has its own map symbol (from the facing attribute); "overturned more than 180°" and "top known from local features" variants of the FGDC standard are not distinguished.
 
 ## References
 

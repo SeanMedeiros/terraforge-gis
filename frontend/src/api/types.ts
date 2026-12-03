@@ -197,6 +197,8 @@ export interface StructuralSymbology {
   azimuthField: string;
   inclinationField: string;
   typeField?: string;
+  /** Facing (younging) attribute; value "overturned" on a bedding record selects the overturned-bedding symbol. */
+  facingField?: string;
   color: string;
   size: number;
   labels: boolean;

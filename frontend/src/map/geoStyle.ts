@@ -34,7 +34,11 @@ export function shapeExpression(s: StructuralSymbology): ExpressionSpecification
     : ((linear ? 'lineation' : 'bedding') as unknown as ExpressionSpecification);
   if (linear) return byType;
   const inc = num(s.inclinationField);
-  return ['case', ['==', inc, 0], 'horizontal', ['==', inc, 90], 'vertical', byType] as ExpressionSpecification;
+  // Overturned bedding (facing = "overturned") has its own symbol; facing is ignored for other structure types.
+  const shape: ExpressionSpecification = s.facingField
+    ? (['case', ['all', ['==', ['downcase', ['to-string', ['get', s.facingField]]], 'overturned'], ['==', byType, 'bedding']], 'bedding_overturned', byType] as ExpressionSpecification)
+    : byType;
+  return ['case', ['==', inc, 0], 'horizontal', ['==', inc, 90], 'vertical', shape] as ExpressionSpecification;
 }
 
 export function structuralLayers(id: string, s: StructuralSymbology, common: Common, f: FilterSpecification | null, opacity: number): LayerSpecification[] {

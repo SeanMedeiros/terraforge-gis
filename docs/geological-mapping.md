@@ -48,6 +48,7 @@ All symbols are generated in the browser. No sprite, font or tile server is requ
   | Shape | Used for |
   |---|---|
   | line + tick | bedding |
+  | line + hooked tick | overturned bedding (facing field = `overturned`) |
   | filled triangle | foliation |
   | open triangle | cleavage |
   | barred tick | joint |
@@ -58,6 +59,7 @@ All symbols are generated in the browser. No sprite, font or tile server is requ
   | arrow | lineation |
   | double-headed arrow | fold axis |
 
+- **Facing:** with a facing field (the schema's `facing`: upright / overturned / unknown; chosen automatically when the layer is bound to the structural-measurement schema), bedding records marked `overturned` get the overturned-bedding symbol: the dip tick ends in a hook, after the overturned-bedding entry of the FGDC Digital Cartographic Standard for Geologic Map Symbolization (FGDC-STD-013-2006, section 6). The symbol is drawn by TerraForge, not copied from the standard's font. Facing is ignored for other structure types, and a vertical bed (dip 90) keeps the vertical symbol. The stored dip direction and dip are drawn as they are; the symbol does not reinterpret them.
 - **Labels:** dip or plunge values are drawn upright, on the dip-direction (or trend) side.
 - Records with a missing or out-of-range orientation are drawn as **hollow circles**; they are never hidden. Symbols are never removed by label collision.
 - Azimuths are drawn as stored. Correct magnetic azimuths before mapping; the stereonet can apply the per-record declination.

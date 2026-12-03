@@ -228,13 +228,17 @@ function StructuralStyleEditor({ s, set, fields }: { s: VectorStyle; set: (p: Pa
         <Field label={t.convention === 'trend/plunge' ? 'Plunge field' : 'Dip field'}>
           <select value={t.inclinationField} onChange={(e) => up({ inclinationField: e.target.value })}><option value="">—</option>{fields.map((f) => <option key={f}>{f}</option>)}</select></Field>
         <Field label="Symbol by type field"><select value={t.typeField ?? ''} onChange={(e) => up({ typeField: e.target.value || undefined })}><option value="">— (bedding / lineation symbol) —</option>{fields.map((f) => <option key={f}>{f}</option>)}</select></Field>
+        {t.convention !== 'trend/plunge' && (
+          <Field label="Facing field"><select value={t.facingField ?? ''} onChange={(e) => up({ facingField: e.target.value || undefined })} data-testid="sym-facing" title="Bedding records whose value is &quot;overturned&quot; get the overturned-bedding symbol">
+            <option value="">— (no facing) —</option>{fields.map((f) => <option key={f}>{f}</option>)}</select></Field>
+        )}
       </div>
       <div className="row gap wrap">
         <Field label="Colour"><input type="color" value={t.color} onChange={(e) => up({ color: e.target.value })} /></Field>
         <Field label="Size"><input type="number" min={0.4} max={3} step={0.1} value={t.size} onChange={(e) => up({ size: Number(e.target.value) })} /></Field>
         <label className="check small"><input type="checkbox" checked={t.labels} onChange={(e) => up({ labels: e.target.checked })} /> show dip / plunge values</label>
       </div>
-      <p className="muted small">Symbols rotate with the RHR strike (planes) or trend (lines), aligned to map north; dip 0 shows the horizontal symbol, dip 90 the vertical one. Records with missing or out-of-range orientation are drawn as hollow circles, never hidden.</p>
+      <p className="muted small">Symbols rotate with the RHR strike (planes) or trend (lines), aligned to map north; dip 0 shows the horizontal symbol, dip 90 the vertical one; bedding with facing "overturned" gets the overturned-bedding symbol (hooked dip tick). Records with missing or out-of-range orientation are drawn as hollow circles, never hidden.</p>
     </div>
   );
 }

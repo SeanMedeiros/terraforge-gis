@@ -25,6 +25,16 @@ describe('structural symbology expressions (evaluated with the MapLibre expressi
     expect(evaluate(shapeExpression(planar), { kind: 'unknown_thing', dip: 30 }, 'string')).toBe('bedding');
     expect(evaluate(shapeExpression({ ...planar, convention: 'trend/plunge' }), { kind: 'fold_axis' }, 'string')).toBe('fold_axis');
   });
+  it('uses the overturned-bedding symbol only for bedding with facing "overturned"', () => {
+    const f = { ...planar, facingField: 'facing' };
+    expect(evaluate(shapeExpression(f), { kind: 'bedding', dip: 60, facing: 'overturned' }, 'string')).toBe('bedding_overturned');
+    expect(evaluate(shapeExpression(f), { kind: 'bedding', dip: 60, facing: 'Overturned' }, 'string')).toBe('bedding_overturned');
+    expect(evaluate(shapeExpression(f), { kind: 'bedding', dip: 60, facing: 'upright' }, 'string')).toBe('bedding');
+    expect(evaluate(shapeExpression(f), { kind: 'bedding', dip: 60 }, 'string')).toBe('bedding');
+    expect(evaluate(shapeExpression(f), { kind: 'foliation', dip: 60, facing: 'overturned' }, 'string')).toBe('foliation');
+    expect(evaluate(shapeExpression(f), { kind: 'bedding', dip: 90, facing: 'overturned' }, 'string')).toBe('vertical');
+    expect(evaluate(shapeExpression(planar), { kind: 'bedding', dip: 60, facing: 'overturned' }, 'string')).toBe('bedding');
+  });
   it('builds symbol, selection halo, unoriented and label layers', () => {
     const ls = structuralLayers('x', planar, { source: 's', 'source-layer': 'features' }, null, 1);
     expect(ls.map((l) => l.id)).toEqual(['lyr-x-sym', 'lyr-x-selhalo', 'lyr-x-unoriented', 'lyr-x-lbl']);

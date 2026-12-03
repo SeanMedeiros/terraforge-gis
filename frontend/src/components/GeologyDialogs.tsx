@@ -16,7 +16,7 @@ export function geologicalStyle(ds: Dataset, base: VectorStyle): VectorStyle {
   };
   switch (g.schema.object_type) {
     case 'structural_measurement':
-      return { ...base, mode: 'structural', structural: { convention: 'dip_direction/dip', azimuthField: role('dip_direction') ?? 'dip_direction', inclinationField: role('dip') ?? 'dip', typeField: role('structure_type'), color: '#1d2a33', size: 1, labels: true } };
+      return { ...base, mode: 'structural', structural: { convention: 'dip_direction/dip', azimuthField: role('dip_direction') ?? 'dip_direction', inclinationField: role('dip') ?? 'dip', typeField: role('structure_type'), facingField: role('facing'), color: '#1d2a33', size: 1, labels: true } };
     case 'fault':
       return { ...base, mode: 'fault', fault: { typeField: role('fault_type'), certaintyField: role('certainty'), sideField: role('hanging_wall_side'), color: '#c92a2a', width: 2.2 } };
     case 'geological_contact':

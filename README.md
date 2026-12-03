@@ -53,7 +53,7 @@
 - **Export**: GeoPackage, GeoJSON (RFC 7946), FlatGeobuf, Shapefile (.zip, with a field-name mapping file so truncated names are never lost silently), CSV+WKT, and COG GeoTIFF.
 - **Geological mapping**:
   - 10 configurable attribute schemas (units, contacts, faults, folds, shear zones, structural measurements, outcrops, samples, mineral occurrences, alteration). Ranges and domains are enforced on every edit, and a QC report lists the remaining problems.
-  - Strike/dip and lineation symbols rotated by attribute, with dip labels.
+  - Strike/dip and lineation symbols rotated by attribute, with dip labels; overturned bedding drawn with its own symbol from the facing attribute.
   - Fault styles by certainty, with normal and thrust decorations; lithological pattern fills; scale-dependent visibility.
   - **ICS chronostratigraphic colours**: units are coloured from the bundled International Chronostratigraphic Chart v2026-06 (CGMW colours, CC BY 4.0), matched by name (English/Portuguese) or CCGM notation.
 - **Structural geology**:
