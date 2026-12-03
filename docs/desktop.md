@@ -17,8 +17,28 @@ TerraForge GIS (Tauri, Rust)
 
 **Runtime:** a conda-forge environment bundled with the installer (`desktop/environment.yml`, about 0.85 GB). It
 contains Python 3.12, PostgreSQL (17 or 18, the major PostGIS is built for on each platform), PostGIS, GDAL, PROJ, GEOS, the scientific stack, GemPy, SimPEG and the
-backend. conda-forge was chosen because it provides relocatable PostgreSQL **with PostGIS** for Linux and macOS (Intel
-and ARM). The embedded-PostgreSQL packages (pgserver, zonky binaries) do not include PostGIS.
+backend. conda-forge was chosen because it provides PostgreSQL **with PostGIS** for Linux and macOS (Intel and ARM).
+The embedded-PostgreSQL packages (pgserver, zonky binaries) do not include PostGIS.
+
+**Moved runtime (relocation).** Conda packages contain paths of the prefix they were installed into, here the CI
+runner's build folder, which does not exist on the user's computer. Three things depend on them, and the launcher
+fixes each at start-up (`backend/terraforge/desktop.py`):
+- **PostgreSQL** finds its `share` and library folders (timezone sets, `postgres.bki`, extensions, `postgis-3.so`)
+  through compiled-in paths and refuses to initialise a cluster elsewhere. When `pg_config --sharedir` points to a
+  folder that does not exist, the launcher writes copies of `initdb`, `pg_ctl` and `postgres` to
+  `<user data>/pg-runtime/bin` with the compiled prefix replaced in their strings (NUL-padded, the method conda itself
+  uses; the new path must not be longer, otherwise a short temporary folder is used). `share`, `lib` and `etc` there
+  are links to the bundled runtime, refreshed at every start (an AppImage is mounted at a new path each time). On
+  macOS the copies are signed ad hoc (`codesign -s -`). The copies are rebuilt when the bundled programs change
+  (SHA-256 in `relocation.json`).
+- **GDAL and PROJ** data: `GDAL_DATA`, `PROJ_DATA`/`PROJ_LIB` and `GDAL_DRIVER_PATH` are set to the bundled folders.
+- **TLS certificates** for libcurl inside GDAL and PROJ: `SSL_CERT_FILE` and `CURL_CA_BUNDLE`.
+
+Variables already set in the environment are kept. Windows uses the EnterpriseDB PostgreSQL, which is relocatable.
+The Desktop workflow runs the smoke test twice more after **moving** the runtime to a folder with a space in its
+name, on all four platforms; the smoke test checks PostGIS, a PROJ transformation in the server, and GDAL, PROJ and
+pyogrio data in Python. Releases 0.22.0–0.27.0 lacked this: on Linux (and probably macOS) the installed
+application could not initialise its database.
 
 conda-forge publishes no PostGIS for **Windows**. There the same environment is used without PostgreSQL, plus the
 official EnterpriseDB PostgreSQL 17 binaries and the official OSGeo PostGIS bundle built for them, in `runtime/pgsql`.

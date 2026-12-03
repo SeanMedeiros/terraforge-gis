@@ -93,3 +93,48 @@ def test_launcher_discovery(tmp_path, monkeypatch):
     u = urlparse(c.url().replace("postgresql+psycopg", "postgresql"))
     assert unquote(u.password) == "a/b@c:d%e" and u.hostname == "127.0.0.1" and u.port == 5555
     assert not (tmp_path / "pgdata").exists()  # nothing is created until init() runs
+
+
+def test_patch_prefix_rewrites_c_strings_in_place():
+    old, new = b"/home/runner/work/x/runtime", b"/tmp/tfpg-1"
+    data = b"\x7fELF\0" + old + b"/share\0" + old + b"/lib:" + old + b"/lib64\0tail" + old
+    out, n = D.patch_prefix(data, old, new)
+    assert len(out) == len(data) and n == 4  # the second string holds two occurrences
+    parts = out.split(b"\0")
+    assert parts[1] == new + b"/share"
+    assert new + b"/lib:" + new + b"/lib64" in out
+    assert out.endswith(new + b"\0" * (len(old) - len(new)))
+    with pytest.raises(D.LauncherError, match="longer"):
+        D.patch_prefix(data, new, old)
+
+
+def test_geodata_environment_points_at_the_bundled_data(tmp_path):
+    (tmp_path / "share" / "gdal").mkdir(parents=True)
+    (tmp_path / "share" / "gdal" / "header.dxf").write_text("x")
+    (tmp_path / "share" / "proj").mkdir(parents=True)
+    (tmp_path / "share" / "proj" / "proj.db").write_text("x")
+    (tmp_path / "lib" / "gdalplugins").mkdir(parents=True)
+    (tmp_path / "ssl").mkdir()
+    (tmp_path / "ssl" / "cacert.pem").write_text("x")
+    env = {"PROJ_LIB": "/kept"}
+    done = D.set_geodata_env(tmp_path, env)
+    assert env["GDAL_DATA"] == str(tmp_path / "share" / "gdal") and env["PROJ_DATA"] == str(tmp_path / "share" / "proj")
+    assert env["PROJ_LIB"] == "/kept" and "PROJ_LIB" not in done  # variables already set are left alone
+    assert env["GDAL_DRIVER_PATH"].endswith("gdalplugins") and env["CURL_CA_BUNDLE"].endswith("cacert.pem")
+    win = tmp_path / "win"
+    (win / "Library" / "share" / "gdal").mkdir(parents=True)
+    (win / "Library" / "share" / "gdal" / "header.dxf").write_text("x")
+    env2: dict = {}
+    D.set_geodata_env(win, env2)
+    assert env2 == {"GDAL_DATA": str(win / "Library" / "share" / "gdal")}
+
+
+def test_relocation_is_skipped_for_relocatable_or_unknown_builds(tmp_path, monkeypatch):
+    good = _fake_pg(tmp_path / "good", True)
+    monkeypatch.setattr(D, "_pg_built_share", lambda b: None)
+    assert D.relocate_postgres(good, tmp_path / "work") == good
+    monkeypatch.setattr(D, "_pg_built_share", lambda b: b.parent / "share")  # paths compiled = paths on disk
+    (good.parent / "share").mkdir(exist_ok=True)
+    (good.parent / "share" / "postgres.bki").write_text("x")
+    assert D.relocate_postgres(good, tmp_path / "work") == good
+    assert not (tmp_path / "work").exists()

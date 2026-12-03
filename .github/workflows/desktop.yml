@@ -63,6 +63,17 @@ jobs:
         run: |
           "${{ matrix.python }}" -m terraforge.desktop --smoke --data-dir "$RUNNER_TEMP/tf-smoke"
           "${{ matrix.python }}" -m terraforge.desktop --smoke --data-dir "$RUNNER_TEMP/tf-smoke"
+      - name: Launcher smoke test from a MOVED runtime (as installed on a user's computer) — twice
+        # The installers put the runtime somewhere else than where it was built; paths compiled into PostgreSQL, GDAL
+        # and PROJ then point nowhere. This test moves it, so a non-relocatable runtime fails here and not for users.
+        shell: bash
+        run: |
+          R=desktop/src-tauri/resources
+          mv "$R/runtime" "$R/runtime moved"
+          PY="${{ matrix.python }}"; PY="${PY/resources\/runtime/resources/runtime moved}"
+          "$PY" -m terraforge.desktop --smoke --data-dir "$RUNNER_TEMP/tf-moved"
+          "$PY" -m terraforge.desktop --smoke --data-dir "$RUNNER_TEMP/tf-moved"
+          mv "$R/runtime moved" "$R/runtime"
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
