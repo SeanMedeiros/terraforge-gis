@@ -155,3 +155,51 @@ def test_micro_level_operation(client, project, tmp_path):
     v = client.post(f"/api/projects/{project['id']}/jobs/validate",
                     json={"operation": "geophysics.micro_level", "inputs": {"grid": out}, "parameters": {}}).json()
     assert any("already been micro-levelled" in w for w in v["warnings"])
+
+    # back onto the line data: TMI_ML = TMI - correction sampled at each record
+    assert client.put(f"/api/datasets/{ds['id']}/geophysics", json=reg).status_code == 200  # back on TMI
+    lj = job(client, project, "geophysics.micro_level_lines", {"survey": ds["id"], "correction": corr}, {})
+    nd = client.get(f"/api/datasets/{lj['output_dataset_ids'][0]}").json()
+    g = nd["metadata"]["geophysics"]
+    assert g["channel"] == "TMI_ML" and g["corrections"][-1]["operation"] == "geophysics.micro_level_lines"
+    assert g["corrections"][-1]["correction_grid"] == corr
+    def _values(client, ds_id, field):
+        out, off = {}, 0
+        while True:
+            page = client.get(f"/api/datasets/{ds_id}/features", params={"offset": off, "limit": 5000}).json()
+            out.update({f["id"]: f["properties"].get(field) for f in page["features"]})
+            off += 5000
+            if off >= page["total"]:
+                return out
+
+    ml_v, corr_v, tmi, tru = (_values(client, nd["id"], f) for f in ("TMI_ML", "ML_CORR", "TMI", "TMI_TRUE"))
+    lines = _values(client, nd["id"], "LINE")
+    ids = [i for i in ml_v if ml_v[i] is not None]
+    assert len(ids) > 0.9 * len(ml_v)
+    for i in ids[:50]:
+        assert ml_v[i] == pytest.approx(tmi[i] - corr_v[i], abs=2e-4)
+    # line-to-line level differences (the corrugation) shrink: per-line mean error, differenced across lines
+    df = pd.DataFrame({"line": [lines[i] for i in ids], "before": [tmi[i] - tru[i] for i in ids],
+                       "after": [ml_v[i] - tru[i] for i in ids]}).groupby("line").mean().sort_index()
+    d_before, d_after = np.std(np.diff(df["before"])), np.std(np.diff(df["after"]))
+    assert d_after < 0.4 * d_before, (d_before, d_after)
+    bad = client.post(f"/api/projects/{project['id']}/jobs/validate", json={
+        "operation": "geophysics.micro_level_lines", "inputs": {"survey": ds["id"], "correction": out}, "parameters": {}}).json()
+    assert not bad["valid"] and "correction grid" in " ".join(bad["errors"])
+
+
+def test_sample_bilinear_is_exact_on_a_plane():
+    from rasterio.transform import from_origin
+
+    from terraforge.processing.microlevel import sample_bilinear
+
+    t = from_origin(1000.0, 2000.0, 10.0, 10.0)  # nodes at cell centres
+    rows, cols = np.mgrid[0:20, 0:30]
+    xc, yc = 1000 + (cols + 0.5) * 10, 2000 - (rows + 0.5) * 10
+    z = 3.0 + 0.2 * xc - 0.1 * yc
+    rng = np.random.default_rng(3)
+    x, y = rng.uniform(1005, 1295, 200), rng.uniform(1805, 1995, 200)
+    np.testing.assert_allclose(sample_bilinear(z, t, x, y), 3.0 + 0.2 * x - 0.1 * y, atol=1e-9)
+    assert np.isnan(sample_bilinear(z, t, np.array([990.0, 1400.0]), np.array([1900.0, 1900.0]))).all()
+    z[5, 5] = np.nan
+    assert np.isnan(sample_bilinear(z, t, np.array([1057.0]), np.array([1943.0])))[0]

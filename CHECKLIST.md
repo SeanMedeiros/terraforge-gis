@@ -163,7 +163,8 @@ Last update: 2026-12-01 (session 25: diurnal correction and tie-line levelling).
 | Field direction computed with IGRF-14 in survey registration; `POST /api/geomag/igrf` | ✅ | E2E: form values = API values |
 | IGRF removal (`magnetics.igrf_anomaly`): per-record or constant date, constant or per-record ellipsoidal height, registered as anomaly with the IGRF direction, QC flags carried over | ✅ | synthetic IGRF + anomaly recovered to 0.001 nT (API); E2E on the levelled sample survey |
 | Micro-levelling of grids (`geophysics.micro_level`, Minty 1991): directional Butterworth decorrugation, clipping, correction grid, line geometry from the registration | ✅ | corrugation band −75 % or more at 0/30/90/135°; API dipole survey −70 %; E2E from the toolbox |
-| Micro-levelled values sampled back onto line data; lag/heading corrections, drape-to-level, base-record filtering | ⬜ | |
+| Micro-levelling correction sampled back onto line data (`geophysics.micro_level_lines`): bilinear, no extrapolation, QC flags carried over | ✅ | bilinear exact on a plane; API: line-to-line differences −63 %; E2E from the toolbox |
+| Lag/heading corrections, drape-to-level, base-record filtering | ⬜ | |
 | Minimum-curvature gridding with tension (Briggs 1974; Smith & Wessel 1990) | ✅ | exact sparse solve; per-square block means; converges to the thin-plate spline at second order; beats Clough–Tocher on line data; validated through the API and E2E |
 | Minimum curvature from 250 000 to 1 000 000 nodes: AMG-preconditioned MINRES on the augmented KKT system (pyamg) | ✅ | equals the direct LU to < 10⁻⁶ of the range (tension 0/0.25/1; 600 × 600: 1.1 × 10⁻⁶); 1 M nodes ≈ 8 min, 1.6 GB |
 | Minimum curvature above 1 000 000 nodes; kriging gridding of survey data | ⬜ | larger grids: larger cell or gridding in parts |

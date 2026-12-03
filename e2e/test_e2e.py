@@ -1872,3 +1872,18 @@ def test_levelling_workflow(page: Page):
     assert link["parameters"]["line_spacing"] == 200 and link["parameters"]["line_azimuth"] == 90
     assert 0 < link["statistics"]["correction_max_abs"] <= 5
 
+    # ... and back onto the line data
+    page.get_by_text("← all operations").click()
+    page.get_by_test_id("op-geophysics.micro_level_lines").click()
+    page.get_by_test_id("input-survey").select_option(value=lev["id"])
+    sel = page.get_by_test_id("input-correction")
+    sel.select_option(label=sel.locator("option", has_text="(correction)").first.inner_text())
+    expect(page.get_by_test_id("run-op")).to_be_enabled(timeout=10000)
+    page.get_by_test_id("run-op").click()
+    expect(page.get_by_test_id("layer-tree")).to_contain_text("diurnal corrected — levelled — micro-levelled", timeout=120000)
+    mlv = next(d for d in c.get(f"/api/projects/{pid}/datasets").json()
+               if d["name"].endswith("diurnal corrected — levelled — micro-levelled"))
+    gm = mlv["metadata"]["geophysics"]
+    assert gm["channel"] == "TMI_DC_LEV_ML"
+    assert [x["operation"] for x in gm["corrections"]][-1] == "geophysics.micro_level_lines"
+

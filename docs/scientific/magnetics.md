@@ -350,8 +350,16 @@ the line spacing (refused otherwise) and should be at most a quarter (warning).
 - compact anomalies from sources shallower than about two line spacings leak into the correction (for a dipole 400 m
   deep under 200 m lines, about 0.3 % of its range on average and 4 % at most). Inspect the correction grid: geology
   in it means the filter is too aggressive;
-- level differences over many line spacings are not removed: they belong to tie-line levelling;
-- grids only: the correction is not yet sampled back onto the line data.
+- level differences over many line spacings are not removed: they belong to tie-line levelling.
+
+**Back onto the line data** (`geophysics.micro_level_lines`). The correction grid is interpolated bilinearly at every
+survey record and subtracted: `<channel>_ML = <channel> − ML_CORR`. A new survey layer keeps both columns, the QC flags
+(flagged records left blank) and a record of the correction grid and statistics. Records outside the grid or next to
+its NoData cells are left blank, never extrapolated. Only a correction grid written by Micro-levelling is accepted, and
+units must match. In the API test above, the spread of line-to-line differences of the per-line mean error drops from
+3.8 to 1.4 nT (−63 %); the rest varies over more than 4 line spacings and is, by design, left alone. Keep the
+tie-line-levelled channel for quantitative work (inversion, modelling): micro-levelling also alters true field
+variations (Minty 1991), so its output is best used for imaging.
 
 ## IGRF-14: main field and IGRF removal
 
