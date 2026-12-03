@@ -8,6 +8,7 @@ import { autoInsetScale, composeLayout, frameRect, insetRect, setPatternFactory,
 import { mercatorScaleVariation, template, type Rect } from './geometry';
 import { buildLegend } from './legend';
 import { printableStyle, renderMap } from './mapRender';
+import { styleForLayers } from './styleFilter';
 
 setPatternFactory(patternSwatchDataUrl);
 
@@ -26,7 +27,8 @@ export async function renderLayout(layout: LayoutDoc, dpi: number, format: 'png'
     if (layout.show.inset) {
       const ir = insetRect(layout, t);
       const scale = layout.inset?.scale || autoInsetScale(layout.scale, fr.w, ir.w);
-      insetMap = await renderMap({ style: printableStyle(), widthMm: ir.w, heightMm: ir.h, dpi: Math.min(dpi, 300), center: layout.center, scale, format });
+      const ids = layout.inset?.layerIds;
+      insetMap = await renderMap({ style: ids ? styleForLayers(printableStyle(), ids) : printableStyle(), widthMm: ir.w, heightMm: ir.h, dpi: Math.min(dpi, 300), center: layout.center, scale, format });
       warnings.push(...insetMap.warnings.map((w) => `Location map: ${w}`));
       const [w, s, e, nth] = map.bounds;
       const [x0, y0] = insetMap.toFrameMm(w, nth);

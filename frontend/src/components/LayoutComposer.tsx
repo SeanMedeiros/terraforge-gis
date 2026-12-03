@@ -6,7 +6,7 @@ import type { Rect } from '../layout/geometry';
 import { niceScale, snapRect, type Guide } from '../layout/geometry';
 import { defaultSources, exportPdf, exportPng, exportSvg, renderLayout, type RenderResult } from '../layout/render';
 import { mapHolder } from '../map/mapHolder';
-import { newId, useStore } from '../store/store';
+import { effectiveLayers, flattenLayers, newId, useStore } from '../store/store';
 import { scaleDenominator } from '../utils/geo';
 import { CrsPicker } from './CrsPicker';
 import { Field } from './ui';
@@ -150,9 +150,20 @@ export function LayoutComposer({ payload, onClose }: { payload?: { layoutId?: st
             <label className="check"><input type="checkbox" checked={!!L.show.inset} onChange={(e) => set({ show: { ...L.show, inset: e.target.checked } })} data-testid="inset-show" /> Location map (inset)</label>
           </div>
           {L.show.inset && (
-            <Field label="Location map scale 1: (empty = automatic)" hint="The same layers as the map frame, at a smaller scale; the frame's extent is outlined in red">
-              <input type="number" min={100} value={L.inset?.scale ?? ''} onChange={(e) => set({ inset: { scale: e.target.value ? Number(e.target.value) : null } })} data-testid="inset-scale" />
-            </Field>
+            <>
+              <Field label="Location map scale 1: (empty = automatic)" hint="At a smaller scale than the frame; the frame's extent is outlined in red">
+                <input type="number" min={100} value={L.inset?.scale ?? ''} onChange={(e) => set({ inset: { ...L.inset, scale: e.target.value ? Number(e.target.value) : null } })} data-testid="inset-scale" />
+              </Field>
+              <div className="checks small" data-testid="inset-layers">
+                <label className="check"><input type="checkbox" checked={!L.inset?.layerIds} data-testid="inset-same-layers"
+                  onChange={(e) => set({ inset: { scale: L.inset?.scale ?? null, layerIds: e.target.checked ? null : effectiveLayers(st.layers).filter((l) => l.effectiveVisible).map((l) => l.id) } })} /> Location map: same layers as the map frame</label>
+                {L.inset?.layerIds && flattenLayers(st.layers).map((l) => (
+                  <label key={l.id} className="check"><input type="checkbox" checked={L.inset!.layerIds!.includes(l.id)} data-testid={`inset-layer-${l.name}`}
+                    onChange={(e) => set({ inset: { scale: L.inset?.scale ?? null, layerIds: e.target.checked ? [...L.inset!.layerIds!, l.id] : L.inset!.layerIds!.filter((x) => x !== l.id) } })} /> {l.name}</label>
+                ))}
+                {L.inset?.layerIds && <span className="muted">Drawn whatever their visibility in the main map, in the main draw order; not listed in the legend.</span>}
+              </div>
+            </>
           )}
           {L.grid.show && (
             <div className="row gap">

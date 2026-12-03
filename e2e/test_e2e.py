@@ -484,6 +484,36 @@ def test_layout_composer_exports(page: Page):
     inset_x = float(re.search(r'<g data-element="inset">.*?<image x="([^"]+)"', svg4, re.S).group(1))
     assert abs(inset_x - frame_x) < 0.051, (inset_x, frame_x)
 
+    # Location map with its own layers: none -> only the background; geological units only -> units drawn
+    import base64
+    import io
+
+    from PIL import Image
+
+    def inset_colours():
+        with page.expect_download(timeout=120000) as dl:
+            page.get_by_test_id("export-svg").click()
+        sv = Path(dl.value.path()).read_text()
+        part = sv[sv.index('<g data-element="inset">'):]
+        href = re.search(r'<image[^>]*href="data:image/(?:png|jpeg);base64,([^"]+)"', part).group(1)
+        im = Image.open(io.BytesIO(base64.b64decode(href))).convert("RGB")
+        return {c for _, c in im.getcolors(1 << 24)}
+
+    page.get_by_test_id("inset-same-layers").uncheck()
+    for n in ("geological_units", "structural_measurements", "faults"):
+        expect(page.get_by_test_id(f"inset-layer-{n}")).to_be_checked()
+        page.get_by_test_id(f"inset-layer-{n}").uncheck()
+    page.get_by_test_id("layout-refresh").click()
+    expect(page.get_by_test_id("layout-refresh")).to_be_enabled(timeout=60000)
+    empty = inset_colours()
+    assert empty == {(0xEE, 0xF0, 0xEC)}, empty  # background only (the extent outline is SVG, not in the image)
+    page.get_by_test_id("inset-layer-geological_units").check()
+    page.get_by_test_id("layout-refresh").click()
+    expect(page.get_by_test_id("layout-refresh")).to_be_enabled(timeout=60000)
+    units = inset_colours()
+    assert len(units) > len(empty) + 20, (len(units), len(empty))
+    shot(page, "l1d_layout_inset_layers")
+
     with page.expect_download(timeout=180000) as d:
         page.get_by_test_id("export-pdf").click()
     pdf = Path(d.value.path()).read_bytes()

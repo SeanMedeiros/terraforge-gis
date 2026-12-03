@@ -19,7 +19,7 @@ Open it from *Layout ▸ New map layout* or the printer icon.
   If there are too many entries for the panel, the rest are omitted and the number is stated. |
 | Scale bar | Alternating segments with a round length (1-2-5 series), drawn for the frame's print scale. |
 | North arrow | True north. The map is always north-up (bearing 0). |
-| Location map (inset) | Optional. The same visible layers rendered a second time, around the same centre, at a smaller scale; the map frame's extent is outlined in red (a red cross when the frame would be under 1 mm). Scale 1:N entered, or automatic (the frame spans about a fifth of the inset's width, rounded to a 1-1.25-2-2.5-5 series). Placed by default in the frame's lower-left corner; it can be moved and resized. The composer warns when the inset is not at a smaller scale than the frame or barely shows more than it. There is no separate basemap: the inset shows the project's own layers. |
+| Location map (inset) | Optional. The same visible layers rendered a second time, around the same centre, at a smaller scale; the map frame's extent is outlined in red (a red cross when the frame would be under 1 mm). Scale 1:N entered, or automatic (the frame spans about a fifth of the inset's width, rounded to a 1-1.25-2-2.5-5 series). Placed by default in the frame's lower-left corner; it can be moved and resized. The composer warns when the inset is not at a smaller scale than the frame or barely shows more than it. Layers: by default the layers visible in the frame; untick *Location map: same layers as the map frame* to choose any project layers (for example a regional geology layer hidden in the main map). Chosen layers are drawn whatever their visibility in the main map, in the main draw order, and are not listed in the legend. There is no separate basemap: the inset shows the project's own layers. |
 | Scale / CRS block | Scale at the map centre; display projection and its **scale variation within the frame**; project CRS; grid CRS and interval; **meridian convergence** and **point scale factor** at the centre (PROJ). |
 | Text | Title, subtitle, author, organisation, date, data sources (pre-filled from the visible datasets: source file and CRS), notes. |
 | Notices | A red notice is printed automatically when visible data are synthetic. The footer records the software version, date and frame resolution. |
@@ -80,7 +80,6 @@ element switches, element positions (`items`) and annotations. They are saved wi
 ## Limitations
 
 - Rotated map frames are not supported.
-- One location map per layout, showing the same layers as the frame (no separate layer selection or basemap). No
-  multi-page atlas.
-- Attribute text labels on the map are not rendered (no glyph server). Dip and plunge values are.
+- One location map per layout, without a basemap of its own. No multi-page atlas.
+- Attribute labels are drawn with the fonts installed on the computer, so their typeface can differ between computers.
 - Fonts in PDF are the standard PDF Helvetica.

@@ -309,7 +309,7 @@ export interface LayoutDoc {
   grid: { show: boolean; crs: string; interval: number | null };
   show: { legend: boolean; northArrow: boolean; scaleBar: boolean; crsInfo: boolean; inset?: boolean };
   /** Location (inset) map: the same layers at a smaller scale, with the main frame's extent outlined. null = automatic. */
-  inset?: { scale: number | null };
+  inset?: { scale: number | null; /** Project layer ids drawn in the location map; absent/null = the layers visible in the map frame. */ layerIds?: string[] | null };
   exportDpi: number;
   /** Positions chosen by the user (mm from the page's top-left); absent elements use the template's arrangement. */
   items?: Partial<Record<'frame' | 'title' | 'legend' | 'info' | 'northArrow' | 'scaleBar' | 'inset', { x: number; y: number; w: number; h: number }>>;
