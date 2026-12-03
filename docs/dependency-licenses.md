@@ -14,7 +14,7 @@ Project license: **Apache-2.0** (see `docs/licensing.md` for the rationale and o
 | PROJ (bundled in pyproj wheel) | MIT | |
 | GEOS (bundled in shapely wheel) | LGPL-2.1 | dynamically linked inside the wheel |
 
-## Backend (Python) — 64 packages
+## Backend (Python) — 65 packages
 
 | Package | Version | License | Usable as a dependency |
 |---|---|---|---|
@@ -57,6 +57,7 @@ Project license: **Apache-2.0** (see `docs/licensing.md` for the rationale and o
 | pandas | 2.3.3 | BSD License | yes |
 | pillow | 12.3.0 | MIT-CMU | yes |
 | psycopg | 3.3.9 | LGPL-3.0-only | yes |
+| pyamg | 5.4.1 | MIT License (MIT License) | yes |
 | pydantic | 2.13.5 | MIT | yes |
 | pydantic_core | 2.46.5 | MIT | yes |
 | pymatsolver | 0.5.1 | MIT License | yes |

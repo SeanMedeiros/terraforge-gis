@@ -115,13 +115,14 @@ class GridOp(Operation):
     Params = GridParams
     output_kind = "raster"
     references = [REF_QHULL, "Alfeld, P. (1984). A trivariate Clough-Tocher scheme for tetrahedral data. CAGD 1(2), 169-181.",
-                  REF_BRIGGS, REF_SMITH_WESSEL]
+                  REF_BRIGGS, REF_SMITH_WESSEL, *mcv.REFERENCES]
     limitations = [
         "No extrapolation outside the convex hull of the data (minimum curvature computes the whole rectangle and is then "
         "masked to the hull, or to the blanking distance).",
         "Line-direction aliasing: anomalies narrower than the line spacing are not resolved by any gridding method.",
-        f"Minimum curvature is solved directly (sparse LU) up to {mcv.MAX_NODES:,} grid nodes, which needs about 3 GB of memory; "
-        "larger grids need a larger cell size or gridding in parts. Edge conditions are the natural ones of the curvature "
+        f"Minimum curvature is solved directly (sparse LU, up to about 3 GB of memory) up to {mcv.MAX_DIRECT_NODES:,} grid "
+        f"nodes and iteratively (AMG-preconditioned MINRES, relative residual 1e-12) up to {mcv.MAX_NODES:,}: several "
+        "minutes and under 2 GB (360 000 nodes: 3.6 min; 1 000 000 nodes: 8 min or more). Larger grids need a larger cell size or gridding in parts. Edge conditions are the natural ones of the curvature "
         "energy, not those of GMT surface; results agree away from the grid edges.",
         "Minimum curvature honours the block means of the samples in each grid square exactly; it does not smooth noise.",
         "Kriging (geostatistical) gridding of survey data is not implemented.",
@@ -179,11 +180,19 @@ class GridOp(Operation):
             spec = sv.grid_spec(a["x"][keep], a["y"][keep], params.cell_size)
             mc_info = None
             if params.method == "minimum_curvature":
-                ctx.progress(0.15, f"Minimum curvature on {spec.nx} x {spec.ny} nodes (tension {params.tension:g})")
-                res = mcv.min_curvature(a["x"][keep], a["y"][keep], vals[keep], spec, params.tension)
+                n_nodes = spec.nx * spec.ny
+                iterative = n_nodes > mcv.MAX_DIRECT_NODES
+                ctx.progress(0.15, f"Minimum curvature on {spec.nx} x {spec.ny} nodes (tension {params.tension:g})"
+                             + (", iterative solver" if iterative else ""))
+                res = mcv.min_curvature(a["x"][keep], a["y"][keep], vals[keep], spec, params.tension,
+                                        progress=lambda it: ctx.progress(0.15 + 0.6 * min(it / 3000, 1.0),
+                                                                         f"Minimum curvature: {it} iterations"))
                 z = sv.mask_grid(a["x"][keep], a["y"][keep], res.z, spec, params.blank_distance)
                 mc_info = {"tension": params.tension, "constraints": res.n_constraints, "max_misfit": res.max_misfit,
-                           "solver": "sparse LU of the KKT system (exact)"}
+                           "nodes": n_nodes,
+                           "solver": "sparse LU of the KKT system (exact)" if res.solver == "direct" else
+                           f"MINRES on the augmented KKT system, AMG preconditioner, relative residual {mcv.RTOL:g} "
+                           f"({res.iterations} iterations)"}
             else:
                 z = sv.grid_points(a["x"][keep], a["y"][keep], vals[keep], spec, params.method, params.blank_distance)
             if params.transform == "log10":

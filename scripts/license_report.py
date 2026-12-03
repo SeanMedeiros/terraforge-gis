@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 BACKEND_ROOTS = [
     "fastapi", "uvicorn", "pydantic", "sqlalchemy", "psycopg", "geoalchemy2", "alembic", "numpy", "pandas",
     "shapely", "pyproj", "pyogrio", "geopandas", "rasterio", "matplotlib", "pillow", "python-multipart", "scipy", "simpeg", "segyio",
-    "gempy", "gempy-engine", "scikit-image", "laspy", "lazrs", "httpx", "lasio",
+    "gempy", "gempy-engine", "scikit-image", "laspy", "lazrs", "httpx", "lasio", "pyamg",
 ]
 # Licences that allow use by an Apache-2.0 project as unmodified dependencies (permissive or weak/library copyleft)
 COMPATIBLE = re.compile(r"(MIT|BSD|Apache|ISC|PSF|Python|HPND|MPL-2\.0|LGPL|Zlib|0BSD|Unlicense|CC0|BlueOak|PostgreSQL|X11|EUPL)", re.I)  # strong copyleft (GPL/AGPL) is flagged for review

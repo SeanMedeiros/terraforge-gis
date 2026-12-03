@@ -101,20 +101,36 @@ apply. These differ from the edge conditions of Briggs and of GMT `surface`, so 
   running halfway between two node rows put two nearly coincident means with different values in one square. The
   exact constraints then forced spurious steep gradients, with overshoots of several percent of the range.
 
-**Solver.** The equality-constrained least-squares problem is solved directly, by sparse LU of the KKT system. The
-result therefore depends on no iteration count or convergence threshold, and the misfit at the constraints (about
-10⁻¹² of the range) is recorded in the grid metadata.
+**Solver.** Up to 250 000 nodes (for example 500 × 500), the equality-constrained least-squares problem is solved
+directly, by sparse LU of the KKT system. The result depends on no iteration count or convergence threshold, and the
+misfit at the constraints (about 10⁻¹² of the range) is recorded in the grid metadata.
 
-**Size limit.** The direct factorisation needs memory growing somewhat faster than the number of nodes:
+From 250 000 to 1 000 000 nodes (1000 × 1000), the same KKT system is solved iteratively:
+- MINRES on the augmented-Lagrangian form [[A + ρBᵀB, Bᵀ], [B, 0]] [u; λ] = [ρBᵀd; d], which has the same solution
+  because Bu = d (ρ = 1000; A and B have entries of order one);
+- preconditioned by the inverse of blockdiag(A + ρBᵀB, I/ρ), the first block applied approximately by one V-cycle of
+  smoothed-aggregation algebraic multigrid (pyamg, MIT licence), with the planes 1, x, y, the null space of the
+  energy, as near-null-space candidates and symmetric Gauss–Seidel smoothing (Golub & Greif 2003; Benzi, Golub &
+  Liesen 2005; Vaněk, Mandel & Brezina 1996);
+- stopped at a relative residual of 10⁻¹²; the run fails rather than returning a grid if MINRES does not converge or
+  the misfit at the constraints exceeds 10⁻⁶ of the data range. The solver, iteration count and misfit are recorded in
+  the grid metadata.
 
-| Nodes | Time | Peak memory (measured) |
+Agreement with the direct solution (tests, synthetic line surveys with a data gap): below 10⁻⁶ of the range on a
+150 × 110 grid at tension 0, 0.25 and 1; 1.1 × 10⁻⁶ of the range on a 600 × 600 grid.
+
+Measured cost (2 CPU cores, line surveys of 4-cell line spacing):
+
+| Nodes | Direct: time, peak memory | Iterative: time, peak memory |
 |---|---|---|
-| 40 000 | 1.5 s | 0.3 GB |
-| 160 000 | 10 s | 1.1 GB |
-| 490 000 | 53 s | 3.6 GB |
+| 160 000 | 10–20 s, 1.1–1.5 GB | 45 s, 0.5 GB |
+| 360 000 | 94 s, 4.6 GB | 3.6 min (1 395 iterations), 0.7 GB |
+| 490 000 | 53 s, 3.6 GB (no gap); out of memory on 7 GB with the gap | 6 min (1 691 iterations), 0.8 GB |
+| 1 000 000 | — | 8 min (1 024 iterations, no gap), 1.6 GB |
 
-The operation is limited to 400 000 nodes (for example 630 × 630). Larger areas need a larger cell, or gridding in
-parts. An iterative multigrid solver for larger grids is not implemented.
+The direct solver's memory depends on the data layout, hence the lower switch-over point. The iterative solver's
+time grows faster than the number of nodes (about n^1.6) and with data gaps. Grids above 1 000 000 nodes need a
+larger cell, or gridding in parts.
 
 **Masking.** Minimum curvature fills the whole rectangle. The result is then masked like the Delaunay methods: to the
 convex hull of the samples and, if given, to the blanking distance.

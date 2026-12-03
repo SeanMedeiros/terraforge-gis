@@ -128,3 +128,26 @@ def test_mask_grid_matches_hull_and_blanking():
     assert np.all(np.isnan(z[(gx + gy) > 101])) and np.all(np.isfinite(z[(gx + gy) < 99]))
     z = mask_grid(x, y, np.ones((10, 10)), spec, 30.0)
     assert np.isnan(z[np.argmin(np.abs(spec.ys - 45)), np.argmin(np.abs(spec.xs - 45))])  # 45 m from every vertex
+
+
+@pytest.mark.parametrize("tension", [0.0, 0.25, 1.0])
+def test_iterative_solver_matches_direct(monkeypatch, tension):
+    """Grids above MAX_DIRECT_NODES are solved by AMG-preconditioned MINRES: same answer as the sparse LU (SYNTHETIC
+    line survey with a data gap, non-square grid)."""
+    import terraforge.geophysics.mincurv as mcv
+
+    nx, ny, dx = 150, 110, 50.0
+    spec = GridSpec(0.0, ny * dx, dx, nx, ny)
+    xs, ys = np.arange(0.0, nx * dx, 20.0), np.arange(dx, ny * dx, 4 * dx)
+    X, Y = (a.ravel() for a in np.meshgrid(xs, ys))
+    keep = ~((X > 2000) & (X < 3500) & (Y > 1500) & (Y < 3000))
+    X, Y = X[keep], Y[keep]
+    V = np.sin(X / 3000) + np.cos(Y / 2000) + 0.3 * np.sin(X / 700) * np.cos(Y / 900)
+    direct = mcv.min_curvature(X, Y, V, spec, tension)
+    assert direct.solver == "direct"
+    calls = []
+    monkeypatch.setattr(mcv, "MAX_DIRECT_NODES", 1000)
+    it = mcv.min_curvature(X, Y, V, spec, tension, progress=calls.append)
+    assert it.solver == "iterative" and it.iterations > 0 and calls == list(range(50, it.iterations + 1, 50))
+    assert it.max_misfit < 1e-7 * np.ptp(V)
+    assert np.abs(it.z - direct.z).max() < 1e-6 * np.ptp(direct.z)

@@ -32,6 +32,7 @@ dependencies = [
   "pillow>=10",
   "python-multipart>=0.0.9",
   "httpx>=0.27",  # used by the bundled CLI scripts (demo seeding, backup checks)
+  "pyamg>=5.2",  # algebraic multigrid preconditioner for large minimum-curvature grids (MIT)
 ]
 
 [project.optional-dependencies]

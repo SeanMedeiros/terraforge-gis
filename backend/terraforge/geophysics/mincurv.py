@@ -17,8 +17,15 @@ Data handling:
 - samples falling in the same interpolation square (between four nodes) are averaged first, position and value (the
   "block mean" step recommended before minimum-curvature gridding), so each square carries at most one constraint;
 - each averaged sample is an exact constraint on the bilinear interpolation of the four nodes around it;
-- the equality-constrained least-squares problem is solved directly (sparse LU of the KKT system), so the result does
-  not depend on an iteration count or a convergence threshold.
+- up to MAX_DIRECT_NODES the equality-constrained least-squares problem is solved directly (sparse LU of the KKT
+  system), so the result does not depend on an iteration count or a convergence threshold;
+- larger grids (up to MAX_NODES) solve the same KKT system iteratively: MINRES on the augmented-Lagrangian form
+  [[A + rho B'B, B'], [B, 0]] [u; lambda] = [rho B'd; d] (same solution, since B u = d), preconditioned by
+  the inverse of blockdiag(A + rho B'B, I / rho), applied approximately with one AMG V-cycle for the first block
+  (augmented-Lagrangian preconditioning of saddle-point systems: Golub & Greif 2003; Benzi, Golub & Liesen 2005). The AMG is pyamg's smoothed aggregation with the planes (1, x, y), the null space of the
+  energy, as near-null-space candidates and symmetric Gauss-Seidel smoothing. Convergence is to a relative residual
+  of 1e-12; the result is checked against the direct solution in the tests (difference below 1e-6 of the data range)
+  and its constraint misfit is reported.
 """
 
 from __future__ import annotations
@@ -31,9 +38,23 @@ from scipy.sparse.linalg import splu
 
 from .survey import GridSpec, SurveyError
 
-# Largest number of grid nodes solved directly. The memory of the LU factorisation grows somewhat faster than the number
-# of nodes; at this size it needs about 3 GB (measured: 160 000 nodes 1.1 GB, 490 000 nodes 3.6 GB).
-MAX_NODES = 400_000
+REFERENCES = [
+    "Golub, G.H., Greif, C. (2003). On solving block-structured indefinite linear systems. SIAM J. Sci. Comput. 24(6), 2076-2092.",
+    "Benzi, M., Golub, G.H., Liesen, J. (2005). Numerical solution of saddle point problems. Acta Numerica 14, 1-137.",
+    "Vanek, P., Mandel, J., Brezina, M. (1996). Algebraic multigrid by smoothed aggregation for second and fourth order "
+    "elliptic problems. Computing 56, 179-196.",
+]
+
+# Largest number of grid nodes solved directly. The memory of the LU factorisation grows faster than the number of nodes
+# and depends on the data layout (measured on line surveys: 160 000 nodes 1.1-1.5 GB, 360 000 nodes 4.6 GB).
+MAX_DIRECT_NODES = 250_000
+# Largest grid solved at all (iteratively above MAX_DIRECT_NODES). Measured on a line survey with a data gap, 2 CPU
+# cores: 360 000 nodes 3.6 min / 0.7 GB, 490 000 nodes 6 min / 0.8 GB; without the gap, 1 000 000 nodes 8 min / 1.6 GB.
+# Time grows faster than the number of nodes (about n^1.6).
+MAX_NODES = 1_000_000
+RHO = 1000.0  # augmented-Lagrangian weight (A and B have entries of order one)
+RTOL = 1e-12
+MAXITER = 6000
 
 
 @dataclass
@@ -42,6 +63,8 @@ class MinCurvResult:
     n_constraints: int  # squares holding data after block averaging
     n_samples: int
     max_misfit: float  # largest |bilinear(z) - block mean| at the constraints
+    solver: str = "direct"  # "direct" (sparse LU) or "iterative" (AMG-preconditioned MINRES)
+    iterations: int = 0
 
 
 def _diff_ops(nx: int, ny: int):
@@ -100,8 +123,38 @@ def _bilinear(col: np.ndarray, row: np.ndarray, nx: int, ny: int) -> sp.csr_matr
     return sp.csr_matrix((w, (rows, cols)), shape=(m, nx * ny))
 
 
-def min_curvature(x, y, v, spec: GridSpec, tension: float = 0.25) -> MinCurvResult:
-    """Grid scattered samples (x, y, v) onto `spec` by minimum curvature with tension `tension` in [0, 1]."""
+def _solve_iterative(a, b, vm, nx: int, progress=None) -> tuple[np.ndarray, int]:
+    """Augmented-Lagrangian KKT system by MINRES, preconditioned with AMG on the (1,1) block."""
+    import pyamg
+    from scipy.sparse.linalg import LinearOperator, minres
+
+    n, m = a.shape[0], b.shape[0]
+    ar = (a + RHO * (b.T @ b)).tocsr()
+    idx = np.arange(n)
+    cand = np.column_stack([np.ones(n), (idx % nx) / nx, (idx // nx) / nx])  # planes: 1, column, row
+    ml = pyamg.smoothed_aggregation_solver(ar, symmetry="symmetric", max_coarse=1000, B=cand,
+                                           presmoother=("gauss_seidel", {"sweep": "symmetric"}),
+                                           postsmoother=("gauss_seidel", {"sweep": "symmetric"}))
+    pre = ml.aspreconditioner(cycle="V")
+    kkt = sp.bmat([[ar, b.T], [b, None]], format="csr")
+    rhs = np.concatenate([RHO * (b.T @ vm), vm])
+    m_op = LinearOperator(kkt.shape, matvec=lambda z: np.concatenate([pre @ z[:n], RHO * z[n:]]), dtype=float)
+    count = [0]
+
+    def cb(_):
+        count[0] += 1
+        if progress and count[0] % 50 == 0:
+            progress(count[0])
+    sol, info = minres(kkt, rhs, M=m_op, rtol=RTOL, maxiter=MAXITER, callback=cb)
+    if info != 0:
+        raise SurveyError(f"The iterative minimum-curvature solver did not converge in {MAXITER} iterations; "
+                          "use a larger cell size")
+    return sol[:n], count[0]
+
+
+def min_curvature(x, y, v, spec: GridSpec, tension: float = 0.25, progress=None) -> MinCurvResult:
+    """Grid scattered samples (x, y, v) onto `spec` by minimum curvature with tension `tension` in [0, 1].
+    Grids above MAX_DIRECT_NODES are solved iteratively; `progress(iterations)` is called during that solve."""
     if not 0.0 <= tension <= 1.0:
         raise SurveyError("Tension must be between 0 and 1")
     x, y, v = (np.asarray(a, dtype=float) for a in (x, y, v))
@@ -110,7 +163,7 @@ def min_curvature(x, y, v, spec: GridSpec, tension: float = 0.25) -> MinCurvResu
     nx, ny = spec.nx, spec.ny
     n = nx * ny
     if n > MAX_NODES:
-        raise SurveyError(f"Minimum-curvature grid of {nx} x {ny} = {n} nodes exceeds the limit of {MAX_NODES}; "
+        raise SurveyError(f"Minimum-curvature grid of {nx} x {ny} = {n:,} nodes exceeds the limit of {MAX_NODES:,}; "
                           "use a larger cell size or grid the area in parts")
     if nx < 2 or ny < 2:
         raise SurveyError("The grid needs at least 2 x 2 nodes")
@@ -133,6 +186,15 @@ def min_curvature(x, y, v, spec: GridSpec, tension: float = 0.25) -> MinCurvResu
             if key in ops:
                 a = a + w_grad * (ops[key].T @ ops[key])
     b = _bilinear(col, row, nx, ny)
+    if n > MAX_DIRECT_NODES:
+        u, its = _solve_iterative(a.tocsr(), b.tocsr(), vm, nx, progress)
+        if not np.all(np.isfinite(u)):
+            raise SurveyError("The minimum-curvature solution is not finite; check the data and the cell size")
+        misfit = float(np.max(np.abs(b @ u - vm)))
+        if misfit > 1e-6 * max(float(np.ptp(vm)), 1e-30):
+            raise SurveyError(f"The iterative minimum-curvature solution misses the data by {misfit:.3g}; use a larger "
+                              "cell size")
+        return MinCurvResult(u.reshape(ny, nx), m, len(v), misfit, "iterative", its)
     # KKT system of: minimise u' A u subject to B u = d. A is scaled so its entries are of order one, as B's.
     kkt = sp.bmat([[a, b.T], [b, None]], format="csc")
     rhs = np.concatenate([np.zeros(n), vm])
@@ -148,4 +210,4 @@ def min_curvature(x, y, v, spec: GridSpec, tension: float = 0.25) -> MinCurvResu
     return MinCurvResult(u.reshape(ny, nx), m, len(v), misfit)
 
 
-__all__ = ["MAX_NODES", "MinCurvResult", "block_mean", "min_curvature"]
+__all__ = ["MAX_DIRECT_NODES", "MAX_NODES", "MinCurvResult", "block_mean", "min_curvature"]
