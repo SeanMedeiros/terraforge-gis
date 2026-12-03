@@ -623,6 +623,9 @@ def verify(out: Path) -> None:
             "b = d.find_pg_bin(None); d.check_postgis(b); print('PostgreSQL binaries:', b)")
     run([py, "-c", code])
     run([py, "-m", "terraforge.desktop", "--help"], stdout=subprocess.DEVNULL)
+    for name in ("LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md"):
+        if not (out / "share" / "terraforge" / name).is_file():
+            raise SystemExit(f"share/terraforge/{name} is missing from the runtime")
 
 
 def main() -> int:
@@ -652,6 +655,9 @@ def main() -> int:
     extra_rows = windows_postgresql(out, cache) if WIN else []
     shutil.copytree(ROOT / "backend" / "alembic", share / "alembic", ignore=shutil.ignore_patterns("__pycache__"))
     shutil.copytree(a.frontend_dist, share / "frontend")
+    # The application's own licence and notices (Apache-2.0 section 4d: the NOTICE travels with every distribution).
+    for name in ("LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md"):
+        shutil.copy2(ROOT / name, share / name)
     slim(out)
     verify(out)
     rows = license_manifest(out, cache, extra_rows)

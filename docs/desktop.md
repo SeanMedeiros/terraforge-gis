@@ -99,6 +99,8 @@ TERRAFORGE_DESKTOP_PYTHON=$(which python3) npx tauri dev          # the window w
 ## Licences of the bundled software
 
 The installer redistributes binaries under their own licences. `build_env.py` writes these files into the runtime:
+- `share/terraforge/LICENSE`, `NOTICE` and `THIRD_PARTY_NOTICES.md`: TerraForge GIS's own licence, notice and
+  third-party notices (from 0.25.0; the build fails if they are missing);
 - `share/terraforge/bundled-packages.json` and `THIRD_PARTY_BUNDLE.md`: every package (about 230), with its
   version, licence, home page, and the exact source archive URL and SHA-256 from its conda-forge recipe;
 - `share/terraforge/licenses/<package>/`: the licence texts.
