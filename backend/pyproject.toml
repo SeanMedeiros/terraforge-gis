@@ -1,6 +1,6 @@
 [project]
 name = "terraforge-gis"
-version = "0.23.0"
+version = "0.24.0"
 description = "TerraForge GIS — open-source geoscience GIS backend"
 license = "Apache-2.0"
 requires-python = ">=3.11"
