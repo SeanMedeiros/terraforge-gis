@@ -1840,3 +1840,35 @@ def test_levelling_workflow(page: Page):
         ref = c.post("/api/geomag/igrf", json={"latitude": lat, "longitude": lon, "height_m": 350,
                                                 "date": p_["TIME"]}).json()["field"]["f"]
         assert abs(p_["IGRF_F"] - ref) < 0.01 and abs(p_["TMI_DC_LEV_IGRF"] - (p_["TMI_DC_LEV"] - ref)) < 0.01
+
+    # Micro-levelling of the gridded, levelled survey from the toolbox; line geometry from the registration
+    lev_id = lev["id"]
+    gj = c.post(f"/api/projects/{pid}/jobs", json={"operation": "geophysics.grid", "inputs": {"survey": lev_id},
+                "parameters": {"cell_size": 50, "method": "minimum_curvature"}}).raise_for_status().json()
+    for _ in range(240):
+        if c.get(f"/api/jobs/{gj['id']}").json()["status"] in ("succeeded", "failed"):
+            break
+        time.sleep(0.5)
+    grid = c.get(f"/api/jobs/{gj['id']}").json()
+    assert grid["status"] == "succeeded", grid
+    gname = c.get(f"/api/datasets/{grid['output_dataset_ids'][0]}").json()["name"]
+    open_app(page)
+    page.locator(".project-open", has_text=name).click()
+    expect(page.get_by_test_id("project-title")).to_contain_text(name)
+    page.wait_for_timeout(1500)
+    if page.get_by_role("button", name="Discard").count():  # autosaved layer state from the earlier session
+        page.get_by_role("button", name="Discard").click()
+    page.get_by_test_id("tb-processing").click()
+    page.get_by_test_id("op-geophysics.micro_level").click()
+    sel = page.get_by_test_id("input-grid")
+    sel.select_option(label=sel.locator("option", has_text=gname).first.inner_text())
+    page.get_by_test_id("param-max_correction").fill("5")
+    expect(page.get_by_test_id("run-op")).to_be_enabled(timeout=10000)
+    page.get_by_test_id("run-op").click()
+    expect(page.get_by_test_id("layer-tree")).to_contain_text("micro-levelled (correction)", timeout=120000)
+    out = [d for d in c.get(f"/api/projects/{pid}/datasets").json() if "micro-levelled" in d["name"]]
+    assert len(out) == 2
+    link = next(d for d in out if not d["name"].endswith("(correction)"))["metadata"]["geophysics"]["chain"][-1]
+    assert link["parameters"]["line_spacing"] == 200 and link["parameters"]["line_azimuth"] == 90
+    assert 0 < link["statistics"]["correction_max_abs"] <= 5
+

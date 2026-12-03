@@ -307,8 +307,12 @@ See [scientific/magnetics.md](scientific/magnetics.md).
 - **Tie-line levelling** adjusts every line to the tie lines at their crossings, with a constant per line and,
   optionally, a drift along each traverse line.
 
-Each writes a new survey layer with the correction and the corrected channel (`TMI_DC`, `TMI_DC_LEV`), keeps the QC
-flags, and records what was done. Levelling also adds a layer of crossings with the differences before and after.
+- **Micro-levelling (decorrugation)** works on a grid of the levelled survey and removes the remaining stripes
+  parallel to the lines. Line direction and spacing come from the survey registration. Set *max_correction* and look
+  at the correction grid it writes beside the result: geology in it means the filter removed too much.
+
+Diurnal correction and tie-line levelling each write a new survey layer with the correction and the corrected channel
+(`TMI_DC`, `TMI_DC_LEV`), keep the QC flags, and record what was done. Levelling also adds a layer of crossings with the differences before and after.
 Run QC first. Note that levelling cannot recover the overall level, nor (with drift) the tie lines' own gradient along
 the traverse lines: see [scientific/magnetics.md](scientific/magnetics.md).
 

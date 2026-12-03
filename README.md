@@ -2,7 +2,7 @@
 
 **Open-source GIS for geology and geophysics.** A self-hosted web GIS (React + MapLibre, FastAPI + PostGIS + GDAL/PROJ) aimed at geological surveys, universities, consultancies and exploration teams.
 
-> Status: **v0.24 (latest release: [v0.24.0](https://github.com/SeanMedeiros/terraforge-gis/releases/tag/v0.24.0)) — GIS core (Phase 2), geological mapping, structural geology and map layouts (Phase 3), drillholes with downhole logs and editing, and geological cross-sections (Phase 4), magnetics with diurnal correction, tie-line levelling and IGRF-14, gravity, resistivity/IP, radiometrics, 2-D seismic display and electromagnetics (Phase 5), 3-D implicit geological modelling (Phase 6), lidar point clouds and raster tools (Phase 7), and production readiness (Phase 8): multi-user accounts with private projects and roles, an audit log, verified Docker Compose deployment, and checksummed backup/restore.** See [CHECKLIST.md](CHECKLIST.md) for the honest, per-feature status.
+> Status: **v0.24 (latest release: [v0.24.0](https://github.com/SeanMedeiros/terraforge-gis/releases/tag/v0.24.0)) — GIS core (Phase 2), geological mapping, structural geology and map layouts (Phase 3), drillholes with downhole logs and editing, and geological cross-sections (Phase 4), magnetics with diurnal correction, tie-line levelling, micro-levelling and IGRF-14, gravity, resistivity/IP, radiometrics, 2-D seismic display and electromagnetics (Phase 5), 3-D implicit geological modelling (Phase 6), lidar point clouds and raster tools (Phase 7), and production readiness (Phase 8): multi-user accounts with private projects and roles, an audit log, verified Docker Compose deployment, and checksummed backup/restore.** See [CHECKLIST.md](CHECKLIST.md) for the honest, per-feature status.
 
 ![Demo project (synthetic data)](docs/img/demo-project.png)
 
@@ -143,7 +143,7 @@
   - Survey registration with explicit units, status, line and fiducial fields, survey information and field direction (typed in, or computed with IGRF-14).
   - **IGRF-14** main field and secular variation (IAGA coefficients, CC BY 4.0), validated against the IAGA/BGS reference Fortran program to < 0.01 nT; IGRF removal (TMI − F) with per-record dates and ellipsoidal heights.
   - Line QC (dummies, range, fourth-difference spikes with a single-spike signature, gaps, coordinates); profile viewer.
-  - Diurnal correction from a base station; tie-line levelling (robust joint adjustment of line constants and drifts, crossings layer, statistics before/after).
+  - Diurnal correction from a base station; tie-line levelling (robust joint adjustment of line constants and drifts, crossings layer, statistics before/after); micro-levelling of grids (directional decorrugation, Minty 1991) with the correction grid kept.
   - gridding: Delaunay linear, Clough–Tocher and minimum curvature with tension (Briggs; Smith & Wessel), with blanking; QC flags excluded.
   - Upward/downward continuation, vertical and horizontal derivatives, analytic signal, RTP/RTE (with remanence), regional–residual. All are validated against analytic sphere fields to < 0.2 %.
   - Grid profiles drawn above cross-sections.
@@ -206,9 +206,9 @@ Details: [docs/installation.md](docs/installation.md) · Development: [docs/deve
 
 | Suite | Command | Count |
 |---|---|---|
-| Backend (real PostGIS) | `cd backend && pytest` | 375 |
+| Backend (real PostGIS) | `cd backend && pytest` | 384 |
 | Frontend unit | `cd frontend && npm test` | 71 |
-| Browser end-to-end | `pytest e2e/` (server running; the multi-user test starts its own) | 23 workflows (GIS core, web services (OGC), geology, layouts, drillholes, downhole logs, drillhole editing, compositing, grade statistics, variography, block models, cross-sections, magnetics, magnetic levelling and IGRF removal, gravity, resistivity/IP, radiometrics, seismic, electromagnetics, 3-D model, point clouds, raster tools, multi-user accounts and sharing); fails on any CSP violation |
+| Browser end-to-end | `pytest e2e/` (server running; the multi-user test starts its own) | 23 workflows (GIS core, web services (OGC), geology, layouts, drillholes, downhole logs, drillhole editing, compositing, grade statistics, variography, block models, cross-sections, magnetics, magnetic levelling, micro-levelling and IGRF removal, gravity, resistivity/IP, radiometrics, seismic, electromagnetics, 3-D model, point clouds, raster tools, multi-user accounts and sharing); fails on any CSP violation |
 
 The scientific tests check numbers, not just that code runs. Examples:
 - The UTM central meridian on the equator must land at exactly (500000, 10000000).

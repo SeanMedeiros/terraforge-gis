@@ -291,10 +291,51 @@ Results:
   removing a constant and the tie lines' gradient.
 
 **Not implemented:**
-- microlevelling (directional filtering of grids);
 - heading, lag and altitude corrections;
 - levelling by line-to-line correlation (without tie lines);
 - filtering or time-shifting of the base record.
+
+### Micro-levelling (`geophysics.micro_level`)
+
+Residual line-to-line level differences that survive tie-line levelling show in the grid as corrugations: stripes
+parallel to the lines, short across them and long along them. The operation estimates them from the grid itself
+(Minty 1991), with two directional Butterworth filters applied together in the wavenumber domain:
+
+E(k) = Z(k) · HP(k_across; λ_across) · LP(k_along; λ_along), with HP = r²ⁿ/(1 + r²ⁿ), LP = 1/(1 + r²ⁿ), r = k/k_c,
+k_c = 2π/λ.
+
+- **λ_across** (default 4 × line spacing): what varies faster than this from line to line is a candidate for noise.
+- **λ_along** (default 20 × line spacing): the noise must vary more slowly than this along a line.
+- **Order n** (default 6) controls how sharp the cut-offs are.
+- **max_correction** clips the estimate (recommended): a real anomaly elongated along the lines is then not removed
+  wholesale.
+- The line direction and spacing default to the survey registration carried by the grid
+  (`line_direction_deg`, `line_spacing_m`).
+- Padding, tapering and plane removal are those of the other wavenumber operators; the plane carries no corrugation.
+
+Outputs: the micro-levelled grid and the **correction grid** (what was subtracted), both with the parameters and
+statistics (RMS and largest correction, cells clipped) in the processing chain. The grid cell must be at most half
+the line spacing (refused otherwise) and should be at most a quarter (warning).
+
+**Validation** (`backend/tests/test_microlevel.py`, synthetic):
+- per-line offsets and slow drifts, gridded as interpolation between lines would, are reduced by more than 75 % in
+  the corrugation band (across-line wavelengths below 4 line spacings) for lines at 0°, 30°, 90° and 135°, in the
+  interior of the grid. Within about 15 % of the edges the padding of the FFT degrades the result for oblique lines;
+- the row-to-row differences of a micro-levelled grid with E-W lines fall back to within 2 % of those of the geology
+  alone;
+- applying it with the wrong line direction does at least 3 times less;
+- on a smooth field without noise the correction is below 0.2 % of the field's range;
+- through the API, a line survey of an analytic dipole with random line levels (0–3 nT offsets and drifts),
+  gridded by Clough–Tocher, loses more than 70 % of its corrugation-band error.
+
+**Limitations.** The method cannot tell line noise from geology with the same signature (Minty 1991):
+- an anomaly elongated parallel to the lines, narrower than λ_across, is taken for noise (a test shows a 20 nT
+  ridge about 150 m wide parallel to 200 m lines loses about 45 % of its peak without max_correction);
+- compact anomalies from sources shallower than about two line spacings leak into the correction (for a dipole 400 m
+  deep under 200 m lines, about 0.3 % of its range on average and 4 % at most). Inspect the correction grid: geology
+  in it means the filter is too aggressive;
+- level differences over many line spacings are not removed: they belong to tie-line levelling;
+- grids only: the correction is not yet sampled back onto the line data.
 
 ## IGRF-14: main field and IGRF removal
 
@@ -361,12 +402,15 @@ not a source of local anomalies. Entering heights above sea level instead of abo
   at 100 m above a smoothed DEM, violate this slightly. Level-to-drape continuation is not implemented.
 - Edge effects remain within about one source depth of the data edges and of NoData holes. Padding and tapering
   reduce them but do not remove them.
-- Diurnal correction, tie-line levelling and IGRF removal are implemented (see above). Micro-levelling and lag/heading
-  corrections are not. Record in the survey registration what the source already applied.
+- Diurnal correction, tie-line levelling, micro-levelling (grids) and IGRF removal are implemented (see above).
+  Lag/heading corrections are not. Record in the survey registration what the source already applied.
 - RTP assumes induced magnetisation unless a remanent direction is known. It is unstable at low magnetic latitudes.
 - Regional–residual separation is not unique.
 
 ## References
+
+- Minty, B.R.S. (1991). Simple micro-levelling for aeromagnetic data. *Exploration Geophysics* 22(4), 591–592.
+  https://doi.org/10.1071/EG991591
 
 - Beggan, C.D. et al. (2026). International geomagnetic reference field: the fourteenth generation. *Earth, Planets
   and Space* 78, 127. https://doi.org/10.1186/s40623-025-02360-0

@@ -162,7 +162,8 @@ Last update: 2026-12-01 (session 25: diurnal correction and tie-line levelling).
 | IGRF-14 synthesis (main field + SV, 1900–2035, geodetic/geocentric) from the shipped IAGA coefficient file | ✅ | vs IAGA/BGS reference Fortran `igrf14.f` at 81 points: ≤ 0.006 nT, SV ≤ 0.0005 nT/yr |
 | Field direction computed with IGRF-14 in survey registration; `POST /api/geomag/igrf` | ✅ | E2E: form values = API values |
 | IGRF removal (`magnetics.igrf_anomaly`): per-record or constant date, constant or per-record ellipsoidal height, registered as anomaly with the IGRF direction, QC flags carried over | ✅ | synthetic IGRF + anomaly recovered to 0.001 nT (API); E2E on the levelled sample survey |
-| Micro-levelling, lag/heading corrections, drape-to-level, base-record filtering | ⬜ | |
+| Micro-levelling of grids (`geophysics.micro_level`, Minty 1991): directional Butterworth decorrugation, clipping, correction grid, line geometry from the registration | ✅ | corrugation band −75 % or more at 0/30/90/135°; API dipole survey −70 %; E2E from the toolbox |
+| Micro-levelled values sampled back onto line data; lag/heading corrections, drape-to-level, base-record filtering | ⬜ | |
 | Minimum-curvature gridding with tension (Briggs 1974; Smith & Wessel 1990) | ✅ | exact sparse solve; per-square block means; converges to the thin-plate spline at second order; beats Clough–Tocher on line data; validated through the API and E2E |
 | Minimum curvature above 400 000 nodes (iterative/multigrid solver); kriging gridding of survey data | ⬜ | larger grids: larger cell or gridding in parts |
 | QC flags honoured by default when gridding from the panel | ✅ | fixed: the panel had left "exclude flagged" off after QC; validation now warns when flagged records would be included |
