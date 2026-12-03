@@ -72,6 +72,8 @@ All symbols are generated in the browser. No sprite, font or tile server is requ
 
 - Colour: single, categorized (*Classify* reuses a `color` attribute when present) or graduated.
 - Lithological pattern overlay, either from a pattern attribute or per category: dots, sand, bricks, dashes, crosses, vees, waves, diagonal, circles, grid.
+- **ICS colours** (categorized styles): colours each category from the International Chronostratigraphic Chart v2026-06 with the CGMW standard colours. It matches unit names (English or Brazilian Portuguese; accents, case and "Early/Lower", "Late/Upper" ignored) or the exact CCGM notation (e.g. `PP`, `J1`; case-sensitive). Unmatched categories keep their colour and are listed in a message. The legend note records "Colours: ICS chart v2026-06 (CGMW)"; it is cleared when the layer is reclassified. The table is served at `GET /api/geology/chronostratigraphy` (match: `POST /api/geology/chronostratigraphy/match`).
+- Limitations: only global chronostratigraphic units (eons to ages) are covered — regional stages, lithostratigraphic units and age ranges such as "Cambrian–Ordovician" are not matched.
 
 ### Scale-dependent rendering
 

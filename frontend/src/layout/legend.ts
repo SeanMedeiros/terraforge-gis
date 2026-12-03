@@ -103,6 +103,7 @@ export async function buildLegend(layers: LayerItem[], datasets: Record<string, 
         items.push(simple(c.color, c.label?.replace(/\s\(\d+\)$/, '') ?? String(c.value), p && p !== 'none' ? p : null));
       }
       if (s.categories.length > MAX_ITEMS) note = `… ${s.categories.length - MAX_ITEMS} more categories not listed`;
+      if (s.colorSource) note = note ? `${note} · ${s.colorSource}` : s.colorSource;
     } else if (s.mode === 'graduated' && s.field && s.classes?.length) {
       for (const c of s.classes) items.push(simple(c.color, `${fmt(c.min)} – ${fmt(c.max)}`));
       note = `${s.field}`;

@@ -13,6 +13,7 @@ from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from ..db import get_db
+from ..geology import chronostrat
 from ..geology import orientation as ori
 from ..geology import schemas as gs
 from ..models import Dataset, GeoSchema, Project
@@ -257,6 +258,23 @@ def plane_report(dd: float, dip: float) -> dict:
         "notation_dd": f"{dd:05.1f}/{dip:04.1f}", "notation_rhr": f"{strike:05.1f}/{dip:04.1f}",
         "pole": {"trend": _r(pt), "plunge": _r(pp)},
     }
+
+
+class ChronoMatchIn(BaseModel):
+    values: list[str] = Field(..., max_length=2000)
+
+
+@router.get("/api/geology/chronostratigraphy")
+def chronostratigraphy():
+    """ICS chart units with CGMW colours (bundled table)."""
+    return {"version": chronostrat.VERSION, "source": chronostrat.SOURCE, "units": chronostrat.units()}
+
+
+@router.post("/api/geology/chronostratigraphy/match")
+def chronostratigraphy_match(body: ChronoMatchIn):
+    """ICS unit (with colour) for each value, or null when the value is not an ICS unit name or CCGM notation."""
+    return {"version": chronostrat.VERSION, "source": chronostrat.SOURCE,
+            "matches": {v: chronostrat.match(v) for v in body.values}}
 
 
 @router.post("/api/geology/orientation/convert")

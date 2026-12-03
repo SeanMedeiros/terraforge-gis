@@ -181,6 +181,8 @@ export interface VectorStyle {
   pointRadius: number;
   field?: string;
   categories?: { value: string | number | boolean | null; color: string; label?: string; pattern?: string }[];
+  /** Where category colours came from when applied from a standard table (e.g. the ICS chart), for the legend. */
+  colorSource?: string;
   classes?: { min: number; max: number; color: string }[];
   ramp?: string;
   /** Lithological pattern taken from an attribute holding pattern names (overrides category patterns). */

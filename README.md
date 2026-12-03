@@ -55,13 +55,14 @@
   - 10 configurable attribute schemas (units, contacts, faults, folds, shear zones, structural measurements, outcrops, samples, mineral occurrences, alteration). Ranges and domains are enforced on every edit, and a QC report lists the remaining problems.
   - Strike/dip and lineation symbols rotated by attribute, with dip labels.
   - Fault styles by certainty, with normal and thrust decorations; lithological pattern fills; scale-dependent visibility.
+  - **ICS chronostratigraphic colours**: units are coloured from the bundled International Chronostratigraphic Chart v2026-06 (CGMW colours, CC BY 4.0), matched by name (English/Portuguese) or CCGM notation.
 - **Structural geology**:
   - Explicit conventions with conversions (RHR strike, quadrant notation, dip direction, rake, plane intersections).
   - Equal-area and equal-angle stereonets with Fisher mean/α95, eigen analysis (Woodcock K/C, π-axis), **Kamb and exponential-Kamb density contours** (statistically calibrated: random data give 3σ ± 1σ) and rose diagrams, linked to the map selection. SVG export.
 - **Map layouts**:
   - Print-scale map frame and a coordinate grid computed with PROJ (meridian convergence and scale factor printed).
   - Automatic legend that includes geological symbols and patterns; scale bar, north arrow, data sources, synthetic-data notice.
-  - Elements can be freely moved and resized on the page (the map frame keeps its scale), with free text annotations.
+  - Elements can be freely moved and resized on the page (the map frame keeps its scale), with alignment guides and free text annotations; optional location (inset) map with the frame extent outlined.
   - Export to PDF, SVG and PNG; layouts are saved with the project.
 - **Drillholes**:
   - Collar, survey and interval CSV import with column mapping. The dip convention and units must be stated explicitly.

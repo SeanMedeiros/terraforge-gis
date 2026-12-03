@@ -121,6 +121,19 @@ def test_full_workflow(page: Page):
     page.get_by_test_id("style-field").select_option("unit_code")
     page.get_by_test_id("classify").click()
     expect(page.locator(".legend-row", has_text="Ng")).to_be_visible()
+    # ICS chart colours for the age field (CGMW colours, chart v2026-06), then back to unit codes
+    page.get_by_test_id("style-field").select_option("age")
+    page.get_by_test_id("classify").click()
+    expect(page.locator(".legend-row", has_text="Neoproterozoic")).to_be_visible()
+    page.get_by_test_id("ics-colours").click()
+    expect(page.get_by_test_id("colour-source")).to_contain_text("ICS chart v2026-06")
+    colours = {r.locator("span").last.inner_text().split(" (")[0]: r.locator("input[type=color]").input_value()
+               for r in page.locator(".legend-edit .legend-row").all() if r.locator("input[type=color]").count()}
+    assert colours == {"Paleoproterozoic": "#f74370", "Neoproterozoic": "#feb342"}, colours
+    page.get_by_test_id("style-field").select_option("unit_code")
+    page.get_by_test_id("classify").click()
+    expect(page.locator(".legend-row", has_text="Ng")).to_be_visible()
+    expect(page.get_by_test_id("colour-source")).to_have_count(0)
     page.get_by_role("tab", name="Statistics").click()
     expect(page.get_by_test_id("stats-table")).to_be_visible()
     page.get_by_role("tab", name="Provenance").click()

@@ -102,7 +102,8 @@ Last update: 2026-12-01 (session 25: diurnal correction and tie-line levelling).
 | Location (inset) map: same layers at a smaller (entered or automatic) scale, frame extent outlined | ✅ | unit tests on placement/outline/warnings; E2E: at 1:250 000 the outline is frame width / 10 (0.5 %) |
 | Alignment guides: snapping to other elements' and the page's edges/centres (2 mm), guide lines, Alt to disable | ✅ | unit tests (move/resize/tolerance); E2E: inset snapped to the frame edge to 0.05 mm |
 | Multi-page atlas; separate layer selection for the location map | ⬜ | |
-| Stratigraphic colour tables, overturned-bedding symbol | ⬜ | |
+| Stratigraphic colour table: ICS International Chronostratigraphic Chart v2026-06 (178 units, CGMW colours, CC BY 4.0) bundled; *ICS colours* on categorized styles matches names (EN/PT-BR, Early/Lower) or CCGM notation; colour source in the legend note | ✅ | 3 backend tests (extraction, matching, API); E2E: Paleo-/Neoproterozoic → #F74370/#FEB342, source shown and cleared on reclassify |
+| Overturned-bedding symbol | ⬜ | |
 
 ## Phase 4 — Drillholes (part 1) and cross-sections (part 2)
 | Item | Status | Notes |

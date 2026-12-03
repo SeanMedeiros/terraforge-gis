@@ -178,6 +178,7 @@ export const api = {
     req<{ interpretation_version: number; warnings: string[]; n_features: number }>('PUT', `/api/sections/${id}/interpretation`, { base_version, features }),
   interpretationUrl: (id: string) => `/api/sections/${id}/interpretation.geojson`,
   registerSurvey: (datasetId: string, body: Omit<GeoSurveyMeta, 'qc' | 'registered_at'>) => req<Dataset & { warnings: string[] }>('PUT', `/api/datasets/${datasetId}/geophysics`, body),
+  chronoMatch: (values: string[]) => req<{ version: string; source: string; matches: Record<string, { id: string; name_en: string; rank: string; color: string; notation: string } | null> }>('POST', '/api/geology/chronostratigraphy/match', { values }),
   igrf: (body: { latitude: number; longitude: number; height_m: number; date: string }) => req<IgrfPoint>('POST', '/api/geomag/igrf', body),
   unregisterSurvey: (datasetId: string) => req<Dataset>('DELETE', `/api/datasets/${datasetId}/geophysics`),
   runQc: (datasetId: string, body: Record<string, unknown>) => req<GeoQC>('POST', `/api/datasets/${datasetId}/geophysics/qc`, body),

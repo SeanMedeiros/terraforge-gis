@@ -1,0 +1,179 @@
+id,name_en,name_pt_br,rank,broader,begin_ma,end_ma,color,notation,order
+Hadean,Hadean,Hadeano,Eon,Precambrian,4567,4031,#AE027E,HA,177
+Precambrian,Precambrian,Pré-Cambriano,Super-Eon,,4567,538.8,#F74370,PE,178
+Archean,Archean,Arqueano,Eon,Precambrian,4031,2500,#F0047F,AR,175
+Eoarchean,Eoarchean,Eoarqueano,Era,Archean,4031,3600,#DA037F,EA,176
+Paleoarchean,Paleoarchean,Paleoarqueano,Era,Archean,3600,3200,#F4449F,PA,174
+Mesoarchean,Mesoarchean,Mesoarqueano,Era,Archean,3200,2800,#F768A9,MA,173
+Neoarchean,Neoarchean,Neoarqueano,Era,Archean,2800,2500,#F99BC1,NA,172
+Proterozoic,Proterozoic,Proterozoico,Eon,Precambrian,2500,538.8,#F73563,PR,170
+Paleoproterozoic,Paleoproterozoic,Paleoproterozoico,Era,Proterozoic,2500,1600,#F74370,PP,169
+Siderian,Siderian,Sideriano,Period,Paleoproterozoic,2500,2300,#F74F7C,PP1,171
+Rhyacian,Rhyacian,Rhyaciano,Period,Paleoproterozoic,2300,2050,#F75B89,PP2,168
+Orosirian,Orosirian,Orosiriano,Period,Paleoproterozoic,2050,1800,#F76898,PP3,167
+Statherian,Statherian,Staheriano,Period,Paleoproterozoic,1800,1600,#F875A7,PP4,166
+Mesoproterozoic,Mesoproterozoic,Mesoproterozoico,Era,Proterozoic,1600,1000,#FDB462,MP,165
+Calymmian,Calymmian,Calymmiano,Period,Mesoproterozoic,1600,1400,#FDC07A,MP1,164
+Ectasian,Ectasian,Ectasiano,Period,Mesoproterozoic,1400,1200,#FDCC8A,MP2,163
+Stenian,Stenian,Steniano,Period,Mesoproterozoic,1200,1000,#FED99A,MP3,162
+Neoproterozoic,Neoproterozoic,Neoproterozoico,Era,Proterozoic,1000,538.8,#FEB342,NP,160
+Tonian,Tonian,Toniano,Period,Neoproterozoic,1000,720,#FEBF4E,NP1,161
+Cryogenian,Cryogenian,Cryogeniano,Period,Neoproterozoic,720,635,#FECC5C,NP2,159
+Ediacaran,Ediacaran,Ediacariano,Period,Neoproterozoic,635,538.8,#FED96A,NP3,158
+Fortunian,Fortunian,Fortuniano,Age,Terreneuvian,538.8,529.0,#99B575,ep1,155
+Phanerozoic,Phanerozoic,Fanerozoico,Eon,,538.8,0,#9AD9DD,PH,156
+Terreneuvian,Terreneuvian,Terreneuviano,Epoch,Cambrian,538.8,521.0,#8CB06C,Ep1,157
+Paleozoic,Paleozoic,Paleozoico,Era,Phanerozoic,538.8,251.902,#99C08D,PZ,77
+Cambrian,Cambrian,Cambriano,Period,Paleozoic,538.8,486.85,#7FA056,Ep,154
+CambrianStage2,Stage 2,Andar 2,Age,Terreneuvian,529.0,521.0,#A6BA80,ep3,152
+CambrianStage3,Stage 3,Andar 3,Age,CambrianSeries2,521.0,514.5,#A6C583,ep2,153
+CambrianSeries2,Series 2,Série 2,Epoch,Cambrian,521.0,506.5,#99C078,Ep2,151
+CambrianStage4,Stage 4,Andar 4,Age,CambrianSeries2,514.5,506.5,#B3CA8E,ep4,150
+Wuliuan,Wuliuan,Wuliuano,Age,Miaolingian,506.5,504.5,#B3D492,ep5,149
+Miaolingian,Miaolingian,Miaolingiano,Epoch,Cambrian,506.5,497.0,#A6CF86,Ep3,148
+Drumian,Drumian,Drumiano,Age,Miaolingian,504.5,500.5,#BFD99D,ep6,147
+Guzhangian,Guzhangian,Guzhangiano,Age,Miaolingian,500.5,497.0,#CCDFAA,ep7,146
+Paibian,Paibian,Paibiano,Age,Furongian,497.0,494.2,#CCEBAE,ep8,145
+Furongian,Furongian,Furongiano,Epoch,Cambrian,497.0,486.85,#B3E095,Ep4,144
+Jiangshanian,Jiangshanian,Jiangshaniano,Age,Furongian,494.2,491.0,#D9F0BB,ep9,143
+CambrianStage10,Stage 10,Andar 10,Age,Furongian,491.0,486.85,#E6F5C9,ep10,142
+Tremadocian,Tremadocian,Tremadociano,Age,LowerOrdovician,486.85,477.1,#33A97E,o1,141
+LowerOrdovician,Lower Ordovician,,Epoch,Ordovician,486.85,471.3,#1A9D6F,O1,139
+Ordovician,Ordovician,Ordoviciano,Period,Paleozoic,486.85,443.1,#009270,O,140
+Floian,Floian,Floiano,Age,LowerOrdovician,477.1,471.3,#41B087,o2,138
+Dapingian,Dapingian,Dapingiano,Age,MiddleOrdovician,471.3,469.4,#66C092,o3,136
+MiddleOrdovician,Middle Ordovician,,Epoch,Ordovician,471.3,458.2,#4DB47E,O2,137
+Darriwilian,Darriwilian,Darriwiliano,Age,MiddleOrdovician,469.4,458.2,#74C69C,o4,135
+Sandbian,Sandbian,Sandbiano,Age,UpperOrdovician,458.2,452.8,#8CD094,o5,133
+UpperOrdovician,Upper Ordovician,,Epoch,Ordovician,458.2,443.1,#7FCA93,O3,134
+Katian,Katian,Katiano,Age,UpperOrdovician,452.8,445.2,#99D69F,o6,132
+Hirnantian,Hirnantian,Hirnantiano,Age,UpperOrdovician,445.2,443.1,#A6DBAB,o7,131
+Rhuddanian,Rhuddanian,Rhuddaniano,Age,Llandovery,443.1,440.5,#A6DCB5,s1,129
+Llandovery,Llandovery,Llandovery,Epoch,Silurian,443.1,432.9,#99D7B3,S1,128
+Silurian,Silurian,Siluriano,Period,Paleozoic,443.1,419.62,#B3E1B6,S,130
+Aeronian,Aeronian,Aeroniano,Age,Llandovery,440.5,438.6,#B3E1C2,s2,127
+Telychian,Telychian,Telychiano,Age,Llandovery,438.6,432.9,#BFE6CF,s3,126
+Sheinwoodian,Sheinwoodian,Sheinwoodiano,Age,Wenlock,432.9,430.6,#BFE6C3,s4,124
+Wenlock,Wenlock,Wenlock,Epoch,Silurian,432.9,426.7,#B3E1C2,S2,125
+Homerian,Homerian,Homeriano,Age,Wenlock,430.6,426.7,#CCEBD1,s5,123
+Gorstian,Gorstian,Gorstiano,Age,Ludlow,426.7,425.0,#CCECDD,s6,121
+Ludlow,Ludlow,Ludlow,Epoch,Silurian,426.7,419.62,#BFE6CF,S3,122
+Ludfordian,Ludfordian,Ludfordiano,Age,Ludlow,425.0,422.7,#D9F0DF,s7,120
+Pridoli,Pridoli,Pridoli,Age,Silurian,422.7,419.62,#E6F5E1,S4,119
+Lochkovian,Lochkovian,Lochkoviano,Age,LowerDevonian,419.62,413.02,#E5B75A,d1,117
+LowerDevonian,Lower Devonian,,Epoch,Devonian,419.62,393.47,#E5AC4D,D1,118
+Devonian,Devonian,Devoniano,Period,Paleozoic,419.62,358.86,#CB8C37,D,116
+Pragian,Pragian,Pragiano,Age,LowerDevonian,413.02,410.62,#E5C468,d2,115
+Emsian,Emsian,Emsiano,Age,LowerDevonian,410.62,393.47,#E5D075,d3,114
+Eifelian,Eifelian,Eifeliano,Age,MiddleDevonian,393.47,387.95,#F1D576,d4,112
+MiddleDevonian,Middle Devonian,,Epoch,Devonian,393.47,382.31,#F1C868,D2,113
+Givetian,Givetian,Givetiano,Age,MiddleDevonian,387.95,382.31,#F1E185,d5,111
+Frasnian,Frasnian,Frasniano,Age,UpperDevonian,382.31,372.15,#F2EDAD,d6,109
+UpperDevonian,Upper Devonian,,Epoch,Devonian,382.31,358.86,#F1E19D,D3,110
+Famennian,Famennian,Famenniano,Age,UpperDevonian,372.15,358.86,#F2EDB3,d7,108
+Tournaisian,Tournaisian,Tournaisiano,Age,LowerMississippian,358.86,346.7,#8CB06C,c1,107
+LowerMississippian,Lower Mississippian,,Epoch,Mississippian,358.86,346.7,#80AB6C,C1c1,105
+Carboniferous,Carboniferous,Carbonifero,Period,Paleozoic,358.86,298.9,#67A599,C,104
+Mississippian,Mississippian,Mississíppico,Sub-Period,Carboniferous,358.86,323.4,#678F66,C1,106
+Visean,Visean,Viseano,Age,MiddleMississippian,346.7,330.3,#A6B96C,c2,103
+MiddleMississippian,Middle Mississippian,,Epoch,Mississippian,346.7,330.3,#99B46C,C1c2,102
+Serpukhovian,Serpukhovian,Serpukhoviano,Age,UpperMississippian,330.3,323.4,#BFC26B,c3,100
+UpperMississippian,Upper Mississippian,,Epoch,Mississippian,330.3,323.4,#B3BE6C,C1c3,101
+Bashkirian,Bashkirian,Bashkiriano,Age,LowerPennsylvanian,323.4,315.2,#99C2B5,c4,97
+LowerPennsylvanian,Lower Pennsylvanian,,Epoch,Pennsylvanian,323.4,315.2,#8CBEB4,C2c4,98
+Pennsylvanian,Pennsylvanian,Pennsylvánico,Sub-Period,Carboniferous,323.4,298.9,#7EBCC6,C2,99
+Moscovian,Moscovian,Moscoviano,Age,MiddlePennsylvanian,315.2,307.0,#B3CBB9,c5,96
+MiddlePennsylvanian,Middle Pennsylvanian,,Epoch,Pennsylvanian,315.2,307.0,#A6C7B7,C2c5,95
+Kasimovian,Kasimovian,Kasimoviano,Age,UpperPennsylvanian,307.0,303.7,#BFD0C5,c6,93
+UpperPennsylvanian,Upper Pennsylvanian,,Epoch,Pennsylvanian,307.0,298.9,#BFD0BA,C2c6c7,94
+Gzhelian,Gzhelian,Gzheliano,Age,UpperPennsylvanian,303.7,298.9,#CCD4C7,c7,92
+Asselian,Asselian,Asseliano,Age,Cisuralian,298.9,293.52,#E36350,p1,89
+Cisuralian,Cisuralian,Cisuraliano,Epoch,Permian,298.9,274.4,#EF5845,P1,90
+Permian,Permian,Permiano,Period,Paleozoic,298.9,251.902,#F04028,P,91
+Sakmarian,Sakmarian,Sakmariano,Age,Cisuralian,293.52,290.1,#E36F5C,p2,88
+Artinskian,Artinskian,Artinskiano,Age,Cisuralian,290.1,283.3,#E37B68,p3,87
+Kungurian,Kungurian,Kunguriano,Age,Cisuralian,283.3,274.4,#E38776,p4,86
+Roadian,Roadian,Roadiano,Age,Guadalupian,274.4,266.9,#FB8069,p5,85
+Guadalupian,Guadalupian,Guadalupiano,Epoch,Permian,274.4,259.857,#FB745C,P2,84
+Wordian,Wordian,Wordiano,Age,Guadalupian,266.9,264.28,#FB8D76,p6,83
+Capitanian,Capitanian,Capitaniano,Age,Guadalupian,264.28,259.857,#FB9A85,p7,82
+Wuchiapingian,Wuchiapingian,Wuchiapingiano,Age,Lopingian,259.857,254.14,#FCB4A2,p8,81
+Lopingian,Lopingian,Lopingiano,Epoch,Permian,259.857,251.902,#FBA794,P3,80
+Changhsingian,Changhsingian,Changhsingiano,Age,Lopingian,254.14,251.902,#FCC0B2,p9,79
+Induan,Induan,Induano,Age,LowerTriassic,251.902,250.8,#A4469F,t1,74
+LowerTriassic,Lower Triassic,,Epoch,Triassic,251.902,247.0,#983999,T1,75
+Mesozoic,Mesozoic,Mesozoico,Era,Phanerozoic,251.902,66.00,#67C5CA,MZ,76
+Triassic,Triassic,Triássico,Period,Mesozoic,251.902,201.4,#812B92,T,78
+Olenekian,Olenekian,Olenekiano,Age,LowerTriassic,250.8,247.0,#B051A5,t2,73
+Anisian,Anisian,Anisiano,Age,MiddleTriassic,247.0,241.464,#BC75B7,t3,71
+MiddleTriassic,Middle Triassic,,Epoch,Triassic,247.0,237,#B168B1,T2,72
+Ladinian,Ladinian,Ladiniano,Age,MiddleTriassic,241.464,237,#C983BF,t4,70
+Carnian,Carnian,Carniano,Age,UpperTriassic,237,227.3,#C99BCB,t5,68
+UpperTriassic,Upper Triassic,,Epoch,Triassic,237,201.4,#BD8CC3,T3,69
+Norian,Norian,Noriano,Age,UpperTriassic,227.3,205.7,#D6AAD3,t6,67
+Rhaetian,Rhaetian,Rhaetiano,Age,UpperTriassic,205.7,201.4,#E3B9DB,t7,66
+Hettangian,Hettangian,Hettangiano,Age,LowerJurassic,201.4,199.5,#4EB3D3,I1,63
+LowerJurassic,Lower Jurassic,,Epoch,Jurassic,201.4,174.7,#42AED0,J1,65
+Jurassic,Jurassic,Jurássico,Period,Mesozoic,201.4,143.1,#34B2C9,J,64
+Sinemurian,Sinemurian,Sinemuriano,Age,LowerJurassic,199.5,192.9,#67BCD8,I2,62
+Pliensbachian,Pliensbachian,Pliensbachiano,Age,LowerJurassic,192.9,184.2,#80C5DD,I3,61
+Toarcian,Toarcian,Toarciano,Age,LowerJurassic,184.2,174.7,#99CEE3,I4,60
+Aalenian,Aalenian,Aaleniano,Age,MiddleJurassic,174.7,170.9,#9AD9DD,j1,58
+MiddleJurassic,Middle Jurassic,,Epoch,Jurassic,174.7,161.5,#80CFD8,J2,59
+Bajocian,Bajocian,Bajociano,Age,MiddleJurassic,170.9,168.2,#A6DDE0,j2,57
+Bathonian,Bathonian,Bathoniano,Age,MiddleJurassic,168.2,165.3,#B3E2E3,j3,56
+Callovian,Callovian,Calloviano,Age,MiddleJurassic,165.3,161.5,#BFE7E5,j4,55
+Oxfordian,Oxfordian,Oxfordiano,Age,UpperJurassic,161.5,154.8,#BFE7F1,j5,53
+UpperJurassic,Upper Jurassic,,Epoch,Jurassic,161.5,143.1,#B3E3EE,J3,54
+Kimmeridgian,Kimmeridgian,Kimmeridgiano,Age,UpperJurassic,154.8,149.2,#CCECF4,j6,52
+Tithonian,Tithonian,Tithoniano,Age,UpperJurassic,149.2,143.1,#D9F1F7,j7,51
+Berriasian,Berriasian,Berriasiano,Age,LowerCretaceous,143.1,137.05,#8CCD60,b1,48
+LowerCretaceous,Lower Cretaceous,,Epoch,Cretaceous,143.1,100.5,#8CCD57,K1,50
+Cretaceous,Cretaceous,Cretáceo,Period,Mesozoic,143.1,66.00,#7FC64E,K,49
+Valanginian,Valanginian,Valanginiano,Age,LowerCretaceous,137.05,132.6,#99D36A,b2,47
+Hauterivian,Hauterivian,Hauteriviano,Age,LowerCretaceous,132.6,125.77,#A6D975,b3,46
+Barremian,Barremian,Barremiano,Age,LowerCretaceous,125.77,121.4,#B3DF7F,b4,45
+Aptian,Aptian,Aptiano,Age,LowerCretaceous,121.4,113.2,#BFE48A,b5,44
+Albian,Albian,Albiano,Age,LowerCretaceous,113.2,100.5,#CCEA97,b6,43
+Cenomanian,Cenomanian,Cenomaniano,Age,UpperCretaceous,100.5,93.9,#B3DE53,k1,41
+UpperCretaceous,Upper Cretaceous,,Epoch,Cretaceous,100.5,66.00,#A6D84A,K2,42
+Turonian,Turonian,Turoniano,Age,UpperCretaceous,93.9,89.8,#BFE35D,k2,40
+Coniacian,Coniacian,Coniaciano,Age,UpperCretaceous,89.8,85.7,#CCE968,k3,39
+Santonian,Santonian,Santoniano,Age,UpperCretaceous,85.7,83.6,#D9EF74,k4,38
+Campanian,Campanian,Campaniano,Age,UpperCretaceous,83.6,72.2,#E6F47F,k5,37
+Maastrichtian,Maastrichtian,Maastrichtiano,Age,UpperCretaceous,72.2,66.00,#F2FA8C,k6,36
+Danian,Danian,Daniano,Age,Paleocene,66.00,61.66,#FDB462,e1,33
+Paleocene,Paleocene,Paleoceno,Epoch,Paleogene,66.00,56.00,#FDA75F,E1,34
+Cenozoic,Cenozoic,Cenozoico,Era,Phanerozoic,66.00,0,#F2F91D,CZ,32
+Paleogene,Paleogene,Paleógeno,Period,Cenozoic,66.00,23.04,#FD9A52,E,35
+Selandian,Selandian,Selandiano,Age,Paleocene,61.66,59.24,#FEBF65,e2,31
+Thanetian,Thanetian,Thanetiano,Age,Paleocene,59.24,56.00,#FDBF6F,e3,30
+Ypresian,Ypresian,Ypresiano,Age,Eocene,56.00,48.07,#FCA773,e4,29
+Eocene,Eocene,Eoceno,Epoch,Paleogene,56.00,33.9,#FDB46C,E2,28
+Lutetian,Lutetian,Lutetiano,Age,Eocene,48.07,41.03,#FDB482,e5,27
+Bartonian,Bartonian,Bartoniano,Age,Eocene,41.03,37.71,#FDC091,e6,26
+Priabonian,Priabonian,Priaboniano,Age,Eocene,37.71,33.9,#FDCDA1,e7,25
+Rupelian,Rupelian,Rupeliano,Age,Oligocene,33.9,27.30,#FED99A,e8,24
+Oligocene,Oligocene,Oligoceno,Epoch,Paleogene,33.9,23.04,#FEC07A,E3,23
+Chattian,Chattian,Chattiano,Age,Oligocene,27.30,23.04,#FEE6AA,e9,22
+Miocene,Miocene,Mioceno,Epoch,Neogene,23.04,5.333,#FFFF00,N1,20
+Neogene,Neogene,Neógeno,Period,Cenozoic,23.04,2.58,#FFE619,N,21
+Aquitanian,Aquitanian,Aquitaniano,Age,Miocene,23.03,20.45,#FFFF33,n1,19
+Burdigalian,Burdigalian,Burdigaliano,Age,Miocene,20.45,15.98,#FFFF41,n2,18
+Langhian,Langhian,Langhiano,Age,Miocene,15.98,13.82,#FFFF4D,n3,17
+Serravallian,Serravallian,Serravalliano,Age,Miocene,13.82,11.63,#FFFF59,n4,16
+Tortonian,Tortonian,Tortoniano,Age,Miocene,11.63,7.246,#FFFF66,n5,15
+Messinian,Messinian,Messiniano,Age,Miocene,7.246,5.333,#FFFF73,n6,14
+Zanclean,Zanclean,Zancleano,Age,Pliocene,5.333,3.600,#FFFFB3,n7,13
+Pliocene,Pliocene,Plioceno,Epoch,Neogene,5.333,2.58,#FFFF99,N2,12
+Piacenzian,Piacenzian,Piacenziano,Age,Pliocene,3.600,2.58,#FFFFBF,n8,11
+Gelasian,Gelasian,Gelasiano,Age,Pleistocene,2.58,1.80,#FFEDB3,q1,8
+Pleistocene,Pleistocene,Pleistoceno,Epoch,Quaternary,2.58,0.0117,#FFEFAF,Q1,9
+Quaternary,Quaternary,Quaternário,Period,Cenozoic,2.58,0,#F9F97F,Q,10
+Calabrian,Calabrian,Calabriano,Age,Pleistocene,1.80,0.774,#FFF2BA,q2,7
+Chibanian,Chibanian,Chibaniano,Age,Pleistocene,0.774,0.129,#FFF2C7,q3,6
+UpperPleistocene,Upper Pleistocene,,Age,Pleistocene,0.129,0.0117,#FFF2D3,q4,5
+Greenlandian,Greenlandian,Greenlandiano,Age,Holocene,0.0117,0.0082,#FEECDB,q5,3
+Holocene,Holocene,Holoceno,Epoch,Quaternary,0.0117,0,#FEEBD2,Q2,4
+Northgrippian,Northgrippian,Northgrippiano,Age,Holocene,0.0082,0.0042,#FDECE4,q6,2
+Meghalayan,Meghalayan,Megalayano,Age,Holocene,0.0042,0,#FDEDEC,q7,1

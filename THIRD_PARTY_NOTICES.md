@@ -46,6 +46,7 @@ TerraForge GIS uses the following major open-source components. The complete, ve
 
 | Data | Licence | Attribution |
 |---|---|---|
+| ICS International Chronostratigraphic Chart v2026-06 (`backend/terraforge/geology/data/ics_chart.csv`, extracted from `chart.ttl`, values unedited) | CC BY 4.0 | International Commission on Stratigraphy, https://github.com/i-c-stratigraphy/chart (commit 6c565a0); Cohen, K.M., Finney, S.C., Gibbard, P.L. & Fan, J.-X. (2013; updated), The ICS International Chronostratigraphic Chart, *Episodes* 36: 199–204; colours of the Commission for the Geological Map of the World (CGMW) |
 | IGRF-14 coefficients (`backend/terraforge/geophysics/data/igrf14coeffs.txt`, unmodified) | CC BY 4.0 | IAGA Division V, Working Group V-MOD (2024), International Geomagnetic Reference Field — 14th generation, https://doi.org/10.5281/zenodo.14012302; Beggan, C.D. et al. (2026), *Earth, Planets and Space* 78, 127, https://doi.org/10.1186/s40623-025-02360-0 |
 
 Map tiles from external services (e.g. OpenStreetMap) are **not** bundled. When you add such a layer, its provider's licence and attribution apply (OSM data: ODbL, © OpenStreetMap contributors).

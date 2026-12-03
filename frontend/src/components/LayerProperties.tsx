@@ -100,7 +100,7 @@ function VectorSymbology({ layer, ds }: { layer: LayerItem; ds: Dataset }) {
             if (typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c)) colorBy[String(v)] = c;
           }
         } else colorBy = {};
-        set({ categories: vals.slice(0, 60).filter((v) => v.value !== null).map((v, i) => ({ value: v.value as string, color: colorBy[String(v.value)] ?? PALETTE[i % PALETTE.length], label: `${v.value} (${v.count})` })) });
+        set({ colorSource: undefined, categories: vals.slice(0, 60).filter((v) => v.value !== null).map((v, i) => ({ value: v.value as string, color: colorBy[String(v.value)] ?? PALETTE[i % PALETTE.length], label: `${v.value} (${v.count})` })) });
       } else {
         const stats = await api.stats(ds.id) as { fields: { field: string; min: number; max: number }[] };
         const f = stats.fields.find((x) => x.field === s.field);
@@ -108,6 +108,26 @@ function VectorSymbology({ layer, ds }: { layer: LayerItem; ds: Dataset }) {
         const ramp = cmaps.find((c) => c.name === (s.ramp ?? 'viridis'))?.colors ?? PALETTE;
         set({ classes: equalIntervalClasses(f.min, f.max, nClasses, ramp) });
       }
+    } catch (e) { st.toast('error', (e as Error).message); } finally { setBusy(false); }
+  };
+
+  /** Colours of the International Chronostratigraphic Chart (CGMW) for categories naming an ICS unit. */
+  const applyIcs = async () => {
+    if (!s.categories?.length) return;
+    setBusy(true);
+    try {
+      const r = await api.chronoMatch(s.categories.map((c) => String(c.value)));
+      let n = 0;
+      const cats = s.categories.map((c) => {
+        const m = r.matches[String(c.value)];
+        if (!m) return c;
+        n += 1;
+        return { ...c, color: m.color.toLowerCase() };
+      });
+      const missing = s.categories.length - n;
+      set({ categories: cats, colorSource: n ? `Colours: ICS chart v${r.version} (CGMW)` : s.colorSource });
+      st.toast(n ? 'success' : 'warning', n ? `${n} categor${n === 1 ? 'y' : 'ies'} coloured from the ICS chart v${r.version}${missing ? `; ${missing} not an ICS unit, colour kept` : ''}`
+        : 'No category value is an ICS unit name or CCGM notation');
     } catch (e) { st.toast('error', (e as Error).message); } finally { setBusy(false); }
   };
 
@@ -156,6 +176,15 @@ function VectorSymbology({ layer, ds }: { layer: LayerItem; ds: Dataset }) {
         <Field label="Stroke width"><input type="number" min={0} max={20} step={0.5} value={s.strokeWidth} onChange={(e) => set({ strokeWidth: Number(e.target.value) })} /></Field>
         <Field label="Point radius"><input type="number" min={1} max={30} step={0.5} value={s.pointRadius} onChange={(e) => set({ pointRadius: Number(e.target.value) })} /></Field>
       </div>
+      {s.mode === 'categorized' && s.categories && (
+        <div className="row gap">
+          <button className="btn small" onClick={applyIcs} disabled={busy} data-testid="ics-colours"
+            title="Colour categories whose value is an ICS chronostratigraphic unit (name in English or Portuguese, or CCGM notation) with the CGMW colour">
+            ICS chart colours
+          </button>
+          {s.colorSource && <span className="small muted" data-testid="colour-source">{s.colorSource}</span>}
+        </div>
+      )}
       {s.mode === 'categorized' && s.categories && (
         <div className="legend-edit">
           {s.categories.map((c, i) => (
