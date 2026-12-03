@@ -190,6 +190,23 @@ export interface VectorStyle {
   patternColor?: string;
   structural?: StructuralSymbology;
   fault?: FaultSymbology;
+  /** Attribute labels (absent or field '' = no labels). */
+  label?: LabelStyle;
+}
+
+export interface LabelStyle {
+  field: string;
+  /** Text size in CSS pixels. */
+  size: number;
+  color: string;
+  /** White halo around the text. */
+  halo: boolean;
+  /** Fixed number of decimals for numeric values; null = as stored. */
+  decimals: number | null;
+  /** Draw every label even where labels collide (otherwise overlapping labels are dropped). */
+  allowOverlap: boolean;
+  /** Labels only at scales larger than 1:maxScale; null = at every scale. */
+  maxScale: number | null;
 }
 
 export interface StructuralSymbology {

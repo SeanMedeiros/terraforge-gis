@@ -73,7 +73,13 @@ limitations: [web-services.md](web-services.md).
 - **Layer properties** (double-click the row):
   - Symbology:
     - single symbol, categorized (*Classify* uses a `color` attribute when present), or graduated (equal interval);
-    - for rasters, pseudocolor or RGB, min/max or 2–98 % stretch, and a histogram.
+    - for rasters, pseudocolor or RGB, min/max or 2–98 % stretch, and a histogram;
+    - **labels from an attribute**: size (CSS pixels; 12 px ≈ 9 pt in a layout), colour, white halo, a fixed number
+      of decimals for numeric fields (rounded half away from zero, with thousands separators), and a scale limit
+      (*Only at scales above 1:N*). Labels that would overlap are left out unless *draw overlapping labels* is ticked;
+      symbols themselves are never hidden. Points are labelled beside the symbol, lines along the line, polygons
+      inside (one label per map tile the polygon crosses). Labels are drawn with the fonts installed on the
+      computer, without a glyph server, so they also work offline; the typeface can differ between computers.
   - Filter.
   - Metadata (CRS and its origin, extent, source and checksum, fields).
   - Statistics.

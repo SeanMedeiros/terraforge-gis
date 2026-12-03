@@ -27,6 +27,7 @@ Last update: 2026-12-01 (session 25: diurnal correction and tie-line levelling).
 | Extent history, bookmarks | ☑️ | |
 | Layer tree: groups, DnD order, visibility, opacity, rename, remove | ☑️ | |
 | Vector symbology: single / categorized / graduated | ✅ | expression builder unit-tested |
+| Labels from attributes: field, size, colour, halo, fixed decimals, minimum scale, overlap option; points/lines/polygons; drawn from local fonts (no glyph server, works offline); saved with the style, in layouts and in the extra map views | ✅ | unit tests (number formatting, layers, scale limit); E2E: unit codes placed on the map and kept after reload |
 | Raster rendering: pseudocolor, RGB, stretch, histogram | ✅ | tile rendering tested |
 | Attribute filter (map + table) | ✅ | |
 | Layer metadata, statistics, provenance views | ☑️ | stats endpoint tested |
@@ -270,7 +271,7 @@ Last update: 2026-12-01 (session 25: diurnal correction and tie-line levelling).
 ## Known limitations (current)
 - Map display uses Web Mercator (EPSG:3857). Data storage, editing and processing use native CRSs. Polar areas above ~85° cannot be displayed.
 - Vector tiles are regenerated on every request (no tile cache yet).
-- Text labels from attributes are not rendered (no glyph server); numeric dip labels are drawn as generated images.
+- Attribute labels use the fonts installed on the computer (first of Inter, Segoe UI, Helvetica Neue, Arial, DejaVu Sans), so their typeface can differ between machines. A polygon gets one label per map tile it crosses.
 - Fixed in session 4: `features.geom_native` was created 2D-only, so 3D sources failed to import (migration 0004; regression test added).
 - Cross-sections: data are projected orthogonally to the nearest segment; at sharp bends of a polyline section a point may project onto either segment (the nearest is used). Vertical datums of DEM and collars are assumed identical (a misfit warning is raised above 5 m).
 - Undo history is lost on page reload. The audit log on the server is permanent.

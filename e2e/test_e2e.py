@@ -134,6 +134,11 @@ def test_full_workflow(page: Page):
     page.get_by_test_id("classify").click()
     expect(page.locator(".legend-row", has_text="Ng")).to_be_visible()
     expect(page.get_by_test_id("colour-source")).to_have_count(0)
+    # Attribute labels (drawn from local fonts: no glyph server)
+    page.get_by_test_id("label-field").select_option("unit_code")
+    page.get_by_test_id("label-size").fill("14")
+    page.wait_for_function("""() => { const m = window.__tfMap; const ids = m.getStyle().layers.map((l) => l.id).filter((i) => i.endsWith('-label-poly'));
+        return ids.length === 1 && m.queryRenderedFeatures({ layers: ids }).some((f) => f.properties.unit_code === 'Ng'); }""", timeout=20000)
     page.get_by_role("tab", name="Statistics").click()
     expect(page.get_by_test_id("stats-table")).to_be_visible()
     page.get_by_role("tab", name="Provenance").click()
@@ -237,6 +242,7 @@ def test_full_workflow(page: Page):
     for n in ("geological_units", "faults", "hillshade"):
         assert n in tree2
     assert page.locator("[data-testid='layer-geological_units'] .swatch.multi").count() == 1
+    page.wait_for_function("() => window.__tfMap.getStyle().layers.some((l) => l.id.endsWith('-label-poly'))")  # labels saved with the style
     shot(page, "08_reopened_project")
 
 

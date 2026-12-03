@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../api/client';
-import type { AttrFilter, Dataset, LayerItem, RasterStyle, Run, VectorStyle } from '../api/types';
+import type { AttrFilter, Dataset, LabelStyle, LayerItem, RasterStyle, Run, VectorStyle } from '../api/types';
 import { equalIntervalClasses } from '../map/styleExpr';
 import { PALETTE, flattenLayers, useStore } from '../store/store';
 import { Field, KV, Modal, Tabs, downloadUrl, fmtNum } from './ui';
 import { GeologyTab } from './GeologyDialogs';
 import { PATTERNS } from '../map/geoSymbols';
+import { DEFAULT_LABEL } from '../map/labels';
 import { zoomForScale } from '../utils/geo';
 
 type Tab = 'general' | 'style' | 'filter' | 'geology' | 'metadata' | 'stats' | 'provenance';
@@ -176,6 +177,7 @@ function VectorSymbology({ layer, ds }: { layer: LayerItem; ds: Dataset }) {
         <Field label="Stroke width"><input type="number" min={0} max={20} step={0.5} value={s.strokeWidth} onChange={(e) => set({ strokeWidth: Number(e.target.value) })} /></Field>
         <Field label="Point radius"><input type="number" min={1} max={30} step={0.5} value={s.pointRadius} onChange={(e) => set({ pointRadius: Number(e.target.value) })} /></Field>
       </div>
+      <LabelEditor s={s} set={set} fields={fields.map((f) => ({ name: f.name, numeric: numeric.some((n) => n.name === f.name) }))} />
       {s.mode === 'categorized' && s.categories && (
         <div className="row gap">
           <button className="btn small" onClick={applyIcs} disabled={busy} data-testid="ics-colours"
@@ -212,6 +214,42 @@ function VectorSymbology({ layer, ds }: { layer: LayerItem; ds: Dataset }) {
         </div>
       )}
     </div>
+  );
+}
+
+function LabelEditor({ s, set, fields }: { s: VectorStyle; set: (p: Partial<VectorStyle>) => void; fields: { name: string; numeric: boolean }[] }) {
+  const l = s.label ?? DEFAULT_LABEL;
+  const up = (p: Partial<LabelStyle>) => set({ label: { ...l, ...p } });
+  const numericField = fields.find((f) => f.name === l.field)?.numeric ?? false;
+  return (
+    <fieldset className="plain geo-style" data-testid="label-editor">
+      <div className="row gap wrap">
+        <Field label="Labels from field">
+          <select value={l.field} onChange={(e) => up({ field: e.target.value })} data-testid="label-field">
+            <option value="">— no labels —</option>{fields.map((f) => <option key={f.name}>{f.name}</option>)}
+          </select>
+        </Field>
+        {l.field && (
+          <>
+            <Field label="Size (px)"><input type="number" min={6} max={48} step={1} value={l.size} onChange={(e) => up({ size: Math.max(6, Math.min(48, Number(e.target.value) || 12)) })} data-testid="label-size" /></Field>
+            <Field label="Colour"><input type="color" value={l.color} onChange={(e) => up({ color: e.target.value })} data-testid="label-color" /></Field>
+            {numericField && (
+              <Field label="Decimals"><input type="number" min={0} max={10} step={1} value={l.decimals ?? ''} placeholder="as stored"
+                onChange={(e) => up({ decimals: e.target.value === '' ? null : Math.max(0, Math.min(10, Math.round(Number(e.target.value)))) })} data-testid="label-decimals" /></Field>
+            )}
+            <Field label="Only at scales above 1:" hint="empty = every scale"><input type="number" min={1} step={1000} value={l.maxScale ?? ''} placeholder="every scale"
+              onChange={(e) => up({ maxScale: e.target.value === '' ? null : Math.max(1, Number(e.target.value)) })} data-testid="label-max-scale" /></Field>
+          </>
+        )}
+      </div>
+      {l.field && (
+        <div className="row gap wrap">
+          <label className="check small"><input type="checkbox" checked={l.halo} onChange={(e) => up({ halo: e.target.checked })} data-testid="label-halo" /> white halo</label>
+          <label className="check small"><input type="checkbox" checked={l.allowOverlap} onChange={(e) => up({ allowOverlap: e.target.checked })} data-testid="label-overlap" /> draw overlapping labels</label>
+          <span className="muted small">Overlapping labels are otherwise left out (symbols are never hidden). Polygons get one label per map tile they cross.</span>
+        </div>
+      )}
+    </fieldset>
   );
 }
 

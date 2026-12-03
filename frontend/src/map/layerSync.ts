@@ -3,6 +3,7 @@ import type { Dataset, LayerItem } from '../api/types';
 import { colorExpression, filterToExpression } from './styleExpr';
 import { faultLayers, patternLayer, structuralLayers } from './geoStyle';
 import { zoomForScale } from '../utils/geo';
+import { labelLayers } from './labels';
 
 export const OVERLAY_PREFIX = 'ovl-';
 
@@ -48,11 +49,17 @@ export function buildLayer(l: LayerItem, ds: Dataset | undefined, tileVersion: n
         paint: { 'circle-color': colorExpression(s, 'fill') as never, 'circle-radius': s.pointRadius,
           'circle-stroke-color': s.stroke, 'circle-stroke-width': Math.max(0.5, s.strokeWidth), 'circle-opacity': op, 'circle-stroke-opacity': op } });
     }
+    // Attribute labels, drawn above the layer's symbols
+    const lat = ds.bounds_wgs84 ? (ds.bounds_wgs84[1] + ds.bounds_wgs84[3]) / 2 : 0;
+    if (s.label?.field) {
+      const lbl = labelLayers(l.id, s.label, common, f, { point: hasPoint && gt !== 'None', line: hasLine, poly: hasPoly }, s.mode === 'structural' ? 12 : s.pointRadius, op);
+      if (s.label.maxScale) for (const ly of lbl) (ly as { minzoom?: number }).minzoom = Math.max(0, zoomForScale(lat, s.label.maxScale));
+      layers.push(...lbl);
+    }
     // Scale-dependent visibility (scale denominators converted at the layer's latitude)
     if (l.minScale || l.maxScale) {
-      const lat = ds.bounds_wgs84 ? (ds.bounds_wgs84[1] + ds.bounds_wgs84[3]) / 2 : 0;
       for (const ly of layers) {
-        if (l.minScale) (ly as { minzoom?: number }).minzoom = Math.max(0, zoomForScale(lat, l.minScale));
+        if (l.minScale) (ly as { minzoom?: number }).minzoom = Math.max((ly as { minzoom?: number }).minzoom ?? 0, zoomForScale(lat, l.minScale));
         if (l.maxScale) (ly as { maxzoom?: number }).maxzoom = Math.min(24, zoomForScale(lat, l.maxScale));
       }
     }
