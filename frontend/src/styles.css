@@ -341,3 +341,6 @@ tr.selected td { background: #e5dbff; }
 .stac-items { list-style: none; margin: 0; padding: 0; max-height: 260px; overflow: auto; }
 .stac-items li { padding: 6px 0; border-bottom: 1px solid var(--border); }
 .stac-items .chip { border: 1px solid var(--border); border-radius: 10px; padding: 0 6px; }
+
+/* a fieldset used only to disable a group of inputs: no border, padding or margin of its own */
+fieldset.plain { border: 0; padding: 0; margin: 0; min-width: 0; }

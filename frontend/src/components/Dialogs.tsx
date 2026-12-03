@@ -44,7 +44,9 @@ export function FeatureForm({ payload, onClose }: { payload: { datasetId: string
       setVals(Object.fromEntries(Object.entries(f.properties).map(([k, v]) => [k, v === null ? '' : String(v)])));
     });
   }, [payload.fid]);
+  const loaded = orig !== null;
   const save = async () => {
+    if (!loaded) return;
     try {
       const props: Record<string, unknown> = {};
       for (const f of ds.metadata.fields ?? []) if ((vals[f.name] ?? '') !== String(orig?.properties[f.name] ?? '')) props[f.name] = vals[f.name] === '' ? null : vals[f.name];
@@ -58,8 +60,10 @@ export function FeatureForm({ payload, onClose }: { payload: { datasetId: string
   };
   return (
     <Modal title={`Feature attributes — ${ds?.name} #${payload.fid}`} onClose={onClose} testId="feature-form"
-      footer={<><button className="btn" onClick={onClose}>Skip</button><button className="btn primary" onClick={save} data-testid="feature-form-save">Save attributes</button></>}>
-      <div className="form-grid two">
+      footer={<><button className="btn" onClick={onClose}>Skip</button><button className="btn primary" onClick={save} disabled={!loaded} data-testid="feature-form-save">Save attributes</button></>}>
+      {/* Fields stay disabled until the stored attributes arrive: typing earlier would be overwritten by them. */}
+      {!loaded && <div className="small muted" data-testid="feature-form-loading">Loading attributes…</div>}
+      <fieldset className="form-grid two plain" disabled={!loaded}>
         {(ds?.metadata.fields ?? []).map((f) => {
           const g = ds.metadata.geology as { schema: GeoSchema; field_map: Record<string, string> } | undefined;
           const sname = g ? Object.entries(g.field_map).find(([, v]) => v === f.name)?.[0] : undefined;
@@ -80,7 +84,7 @@ export function FeatureForm({ payload, onClose }: { payload: { datasetId: string
           </Field>
           );
         })}
-      </div>
+      </fieldset>
     </Modal>
   );
 }

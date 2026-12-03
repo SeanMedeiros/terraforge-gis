@@ -37,7 +37,9 @@ def page():
         pg.on("pageerror", lambda e: errors.append(str(e)))
         # the server sends a strict Content-Security-Policy; any violation is a bug
         pg.on("console", lambda m: errors.append(m.text) if "Content Security Policy" in m.text else None)
-        pg.on("dialog", lambda d: d.dismiss())
+        # Leaving a page with unsaved edits raises "beforeunload": accept it, or a test that failed mid-edit would
+        # block every later navigation in this shared page. Other dialogs are dismissed.
+        pg.on("dialog", lambda d: d.accept() if d.type == "beforeunload" else d.dismiss())
         yield pg
         assert not errors, f"Uncaught page errors: {errors}"
         browser.close()
@@ -171,10 +173,28 @@ def test_full_workflow(page: Page):
     page.get_by_test_id("layer-faults").click()
     page.get_by_test_id("tb-start-edit").click()
     page.get_by_test_id("tb-add-feature").click()
+    # Delay the attribute fetch: the form must stay disabled until it arrives, so nothing typed is overwritten
+    # (this race once lost the fault_id typed below).
+    import re as _re
+
+    held = []
+
+    def _hold(route):
+        held.append(route)
+    feat_re = _re.compile(r".*/api/datasets/[^/]+/features/\d+$")
+    page.route(feat_re, _hold)
     page.mouse.click(cx - 120, cy - 80)
     page.mouse.click(cx - 20, cy - 30)
     page.mouse.dblclick(cx + 80, cy - 60)
     expect(page.get_by_test_id("feature-form")).to_be_visible(timeout=10000)
+    expect(page.get_by_test_id("feature-form-loading")).to_be_visible()
+    expect(page.get_by_test_id("ff-fault_id")).to_be_disabled()
+    expect(page.get_by_test_id("feature-form-save")).to_be_disabled()
+    assert held, "the attribute fetch was not intercepted"
+    for r in held:
+        r.continue_()
+    page.unroute(feat_re, _hold)
+    expect(page.get_by_test_id("ff-fault_id")).to_be_enabled(timeout=10000)
     page.get_by_test_id("ff-fault_id").fill("F3-e2e")
     page.get_by_test_id("ff-certainty").fill("inferred")
     page.get_by_test_id("feature-form-save").click()
