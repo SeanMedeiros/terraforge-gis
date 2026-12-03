@@ -237,7 +237,8 @@ class TieLineLevellingOp(Operation):
          "regional gradient therefore stays in the result."),
         ("Traverse lines with fewer crossings than min_trend_crossings get a constant only; lines without crossings are "
          "not corrected (both reported)."),
-        "No microlevelling (directional filtering of the grid) and no heading or lag correction.",
+        ("Heading, lag and micro-levelling are separate operations (magnetics.heading_correction, geophysics.lag_correction, "
+         "geophysics.micro_level)."),
     ]
 
     def validate(self, inputs, params) -> list[str]:

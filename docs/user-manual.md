@@ -324,6 +324,10 @@ See [scientific/magnetics.md](scientific/magnetics.md).
 - **Micro-levelling (decorrugation)** works on a grid of the levelled survey and removes the remaining stripes
   parallel to the lines. Line direction and spacing come from the survey registration. Set *max_correction* and look
   at the correction grid it writes beside the result: geology in it means the filter removed too much.
+- **Heading correction** subtracts the offsets of a cloverleaf test (headings and offsets as comma-separated lists);
+  each line gets the offset of its direction of travel (`TMI_HC`). **Lag correction** moves the readings along each
+  line by the sensor lag, in metres or samples (`TMI_LAG`); the end of each line is left blank. Run both before
+  tie-line levelling.
 - **Apply micro-levelling to line data** samples that correction grid at every record and writes a survey layer with
   `ML_CORR` and the micro-levelled channel (`TMI_DC_LEV_ML`).
 

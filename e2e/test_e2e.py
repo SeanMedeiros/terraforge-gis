@@ -1987,6 +1987,33 @@ def test_levelling_workflow(page: Page):
     assert gm["channel"] == "TMI_DC_LEV_ML"
     assert [x["operation"] for x in gm["corrections"]][-1] == "geophysics.micro_level_lines"
 
+    # Heading (cloverleaf offsets) and lag corrections from the toolbox, on the diurnal-corrected lines
+    dc = next(d for d in c.get(f"/api/projects/{pid}/datasets").json() if d["name"].endswith("diurnal corrected"))
+    page.get_by_text("← all operations").click()
+    page.get_by_test_id("op-magnetics.heading_correction").click()
+    page.get_by_test_id("input-survey").select_option(value=dc["id"])
+    page.get_by_test_id("param-headings").fill("0, 90, 180, 270")
+    page.get_by_test_id("param-offsets").fill("0.5, 1.5, 0.5, -1.5")
+    expect(page.get_by_test_id("run-op")).to_be_enabled(timeout=10000)
+    page.get_by_test_id("run-op").click()
+    expect(page.get_by_test_id("layer-tree")).to_contain_text("diurnal corrected — heading corrected", timeout=120000)
+    hc = next(d for d in c.get(f"/api/projects/{pid}/datasets").json() if d["name"].endswith("heading corrected"))
+    hrec = hc["metadata"]["geophysics"]["corrections"][-1]
+    assert hc["metadata"]["geophysics"]["channel"] == "TMI_DC_HC" and len(hrec["lines"]) >= 10
+    hs, os_ = [0, 90, 180, 270, 360], [0.5, 1.5, 0.5, -1.5, 0.5]
+    for ln in hrec["lines"].values():
+        assert ln["offset"] == pytest.approx(float(np.interp(ln["heading_deg"], hs, os_)), abs=1e-4)
+    page.get_by_text("← all operations").click()
+    page.get_by_test_id("op-geophysics.lag_correction").click()
+    page.get_by_test_id("input-survey").select_option(value=hc["id"])
+    page.get_by_test_id("param-lag_m").fill("20")
+    expect(page.get_by_test_id("run-op")).to_be_enabled(timeout=10000)
+    page.get_by_test_id("run-op").click()
+    expect(page.get_by_test_id("layer-tree")).to_contain_text("heading corrected — lag corrected", timeout=120000)
+    lg = next(d for d in c.get(f"/api/projects/{pid}/datasets").json() if d["name"].endswith("lag corrected"))
+    lrec = lg["metadata"]["geophysics"]["corrections"][-1]
+    assert lg["metadata"]["geophysics"]["channel"] == "TMI_DC_HC_LAG" and lrec["lag_m"] == 20 and lrec["n_blank_at_ends"] > 0
+
 
 
 def test_multiple_map_views(page: Page):

@@ -361,6 +361,39 @@ units must match. In the API test above, the spread of line-to-line differences 
 tie-line-levelled channel for quantitative work (inversion, modelling): micro-levelling also alters true field
 variations (Minty 1991), so its output is best used for imaging.
 
+## Heading and lag corrections
+
+Code: `backend/terraforge/geophysics/lagheading.py` (pure functions) and `backend/terraforge/processing/lagheading.py`.
+Both write a new survey layer (input unchanged, QC flags carried over, flagged records blank). They belong before
+tie-line levelling: heading error and lag both make lines flown in opposite directions disagree, which levelling would
+otherwise absorb into line constants (heading) or cannot fix (lag).
+
+### Heading correction (`magnetics.heading_correction`)
+The heading error of an installation is measured with a **cloverleaf test**: the aircraft crosses the same point on
+several headings (usually N, E, S, W), and the differences from their mean give the offset of each heading (Reeves
+2005; Luyendyk 1997). The operation takes those headings and offsets, gives each line the offset of its **direction of
+travel** (azimuth from its first to its last sample, in fiducial order), interpolated linearly and circularly between
+the test headings, and subtracts it: `<channel>_HC = <channel> − HEADING_CORR`. `HEADING_DEG` and `HEADING_CORR` are
+written per record and the heading and offset of every line are recorded.
+- Headings are grid azimuths of the layer CRS (they differ from true north by the meridian convergence, usually under
+  a few degrees; the heading error varies slowly with heading).
+- One heading per line: curved lines and turns are not resolved. The error is assumed constant in time.
+
+### Lag correction (`geophysics.lag_correction`)
+The reading stored with a position was measured elsewhere: the sensor is towed behind (or mounted ahead of) the
+positioning antenna, and the system delays the reading. With lag *L* > 0 (sensor behind, or reading late), the value
+belonging to the point at along-track distance *s* is the one recorded at *s* + *L*:
+`<channel>_LAG(s) = <channel>(s + L)`, interpolated linearly along the track in the direction of travel. Values move,
+positions do not. The last *L* metres of each line (the first, for a negative lag) are left blank. The lag can also be
+given as a whole number of samples (fiducials).
+- **Validation (synthetic):** a 30 m lag on lines flown east and west over a Gaussian body makes opposite lines
+  disagree by more than 15 nT; after correction they agree to 10⁻⁹ nT and match the true field. With a 25 m lag on
+  10 m sampling, the remaining error (0.044 nT) equals the linear-interpolation bound h²/8·|f″| for that anomaly.
+  Combined with a +4/−2 nT heading error, the API test recovers the true field to 0.05 nT.
+- The lag is not estimated: take it from the installation geometry and the system delay, or from a test line flown in
+  both directions (the lag that best aligns the two profiles). A speed-dependent time lag is approximated by one
+  distance.
+
 ## IGRF-14: main field and IGRF removal
 
 `terraforge/geophysics/igrf.py` synthesises the International Geomagnetic Reference Field, 14th generation, from the
@@ -426,8 +459,9 @@ not a source of local anomalies. Entering heights above sea level instead of abo
   at 100 m above a smoothed DEM, violate this slightly. Level-to-drape continuation is not implemented.
 - Edge effects remain within about one source depth of the data edges and of NoData holes. Padding and tapering
   reduce them but do not remove them.
-- Diurnal correction, tie-line levelling, micro-levelling (grids) and IGRF removal are implemented (see above).
-  Lag/heading corrections are not. Record in the survey registration what the source already applied.
+- Diurnal, heading and lag corrections, tie-line levelling, micro-levelling and IGRF removal are implemented (see
+  above). Drape-to-level continuation and base-record filtering are not. Record in the survey registration what the
+  source already applied.
 - RTP assumes induced magnetisation unless a remanent direction is known. It is unstable at low magnetic latitudes.
 - Regional–residual separation is not unique.
 
