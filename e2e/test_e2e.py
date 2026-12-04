@@ -568,12 +568,18 @@ def test_layout_composer_exports(page: Page):
     svg2 = Path(d.value.path()).read_text()
     code2 = feats[1]["properties"]["unit_code"]
     assert f"Unit {code2} — sheet 2 of {n_units}" in svg2.replace("&#8212;", "—")
+    hl = re.search(r'<g data-element="atlas-highlight"[^>]*>(.*?)</g>', svg2, re.S)
+    assert hl and 'data-role="outline"' in hl.group(1) and 'data-role="dim"' not in hl.group(1)
     sc2 = int(re.search(r"1:(\d+)", page.get_by_test_id("atlas-page").inner_text().replace(",", "")).group(1))
     imgs = [(float(w), float(h)) for w, h in re.findall(r'<image [^>]*width="([\d.]+)" height="([\d.]+)" preserveAspectRatio="none"', svg2)]
     fw, fh = max(imgs)  # the map frame is the largest image on the page
     k, wx, hy = expected_scale(feats[1])
     need = max(wx * k * 1.2 / (fw / 1000), hy * k * 1.2 / (fh / 1000))
     assert need <= sc2 <= need * 2.5, (need, sc2)  # fitted, then rounded up to 1/1.25/2/2.5/5 x 10^n
+    page.get_by_test_id("atlas-highlight").select_option("dim")
+    with page.expect_download(timeout=120000) as d:
+        page.get_by_test_id("export-svg").click()
+    assert 'data-role="dim" fill="#ffffff" fill-opacity="0.55" fill-rule="evenodd"' in Path(d.value.path()).read_text()
     with page.expect_download(timeout=300000) as d:
         page.get_by_test_id("export-pdf").click()
     atlas_pdf = Path(d.value.path()).read_bytes()

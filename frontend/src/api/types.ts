@@ -330,6 +330,8 @@ export interface LayoutAtlas {
   margin: number;
   /** Round the fitted scale up to 1, 1.25, 2, 2.5 or 5 × 10^n. */
   roundScale: boolean;
+  /** Mark the page's feature: outline, outline and lighten the rest, or nothing (absent = outline). */
+  highlight?: 'outline' | 'dim' | 'none';
 }
 
 export interface LayoutAnnotation { id: string; text: string; x: number; y: number; size: number; bold: boolean; color: string; rotate: number }

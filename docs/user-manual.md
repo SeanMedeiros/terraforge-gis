@@ -179,7 +179,8 @@ Click points to select the features on the map, and export the plots as SVG and 
 5. Export to **PDF**, **SVG** or **PNG**.
    - **Atlas:** tick *One page per feature of a coverage layer*, choose the layer and the page order, and either fit
      each feature (with a margin, scale rounded up) or keep the layout scale. Write `{unit_code}` (any field),
-     `{page}` or `{pages}` in the title to label each sheet. Browse the pages with ◀ ▶; the PDF contains all of them.
+     `{page}` or `{pages}` in the title to label each sheet. The page's feature is outlined (optionally with the rest
+     lightened). Browse the pages with ◀ ▶; the PDF contains all of them.
 6. *Store in project* keeps the layout, including positions and annotations; save the project to persist it.
 
 The legend follows the visible layers and their current styles. See [map-layouts.md](map-layouts.md) for the accuracy notes and limitations.

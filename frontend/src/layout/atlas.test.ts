@@ -66,3 +66,14 @@ describe('atlas', () => {
     expect(atlasPage(L, a, { id: 1, properties: {}, geometry: null }, 1, 1, { w: 300, h: 200 }).warning).toMatch(/no geometry/);
   });
 });
+
+describe('atlas page feature in the frame', () => {
+  it('draws polygons closed, lines open and points as circles, in page millimetres', async () => {
+    const { geometryPath } = await import('./compose');
+    const mm = (lon: number, lat: number): [number, number] => [lon * 10, -lat * 10];
+    const p = geometryPath({ type: 'MultiPolygon', coordinates: [[[[0, 0], [1, 0], [1, 1], [0, 0]], [[0.2, 0.2], [0.4, 0.2], [0.3, 0.3], [0.2, 0.2]]]] }, mm);
+    expect(p.areas).toBe('M0 0L10 0L10 -10L0 0ZM2 -2L4 -2L3 -3L2 -2Z');
+    expect(geometryPath({ type: 'LineString', coordinates: [[0, 0], [2, 1]] }, mm).lines).toBe('M0 0L20 -10');
+    expect(geometryPath({ type: 'GeometryCollection', geometries: [{ type: 'Point', coordinates: [1, 2] }] }, mm).points).toEqual([[10, -20]]);
+  });
+});

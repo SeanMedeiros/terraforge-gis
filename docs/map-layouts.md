@@ -57,7 +57,10 @@ gets one page per feature, at most 200.
   page numbers. Unknown names stay as typed.
 - The preview shows one page at a time (◀ ▶). **PDF** export writes every page into one file, rendered one after the
   other at the export resolution; SVG and PNG export the page shown. Positions, legend, grid, inset and annotations
-  are the same on every page; the coverage layer is drawn as styled (its other features are not hidden).
+  are the same on every page.
+- **Page feature:** outlined in magenta (default), outlined with everything else in the frame lightened (white at
+  55 % opacity outside the feature), or not marked. The marking is vector (SVG/PDF), drawn over the map image and
+  clipped to the frame; points get a circle.
 
 ## Arrangement and annotations
 
@@ -98,7 +101,7 @@ element switches, element positions (`items`) and annotations. They are saved wi
 
 - Rotated map frames are not supported.
 - One location map per layout, without a basemap of its own.
-- Atlas: the other features of the coverage layer are not masked or highlighted; at most 200 pages; the legend is the
-  same on every page (not filtered to the page's extent).
+- Atlas: at most 200 pages; the legend is the same on every page (not filtered to the page's extent); "lightened"
+  marks polygon features only.
 - Attribute labels are drawn with the fonts installed on the computer, so their typeface can differ between computers.
 - Fonts in PDF are the standard PDF Helvetica.

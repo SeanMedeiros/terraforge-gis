@@ -63,14 +63,17 @@ export function LayoutComposer({ payload, onClose }: { payload?: { layoutId?: st
     return () => { live = false; };
   }, [L.atlas?.enabled, L.atlas?.layerId, L.atlas?.sortField]); // eslint-disable-line react-hooks/exhaustive-deps
   /** The layout as drawn: the current atlas page when an atlas is on. */
-  const pageDoc = (doc: LayoutDoc, idx = atlasRef.current.idx): { doc: LayoutDoc; warning: string | null } => {
+  type Highlight = { geometry: GeoJSON.Geometry; dim: boolean } | null;
+  const pageDoc = (doc: LayoutDoc, idx = atlasRef.current.idx): { doc: LayoutDoc; warning: string | null; highlight: Highlight } => {
     const fs = atlasRef.current.feats;
-    if (!atlasOn(doc) || !fs || !fs.length) return { doc, warning: null };
+    if (!atlasOn(doc) || !fs || !fs.length) return { doc, warning: null, highlight: null };
     const i = Math.min(idx, fs.length - 1);
     const fr = frameRect(doc, template(doc.page.size, doc.page.orientation));
-    return atlasPage(doc, doc.atlas!, fs[i], i + 1, fs.length, { w: fr.w, h: fr.h });
+    const mode = doc.atlas!.highlight ?? 'outline';
+    const highlight = mode !== 'none' && fs[i].geometry ? { geometry: fs[i].geometry!, dim: mode === 'dim' } : null;
+    return { ...atlasPage(doc, doc.atlas!, fs[i], i + 1, fs.length, { w: fr.w, h: fr.h }), highlight };
   };
-  useEffect(() => { if (atlasFeats) void refresh(); }, [atlasFeats, atlasIdx]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (atlasFeats) void refresh(); }, [atlasFeats, atlasIdx, L.atlas?.highlight, L.atlas?.scaleMode, L.atlas?.margin, L.atlas?.roundScale]); // eslint-disable-line react-hooks/exhaustive-deps
   const setAtlas = (p: Partial<LayoutAtlas>) => set({ atlas: { enabled: false, layerId: null, sortField: null, scaleMode: 'fit', margin: 10, roundScale: true, ...L.atlas, ...p } });
 
   const refresh = async (raw: LayoutDoc = L) => {
@@ -78,7 +81,7 @@ export function LayoutComposer({ payload, onClose }: { payload?: { layoutId?: st
     try {
       const pd = pageDoc(raw);
       if (pd.warning) st.toast('warning', pd.warning);
-      const r = await renderLayout(pd.doc, 110);
+      const r = await renderLayout(pd.doc, 110, 'png', { highlight: pd.highlight });
       setPreview(r);
       if (imgUrl.current) URL.revokeObjectURL(imgUrl.current);
       imgUrl.current = URL.createObjectURL(new Blob([r.svg], { type: 'image/svg+xml' }));
@@ -92,14 +95,15 @@ export function LayoutComposer({ payload, onClose }: { payload?: { layoutId?: st
     setBusy(kind);
     try {
       if (kind === 'pdf' && atlasOn(L) && atlasFeats?.length) {
-        const pages = atlasFeats.map((_, i) => pageDoc(L, i).doc);
+        const pages = atlasFeats.map((_, i) => pageDoc(L, i));
         const { blob, warnings } = await atlasPdf(pages, L.exportDpi, (i, n) => setBusy(`pdf ${i}/${n}`));
         for (const w of [...new Set(warnings)].slice(0, 5)) st.toast('warning', w);
         downloadPdf(blob, `${L.name || L.title} atlas`);
         st.toast('success', `Atlas PDF exported (${pages.length} pages)`);
         return;
       }
-      const r = await renderLayout(pageDoc(L).doc, L.exportDpi, kind === 'pdf' ? 'jpeg' : 'png');
+      const pd = pageDoc(L);
+      const r = await renderLayout(pd.doc, L.exportDpi, kind === 'pdf' ? 'jpeg' : 'png', { highlight: pd.highlight });
       for (const w of r.warnings) st.toast('warning', w);
       if (kind === 'svg') exportSvg(r.svg, L.name);
       else if (kind === 'png') await exportPng(r.svg, r.page, L.exportDpi, L.name);
@@ -182,6 +186,8 @@ export function LayoutComposer({ payload, onClose }: { payload?: { layoutId?: st
                       <label className="check small"><input type="checkbox" checked={a.roundScale} onChange={(e) => setAtlas({ roundScale: e.target.checked })} data-testid="atlas-round" /> round the scale up</label>
                     </>
                   )}
+                  <Field label="Page feature"><select value={a.highlight ?? 'outline'} onChange={(e) => setAtlas({ highlight: e.target.value as LayoutAtlas['highlight'] })} data-testid="atlas-highlight">
+                    <option value="outline">outlined</option><option value="dim">outlined, rest lightened</option><option value="none">not marked</option></select></Field>
                 </div>
                 {a.layerId && (
                   <div className="row gap" data-testid="atlas-nav">

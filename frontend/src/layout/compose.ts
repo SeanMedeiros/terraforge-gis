@@ -23,6 +23,30 @@ export interface ComposeInput {
   warnings: string[];
   /** Location map: image, the main frame's outline in inset millimetres [x0, y0, x1, y1], and its scale. */
   inset?: { image: string; box: [number, number, number, number]; scale: number } | null;
+  /** Atlas: the page's feature (lon/lat), outlined in the frame; `dim` also lightens everything outside it. */
+  highlight?: { geometry: GeoJSON.Geometry; dim: boolean } | null;
+}
+
+export const HIGHLIGHT_COLOR = '#c2255c';
+
+/** SVG path data of a geometry in page millimetres (polygons closed, lines open; points as small circles). */
+export function geometryPath(g: GeoJSON.Geometry, toMm: (lon: number, lat: number) => [number, number]): { areas: string; lines: string; points: [number, number][] } {
+  let areas = '', lines = '';
+  const points: [number, number][] = [];
+  const ring = (r: number[][], close: boolean) => r.map((p, i) => { const [x, y] = toMm(p[0], p[1]); return `${i ? 'L' : 'M'}${n(x)} ${n(y)}`; }).join('') + (close ? 'Z' : '');
+  const walk = (x: GeoJSON.Geometry) => {
+    switch (x.type) {
+      case 'Polygon': areas += x.coordinates.map((r) => ring(r, true)).join(''); break;
+      case 'MultiPolygon': areas += x.coordinates.flat().map((r) => ring(r, true)).join(''); break;
+      case 'LineString': lines += ring(x.coordinates, false); break;
+      case 'MultiLineString': lines += x.coordinates.map((r) => ring(r, false)).join(''); break;
+      case 'Point': points.push(toMm(x.coordinates[0], x.coordinates[1])); break;
+      case 'MultiPoint': for (const p of x.coordinates) points.push(toMm(p[0], p[1])); break;
+      case 'GeometryCollection': x.geometries.forEach(walk); break;
+    }
+  };
+  walk(g);
+  return { areas, lines, points };
 }
 
 const FONT = 'Helvetica, Arial, sans-serif';
@@ -192,6 +216,16 @@ export function composeLayout(c: ComposeInput): Composed {
   parts.push(`<rect x="0" y="0" width="${n(W)}" height="${n(H)}" fill="#ffffff"/>`);
   parts.push(`<defs><clipPath id="frameclip"><rect x="${n(f.x)}" y="${n(f.y)}" width="${n(f.w)}" height="${n(f.h)}"/></clipPath></defs>`);
   parts.push(`<image x="${n(f.x)}" y="${n(f.y)}" width="${n(f.w)}" height="${n(f.h)}" preserveAspectRatio="none" href="${c.mapImage}"/>`);
+  if (c.highlight) {
+    const gp = geometryPath(c.highlight.geometry, (lo, la) => { const [x, y] = c.toFrameMm(lo, la); return [x + f.x, y + f.y]; });
+    const hl: string[] = [];
+    if (c.highlight.dim && gp.areas)  // everything outside the feature lightened (even-odd: the frame minus the feature)
+      hl.push(`<path data-role="dim" fill="#ffffff" fill-opacity="0.55" fill-rule="evenodd" d="M${n(f.x)} ${n(f.y)}H${n(f.x + f.w)}V${n(f.y + f.h)}H${n(f.x)}Z${gp.areas}"/>`);
+    if (gp.areas) hl.push(`<path data-role="outline" fill="none" stroke="${HIGHLIGHT_COLOR}" stroke-width="0.7" stroke-linejoin="round" d="${gp.areas}"/>`);
+    if (gp.lines) hl.push(`<path data-role="outline" fill="none" stroke="${HIGHLIGHT_COLOR}" stroke-width="0.9" stroke-linecap="round" stroke-linejoin="round" d="${gp.lines}"/>`);
+    for (const [x, y] of gp.points) hl.push(`<circle data-role="outline" cx="${n(x)}" cy="${n(y)}" r="2.2" fill="none" stroke="${HIGHLIGHT_COLOR}" stroke-width="0.7"/>`);
+    parts.push(`<g data-element="atlas-highlight" clip-path="url(#frameclip)">${hl.join('')}</g>`);
+  }
 
   // ---- coordinate grid
   if (c.grid && L.grid.show) {

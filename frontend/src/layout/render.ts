@@ -15,7 +15,8 @@ setPatternFactory(patternSwatchDataUrl);
 export interface RenderResult { svg: string; warnings: string[]; effectiveDpi: number; page: { w: number; h: number }; rects: Record<ElementKey, Rect> }
 
 /** Render a layout to a self-contained SVG string (map frame embedded as a PNG at `dpi`). */
-export async function renderLayout(layout: LayoutDoc, dpi: number, format: 'png' | 'jpeg' = 'png'): Promise<RenderResult> {
+export async function renderLayout(layout: LayoutDoc, dpi: number, format: 'png' | 'jpeg' = 'png',
+  opts: { highlight?: { geometry: GeoJSON.Geometry; dim: boolean } | null } = {}): Promise<RenderResult> {
   const st = useStore.getState();
   const t = template(layout.page.size, layout.page.orientation);
   const fr = frameRect(layout, t);
@@ -56,7 +57,7 @@ export async function renderLayout(layout: LayoutDoc, dpi: number, format: 'png'
       scaleVariation: mercatorScaleVariation(layout.center[1], map.latTop, map.latBottom),
       projectCrs: st.project?.crs ?? '',
       software: `Produced with TerraForge GIS ${health?.version ?? ''} on ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC · map frame ${map.effectiveDpi} dpi${format === 'jpeg' ? ' (JPEG q95)' : ''}`,
-      synthetic, warnings, inset,
+      synthetic, warnings, inset, highlight: opts.highlight ?? null,
     });
     warnings.push(...comp.warnings);
     return { svg: comp.svg, warnings, effectiveDpi: map.effectiveDpi, page: t.page, rects: comp.rects };
@@ -137,14 +138,15 @@ export async function svgToPdf(svg: string, layout: LayoutDoc, page: { w: number
 }
 
 /** Multi-page PDF of an atlas: each page rendered at the export resolution, one after the other (memory stays flat). */
-export async function atlasPdf(pages: LayoutDoc[], dpi: number, progress?: (i: number, n: number) => void): Promise<{ blob: Blob; warnings: string[] }> {
+export async function atlasPdf(pages: { doc: LayoutDoc; highlight: { geometry: GeoJSON.Geometry; dim: boolean } | null }[], dpi: number,
+  progress?: (i: number, n: number) => void): Promise<{ blob: Blob; warnings: string[] }> {
   let doc: jsPDF | null = null;
   const warnings: string[] = [];
   for (let i = 0; i < pages.length; i++) {
     progress?.(i + 1, pages.length);
-    const r = await renderLayout(pages[i], dpi, 'jpeg');
+    const r = await renderLayout(pages[i].doc, dpi, 'jpeg', { highlight: pages[i].highlight });
     warnings.push(...r.warnings.map((w) => `Page ${i + 1}: ${w}`));
-    doc = await addSvgPage(doc, r.svg, pages[i], r.page);
+    doc = await addSvgPage(doc, r.svg, pages[i].doc, r.page);
   }
   if (!doc) throw new Error('The atlas has no pages');
   return { blob: doc.output('blob'), warnings };
