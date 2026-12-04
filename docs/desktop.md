@@ -37,7 +37,10 @@ fixes each at start-up (`backend/terraforge/desktop.py`):
 Variables already set in the environment are kept. Windows uses the EnterpriseDB PostgreSQL, which is relocatable.
 The Desktop workflow runs the smoke test twice more after **moving** the runtime to a folder with a space in its
 name, on all four platforms; the smoke test checks PostGIS, a PROJ transformation in the server, and GDAL, PROJ and
-pyogrio data in Python. Releases 0.22.0–0.27.0 lacked this: on Linux (and probably macOS) the installed
+pyogrio data in Python. It then moves the build runtime away and **installs and starts the application** on each
+platform (Linux: the .deb under Xvfb; macOS: the signed .app copied to another folder; Windows: the NSIS installer run
+silently for the current user), waits for "Server ready", closes the window and checks that PostgreSQL stopped; the
+screenshots are kept as workflow artifacts. Releases 0.22.0–0.27.0 lacked this: on Linux (and probably macOS) the installed
 application could not initialise its database.
 
 conda-forge publishes no PostGIS for **Windows**. There the same environment is used without PostgreSQL, plus the
