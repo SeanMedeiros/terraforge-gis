@@ -394,6 +394,31 @@ given as a whole number of samples (fiducials).
   both directions (the lag that best aligns the two profiles). A speed-dependent time lag is approximated by one
   distance.
 
+## Drape-to-level continuation (equivalent sources)
+
+Code: `backend/terraforge/geophysics/eqsource.py`, operation `geophysics.drape_to_level` (magnetic and gravity
+surveys). The wavenumber-domain operators assume a flat observation surface; a survey flown at constant clearance
+over rugged terrain (draped) is first brought to a level surface.
+
+- **Method:** the observations are averaged in blocks (default: the output cell size); one point source (kernel 1/r)
+  is placed under each block at a constant depth (default 3 × block size), and the source strengths are fitted to
+  the observations minus their mean by damped least squares (LSQR; relative damping, default 10⁻³ of the RMS column
+  norm). The layer is then evaluated on a grid at the level height and masked to the data (convex hull, optional
+  blanking distance). This is Dampney's (1969) equivalent-source technique with Cordell's (1992) sources under the
+  observations; Hansen & Miyazaki (1984) discuss continuation between arbitrary surfaces.
+- **Validity:** the field must be harmonic above the sources: gravity anomalies, and total-field anomalies small
+  compared with the main field (the TMI anomaly is then a directional derivative of a potential).
+- **Inputs:** a sensor-height field in the same vertical datum as the level (GPS altitude, or terrain height plus
+  clearance). The level must lie above the sources; the share of observations above the level (downward
+  continuation there) is reported. At most 12 000 sources (dense kernel in single precision, 576 MB): larger surveys
+  use larger blocks automatically.
+- **Validation (synthetic):** induced dipoles under terrain with 344 m relief, observations 80 m above it (heights
+  58–402 m), 4000 blocks of 50 m, sources 150 m deep: continued to a level at 450 m, the grid matches the analytic
+  field to 1 % of its range (in the operation test too), while the draped values differ from it by more than the
+  range itself. Flat data continued from 100 to 300 m match the analytic field to 1 %.
+- **Limits:** results within about one source depth of the survey edge are less reliable; depth and damping trade fit
+  against smoothness (the fit RMS is reported and a warning is given above 2 % of the data range).
+
 ## IGRF-14: main field and IGRF removal
 
 `terraforge/geophysics/igrf.py` synthesises the International Geomagnetic Reference Field, 14th generation, from the
@@ -456,11 +481,12 @@ not a source of local anomalies. Entering heights above sea level instead of abo
 ## Limitations
 
 - The operators assume data on a **flat, horizontal observation surface**. Draped surveys, such as the synthetic one
-  at 100 m above a smoothed DEM, violate this slightly. Level-to-drape continuation is not implemented.
+  at 100 m above a smoothed DEM, violate this slightly: bring them to a level first (drape-to-level, above). Level-to-drape continuation is not
+  offered as an operation.
 - Edge effects remain within about one source depth of the data edges and of NoData holes. Padding and tapering
   reduce them but do not remove them.
 - Diurnal, heading and lag corrections, tie-line levelling, micro-levelling and IGRF removal are implemented (see
-  above). Drape-to-level continuation and base-record filtering are not. Record in the survey registration what the
+  above). Drape-to-level continuation is implemented; base-record filtering is not. Record in the survey registration what the
   source already applied.
 - RTP assumes induced magnetisation unless a remanent direction is known. It is unstable at low magnetic latitudes.
 - Regional–residual separation is not unique.

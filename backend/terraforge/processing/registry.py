@@ -13,6 +13,7 @@ from .geophysics import GEOPHYSICS_OPS
 from .igrf import IGRF_OPS
 from .microlevel import MICROLEVEL_OPS
 from .lagheading import LAG_HEADING_OPS
+from .drape import DRAPE_OPS
 from .levelling import LEVELLING_OPS
 from .reproject import RasterReprojectOp, VectorReprojectOp
 from .terrain import AspectOp, HillshadeOp, SlopeOp
@@ -26,7 +27,7 @@ def register(op: Operation) -> None:
     _OPS[op.id] = op
 
 
-for _cls in (HillshadeOp, SlopeOp, AspectOp, RasterReprojectOp, VectorReprojectOp, *GEOPHYSICS_OPS, *LEVELLING_OPS, *IGRF_OPS, *MICROLEVEL_OPS, *LAG_HEADING_OPS, *EM_OPS, *GEOMODEL_OPS, *POINTCLOUD_OPS, *RASTER_OPS, *BOREHOLE_OPS, *BLOCKMODEL_OPS):
+for _cls in (HillshadeOp, SlopeOp, AspectOp, RasterReprojectOp, VectorReprojectOp, *GEOPHYSICS_OPS, *LEVELLING_OPS, *IGRF_OPS, *MICROLEVEL_OPS, *LAG_HEADING_OPS, *DRAPE_OPS, *EM_OPS, *GEOMODEL_OPS, *POINTCLOUD_OPS, *RASTER_OPS, *BOREHOLE_OPS, *BLOCKMODEL_OPS):
     register(_cls())
 
 
