@@ -95,6 +95,12 @@ class DiurnalParams(BaseModel):
     datum_value: float | None = Field(None, description="Datum (nT) when datum = value")
     max_base_gap: float | None = Field(None, gt=0, description="No correction inside base-record gaps longer than this "
                                                                "(in the time unit: seconds for date-times)")
+    base_despike_window: float | None = Field(None, gt=0, description="Base record: remove spikes, judged against the "
+                                              "median of this time window (Hampel filter; time unit of the record)")
+    base_despike_k: float = Field(4.0, ge=2, le=20, description="Base record: spike threshold in robust standard "
+                                                                "deviations (1.4826 x MAD)")
+    base_lowpass_window: float | None = Field(None, gt=0, description="Base record: running-mean low-pass over this time "
+                                                                      "window (time unit of the record)")
     output_name: str | None = None
 
 
@@ -111,8 +117,11 @@ class DiurnalOp(Operation):
     output_kind = "vector"
     references = [REF_LUYENDYK]
     limitations = [
-        ("Linear interpolation of the base record in time; no filtering of the base record and no time-shift between "
-         "base and survey (a distant base station sees the variation with a phase and amplitude difference)."),
+        ("Linear interpolation of the base record in time, after optional despiking (Hampel) and running-mean low-pass; "
+         "no time-shift between base and survey (a distant base station sees the variation with a phase and amplitude "
+         "difference)."),
+        "The low-pass also smooths real short-period variations (pulsations) that the survey did record: keep its window "
+        "short compared with the variations to remove.",
         "Survey samples outside the base record, or in a gap longer than max_base_gap, are left blank (no extrapolation).",
         "Both time series must share the time reference: same units for numbers, same time zone for date-times.",
     ]
@@ -141,6 +150,8 @@ class DiurnalOp(Operation):
                                                "order field)")
             if params.max_base_gap is None:
                 w.append("No max_base_gap: the base record is interpolated across gaps of any length.")
+        elif params.base_despike_window or params.base_lowpass_window:
+            raise OperationValidationError("Base-record filtering applies to a base-station record (source = base_record)")
         else:
             if not params.base_column or params.base_column not in fields:
                 raise OperationValidationError("Choose the survey field holding the base reading (base_column)")
@@ -166,6 +177,15 @@ class DiurnalOp(Operation):
                     raise OperationValidationError(f"Survey times are {kind} but base times are {kind_b}: use the same "
                                                    "kind of time in both")
                 bb = pd.to_numeric(bdf[params.base_value_field], errors="coerce").to_numpy(dtype=float)
+                if params.base_despike_window or params.base_lowpass_window:
+                    fb = lv.filter_base(tb, bb, despike_window=params.base_despike_window, despike_k=params.base_despike_k,
+                                        lowpass_window=params.base_lowpass_window)
+                    tb, bb = fb.t, fb.b
+                    record |= {"base_filter": {"despike_window": params.base_despike_window, "despike_k": params.base_despike_k,
+                                               "lowpass_window": params.base_lowpass_window, "n_spikes": fb.n_spikes,
+                                               "spike_times": fb.spikes[:200].tolist(), "max_change_nT": fb.max_change}}
+                    ctx.warnings.append(f"Base record: {fb.n_spikes} spike(s) removed; filtering changed the readings by up "
+                                        f"to {fb.max_change:.2f} nT.")
                 datum = params.datum_value if params.datum == "value" else params.datum
                 res = lv.diurnal_correct(t, np.where(flagged, np.nan, v), tb, bb, datum=datum, max_gap=params.max_base_gap)
                 corr = res.correction

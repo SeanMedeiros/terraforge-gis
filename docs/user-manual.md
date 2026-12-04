@@ -328,6 +328,8 @@ See [scientific/magnetics.md](scientific/magnetics.md).
 - **Micro-levelling (decorrugation)** works on a grid of the levelled survey and removes the remaining stripes
   parallel to the lines. Line direction and spacing come from the survey registration. Set *max_correction* and look
   at the correction grid it writes beside the result: geology in it means the filter removed too much.
+- **Diurnal correction** can clean the base-station record first: *base_despike_window* removes spikes (Hampel
+  filter) and *base_lowpass_window* smooths it (running mean), both in the time unit of the record.
 - **Drape to level (equivalent sources)** grids a magnetic or gravity survey flown at varying heights onto a level
   surface: give the sensor-height field, the level height and the cell size. Use it before the wavenumber-domain
   filters, which assume a flat surface. A level below part of the data means downward continuation there (reported).

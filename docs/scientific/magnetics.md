@@ -237,6 +237,18 @@ Both operations write a **new survey layer**; the input is never changed. The ne
   - a survey column already holding the base value interpolated onto the records, as many contractors deliver it.
 - **Interpolation:** the base record is interpolated linearly in time. Survey records outside the record, or inside a
   gap longer than `max_base_gap`, are **left blank**; nothing is extrapolated.
+- **Base-record filtering** (optional, base-station record only), applied before the interpolation:
+  - *despiking* (Hampel filter): a reading is removed when it differs from the median of the readings within
+    ±`base_despike_window`/2 by more than `base_despike_k` (default 4) robust standard deviations (1.4826 × median
+    absolute deviation); the correction then interpolates across it;
+  - *low-pass*: running mean of the remaining readings within ±`base_lowpass_window`/2 (irregular sampling allowed;
+    one-sided windows at the ends of the record).
+  - The number and times of the spikes removed and the largest change made to a reading are recorded.
+  - Validation (synthetic 1 Hz record over 4 h, 0.3 nT noise, 25–40 spikes of 20–60 nT): every spike found and no
+    other reading; noise reduced by √31 with a 31 s window while a 900 s variation is kept within 0.3 nT; a survey
+    corrected with the raw record is off by more than 15 nT at the spikes, with the filtered record by less than 0.5 nT.
+  - The low-pass also smooths short-period variations that the survey did record: keep the window short compared with
+    the variations to remove.
 - **Datum:** the mean or median of the base record over the survey period, or a given value (for example a regional
   base level). The correction removes the time variation without moving the survey level arbitrarily. The datum, the
   diurnal range, the base span and the counts are recorded.
@@ -486,7 +498,7 @@ not a source of local anomalies. Entering heights above sea level instead of abo
 - Edge effects remain within about one source depth of the data edges and of NoData holes. Padding and tapering
   reduce them but do not remove them.
 - Diurnal, heading and lag corrections, tie-line levelling, micro-levelling and IGRF removal are implemented (see
-  above). Drape-to-level continuation is implemented; base-record filtering is not. Record in the survey registration what the
+  above). Drape-to-level continuation and base-record filtering are implemented. Record in the survey registration what the
   source already applied.
 - RTP assumes induced magnetisation unless a remanent direction is known. It is unstable at low magnetic latitudes.
 - Regional–residual separation is not unique.

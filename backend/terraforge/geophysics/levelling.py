@@ -123,6 +123,56 @@ def diurnal_correct(t: np.ndarray, v: np.ndarray, t_base: np.ndarray, b_base: np
                          (float(tb[0]), float(tb[-1])), float(np.ptp(ref)))
 
 
+# --- base-record filtering ------------------------------------------------------------------------------------------
+
+@dataclass
+class BaseFilterResult:
+    t: np.ndarray
+    b: np.ndarray  # filtered base readings (spikes removed)
+    spikes: np.ndarray  # times of the readings removed as spikes
+    n_spikes: int
+    max_change: float  # largest |filtered - raw| among the kept readings (nT)
+
+
+def filter_base(t_base, b_base, *, despike_window: float | None = None, despike_k: float = 4.0,
+                lowpass_window: float | None = None) -> BaseFilterResult:
+    """Clean a base-station record before the diurnal correction.
+
+    Despiking (Hampel filter): a reading is a spike when it differs from the median of the readings within
+    +-despike_window/2 by more than despike_k x 1.4826 x their median absolute deviation (a robust standard deviation);
+    spikes are removed, so the correction interpolates across them. Low-pass: running mean of the remaining readings
+    within +-lowpass_window/2 (time units of the record; irregular sampling allowed). At the ends of the record the
+    windows are one-sided, which biases a trend there by up to half a window."""
+    t = np.asarray(t_base, dtype=float)
+    b = np.asarray(b_base, dtype=float)
+    ok = np.isfinite(t) & np.isfinite(b)
+    t, b = t[ok], b[ok]
+    order = np.argsort(t, kind="stable")
+    t, b = t[order], b[order]
+    raw = b.copy()
+    spike = np.zeros(len(t), dtype=bool)
+    if despike_window:
+        lo = np.searchsorted(t, t - despike_window / 2, side="left")
+        hi = np.searchsorted(t, t + despike_window / 2, side="right")
+        for i in range(len(t)):
+            w = b[lo[i]:hi[i]]
+            if len(w) < 3:
+                continue
+            m = np.median(w)
+            mad = 1.4826 * np.median(np.abs(w - m))
+            if mad > 0 and abs(b[i] - m) > despike_k * mad:
+                spike[i] = True
+    keep = ~spike
+    tk, bk = t[keep], b[keep]
+    if lowpass_window and len(tk):
+        c = np.r_[0.0, np.cumsum(bk)]
+        lo = np.searchsorted(tk, tk - lowpass_window / 2, side="left")
+        hi = np.searchsorted(tk, tk + lowpass_window / 2, side="right")
+        bk = (c[hi] - c[lo]) / (hi - lo)
+    change = float(np.max(np.abs(bk - raw[keep]))) if len(bk) else 0.0
+    return BaseFilterResult(tk, bk, t[spike], int(spike.sum()), change)
+
+
 # --- crossings -------------------------------------------------------------------------------------------------------
 
 @dataclass
