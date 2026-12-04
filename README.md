@@ -209,7 +209,7 @@ Details: [docs/installation.md](docs/installation.md) · Development: [docs/deve
 
 | Suite | Command | Count |
 |---|---|---|
-| Backend (real PostGIS) | `cd backend && pytest` | 397 |
+| Backend (real PostGIS) | `cd backend && pytest` | 405 |
 | Frontend unit | `cd frontend && npm test` | 92 |
 | Browser end-to-end | `pytest e2e/` (server running; the multi-user test starts its own) | 24 workflows (GIS core, multiple map views, web services (OGC), geology, layouts, drillholes, downhole logs, drillhole editing, compositing, grade statistics, variography, block models, cross-sections, magnetics, magnetic levelling, micro-levelling and IGRF removal, gravity, resistivity/IP, radiometrics, seismic, electromagnetics, 3-D model, point clouds, raster tools, multi-user accounts and sharing); fails on any CSP violation |
 
