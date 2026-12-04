@@ -117,6 +117,7 @@ jobs:
           test -f "$DMG"
           hdiutil verify "$DMG"
       - name: Install the application and start it, with the build runtime out of the way
+        timeout-minutes: 25
         # The installed application must not depend on the folder it was built in: that folder is moved away for the
         # duration of this step (a runtime that still points into it fails here). Linux: the .deb under Xvfb; macOS:
         # the signed .app copied elsewhere; Windows: the NSIS installer run silently for the current user. Each start
@@ -150,7 +151,9 @@ jobs:
               ;;
             Windows)
               SETUP=$(ls desktop/src-tauri/target/release/bundle/nsis/*-setup.exe)
-              "$SETUP" /S
+              # MSYS_NO_PATHCONV: Git Bash would otherwise turn "/S" into a path ("S:/") and the installer would wait
+              # for its window
+              MSYS_NO_PATHCONV=1 timeout 600 "$SETUP" /S
               DIR="$LOCALAPPDATA/TerraForge GIS"
               for i in $(seq 1 120); do ls "$DIR"/*.exe >/dev/null 2>&1 && break; sleep 1; done
               EXE=$(ls "$DIR"/*.exe | grep -vi uninstall | head -1)
@@ -159,9 +162,11 @@ jobs:
               wait_for "Server ready" 300 || { cat "$RUNNER_TEMP/app.log"; cat "$LOG"; exit 1; }
               sleep 15
               powershell -NoProfile -Command "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; \$b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds; \$i=New-Object System.Drawing.Bitmap \$b.Width,\$b.Height; [System.Drawing.Graphics]::FromImage(\$i).CopyFromScreen(\$b.Location,[System.Drawing.Point]::Empty,\$b.Size); \$i.Save('$RUNNER_TEMP\\desktop-windows.png')" || echo "screenshot failed"
-              WPID=$(ps -W | awk -v e="$(basename "$EXE")" 'index($0, e) {print $4; exit}')
-              taskkill //PID "$WPID" || true
-              wait_for "PostgreSQL stopped" 60 || { echo "::warning::no clean shutdown after closing the window; forcing"; taskkill //F //T //PID "$WPID" || true; }
+              NAME=$(basename "$EXE" .exe)
+              WPID=$(powershell -NoProfile -Command "(Get-Process -Name '$NAME' | Select-Object -First 1).Id" | tr -d '\r')
+              echo "Application process: $NAME ($WPID)"
+              MSYS_NO_PATHCONV=1 taskkill /PID "$WPID" || true
+              wait_for "PostgreSQL stopped" 60 || { echo "::warning::no clean shutdown after closing the window; forcing"; MSYS_NO_PATHCONV=1 taskkill /F /T /PID "$WPID" || true; }
               ;;
           esac
           wait_for "Server ready" 1
