@@ -1,10 +1,14 @@
 import { Download, FileImage, FileText, Loader2, Move, Plus, RefreshCw, RotateCcw, Trash2, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import type { LayoutAnnotation, LayoutDoc } from '../api/types';
+import type { LayoutAnnotation, LayoutAtlas, LayoutDoc } from '../api/types';
 import { ELEMENT_LABEL, MIN_SIZE, annotationBox, clampRect, type ElementKey } from '../layout/compose';
 import type { Rect } from '../layout/geometry';
 import { niceScale, snapRect, type Guide } from '../layout/geometry';
-import { defaultSources, exportPdf, exportPng, exportSvg, renderLayout, type RenderResult } from '../layout/render';
+import { MAX_ATLAS_PAGES, atlasPage, sortFeatures, type AtlasFeature } from '../layout/atlas';
+import { frameRect } from '../layout/compose';
+import { template } from '../layout/geometry';
+import { atlasPdf, defaultSources, downloadPdf, exportPdf, exportPng, exportSvg, renderLayout, type RenderResult } from '../layout/render';
+import { api } from '../api/client';
 import { mapHolder } from '../map/mapHolder';
 import { effectiveLayers, flattenLayers, newId, useStore } from '../store/store';
 import { scaleDenominator } from '../utils/geo';
@@ -38,10 +42,43 @@ export function LayoutComposer({ payload, onClose }: { payload?: { layoutId?: st
   const [src, setSrc] = useState<string | null>(null);
   const set = (p: Partial<LayoutDoc>) => setL((x) => ({ ...x, ...p }));
 
-  const refresh = async (doc: LayoutDoc = L) => {
+  /* ---------- atlas ---------- */
+  const [atlasFeats, setAtlasFeats] = useState<AtlasFeature[] | null>(null);
+  const [atlasIdx, setAtlasIdx] = useState(0);
+  const atlasRef = useRef<{ feats: AtlasFeature[] | null; idx: number }>({ feats: null, idx: 0 });
+  atlasRef.current = { feats: atlasFeats, idx: atlasIdx };
+  const atlasOn = (doc: LayoutDoc) => !!(doc.atlas?.enabled && doc.atlas.layerId);
+  const atlasDataset = (a?: LayoutAtlas) => flattenLayers(st.layers).find((l) => l.id === a?.layerId)?.datasetId ?? null;
+  useEffect(() => {
+    const ds = atlasOn(L) ? atlasDataset(L.atlas) : null;
+    if (!ds) { setAtlasFeats(null); return; }
+    let live = true;
+    api.features(ds, { limit: MAX_ATLAS_PAGES + 1, geometry: true }).then((p) => {
+      if (!live) return;
+      if (p.total > MAX_ATLAS_PAGES) st.toast('warning', `The coverage layer has ${p.total} features; an atlas is limited to ${MAX_ATLAS_PAGES} pages (filter or split the layer).`);
+      const fs = p.features.slice(0, MAX_ATLAS_PAGES).map((f) => ({ id: Number(f.id), properties: f.properties ?? {}, geometry: (f.geometry ?? null) as GeoJSON.Geometry | null }));
+      setAtlasFeats(sortFeatures(fs, L.atlas?.sortField));
+      setAtlasIdx(0);
+    }).catch((e) => st.toast('error', `Atlas features not loaded: ${(e as Error).message}`));
+    return () => { live = false; };
+  }, [L.atlas?.enabled, L.atlas?.layerId, L.atlas?.sortField]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** The layout as drawn: the current atlas page when an atlas is on. */
+  const pageDoc = (doc: LayoutDoc, idx = atlasRef.current.idx): { doc: LayoutDoc; warning: string | null } => {
+    const fs = atlasRef.current.feats;
+    if (!atlasOn(doc) || !fs || !fs.length) return { doc, warning: null };
+    const i = Math.min(idx, fs.length - 1);
+    const fr = frameRect(doc, template(doc.page.size, doc.page.orientation));
+    return atlasPage(doc, doc.atlas!, fs[i], i + 1, fs.length, { w: fr.w, h: fr.h });
+  };
+  useEffect(() => { if (atlasFeats) void refresh(); }, [atlasFeats, atlasIdx]); // eslint-disable-line react-hooks/exhaustive-deps
+  const setAtlas = (p: Partial<LayoutAtlas>) => set({ atlas: { enabled: false, layerId: null, sortField: null, scaleMode: 'fit', margin: 10, roundScale: true, ...L.atlas, ...p } });
+
+  const refresh = async (raw: LayoutDoc = L) => {
     setBusy('preview');
     try {
-      const r = await renderLayout(doc, 110);
+      const pd = pageDoc(raw);
+      if (pd.warning) st.toast('warning', pd.warning);
+      const r = await renderLayout(pd.doc, 110);
       setPreview(r);
       if (imgUrl.current) URL.revokeObjectURL(imgUrl.current);
       imgUrl.current = URL.createObjectURL(new Blob([r.svg], { type: 'image/svg+xml' }));
@@ -54,7 +91,15 @@ export function LayoutComposer({ payload, onClose }: { payload?: { layoutId?: st
   const doExport = async (kind: 'pdf' | 'svg' | 'png') => {
     setBusy(kind);
     try {
-      const r = await renderLayout(L, L.exportDpi, kind === 'pdf' ? 'jpeg' : 'png');
+      if (kind === 'pdf' && atlasOn(L) && atlasFeats?.length) {
+        const pages = atlasFeats.map((_, i) => pageDoc(L, i).doc);
+        const { blob, warnings } = await atlasPdf(pages, L.exportDpi, (i, n) => setBusy(`pdf ${i}/${n}`));
+        for (const w of [...new Set(warnings)].slice(0, 5)) st.toast('warning', w);
+        downloadPdf(blob, `${L.name || L.title} atlas`);
+        st.toast('success', `Atlas PDF exported (${pages.length} pages)`);
+        return;
+      }
+      const r = await renderLayout(pageDoc(L).doc, L.exportDpi, kind === 'pdf' ? 'jpeg' : 'png');
       for (const w of r.warnings) st.toast('warning', w);
       if (kind === 'svg') exportSvg(r.svg, L.name);
       else if (kind === 'png') await exportPng(r.svg, r.page, L.exportDpi, L.name);
@@ -86,7 +131,7 @@ export function LayoutComposer({ payload, onClose }: { payload?: { layoutId?: st
         <input className="composer-name" value={L.name} onChange={(e) => set({ name: e.target.value })} />
         <span className="sb-spacer" />
         <button className="btn" onClick={() => refresh()} disabled={!!busy} data-testid="layout-refresh">{busy === 'preview' ? <Loader2 size={14} className="spin" /> : <RefreshCw size={14} />} Refresh preview</button>
-        <button className="btn" onClick={() => doExport('pdf')} disabled={!!busy} data-testid="export-pdf">{busy === 'pdf' ? <Loader2 size={14} className="spin" /> : <FileText size={14} />} PDF</button>
+        <button className="btn" onClick={() => doExport('pdf')} disabled={!!busy} data-testid="export-pdf">{busy?.startsWith('pdf') ? <Loader2 size={14} className="spin" /> : <FileText size={14} />} {busy?.startsWith('pdf ') ? busy.slice(4) : atlasOn(L) && atlasFeats?.length ? `PDF (${atlasFeats.length} pages)` : 'PDF'}</button>
         <button className="btn" onClick={() => doExport('svg')} disabled={!!busy} data-testid="export-svg">{busy === 'svg' ? <Loader2 size={14} className="spin" /> : <Download size={14} />} SVG</button>
         <button className="btn" onClick={() => doExport('png')} disabled={!!busy} data-testid="export-png">{busy === 'png' ? <Loader2 size={14} className="spin" /> : <FileImage size={14} />} PNG</button>
         <button className="btn primary" onClick={save} data-testid="layout-save">Store in project</button>
@@ -111,6 +156,44 @@ export function LayoutComposer({ payload, onClose }: { payload?: { layoutId?: st
             }} title="Use the centre of the main map">Use map centre</button>
           </div>
           <div className="small muted">Centre {L.center[1].toFixed(5)}, {L.center[0].toFixed(5)} · north up</div>
+          <h4>Atlas</h4>
+          <label className="check small"><input type="checkbox" checked={!!L.atlas?.enabled} onChange={(e) => setAtlas({ enabled: e.target.checked })} data-testid="atlas-enable" /> One page per feature of a coverage layer</label>
+          {L.atlas?.enabled && (() => {
+            const a = L.atlas;
+            const vec = flattenLayers(st.layers).filter((l) => l.kind === 'vector' && l.datasetId);
+            const ds = atlasDataset(a);
+            const fields = ds ? (st.datasets[ds]?.metadata.fields ?? []).map((f) => f.name) : [];
+            const n = atlasFeats?.length ?? 0;
+            const cur = n ? pageDoc(L).doc : null;
+            return (
+              <div data-testid="atlas-settings">
+                <div className="row gap wrap">
+                  <Field label="Coverage layer"><select value={a.layerId ?? ''} onChange={(e) => setAtlas({ layerId: e.target.value || null, sortField: null })} data-testid="atlas-layer">
+                    <option value="">— choose —</option>{vec.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select></Field>
+                  <Field label="Page order"><select value={a.sortField ?? ''} onChange={(e) => setAtlas({ sortField: e.target.value || null })} data-testid="atlas-sort">
+                    <option value="">feature id</option>{fields.map((f) => <option key={f}>{f}</option>)}</select></Field>
+                </div>
+                <div className="row gap wrap">
+                  <Field label="Scale"><select value={a.scaleMode} onChange={(e) => setAtlas({ scaleMode: e.target.value as LayoutAtlas['scaleMode'] })} data-testid="atlas-scale-mode">
+                    <option value="fit">fit each feature</option><option value="fixed">layout scale (1:{L.scale})</option></select></Field>
+                  {a.scaleMode === 'fit' && (
+                    <>
+                      <Field label="Margin %"><input type="number" min={0} max={200} value={a.margin} onChange={(e) => setAtlas({ margin: Math.max(0, Math.min(200, Number(e.target.value) || 0)) })} data-testid="atlas-margin" /></Field>
+                      <label className="check small"><input type="checkbox" checked={a.roundScale} onChange={(e) => setAtlas({ roundScale: e.target.checked })} data-testid="atlas-round" /> round the scale up</label>
+                    </>
+                  )}
+                </div>
+                {a.layerId && (
+                  <div className="row gap" data-testid="atlas-nav">
+                    <button className="btn small" disabled={atlasIdx <= 0 || !!busy} onClick={() => setAtlasIdx(atlasIdx - 1)} data-testid="atlas-prev">◀</button>
+                    <span className="small" data-testid="atlas-page">{n ? `Page ${atlasIdx + 1} of ${n}` : 'Loading features…'}{cur ? ` · 1:${cur.scale}` : ''}</span>
+                    <button className="btn small" disabled={atlasIdx >= n - 1 || !!busy} onClick={() => setAtlasIdx(atlasIdx + 1)} data-testid="atlas-next">▶</button>
+                  </div>
+                )}
+                <p className="muted small">Each page is centred on its feature. Write <code>{'{field}'}</code> in the title, subtitle or notes for the feature's value, and <code>{'{page}'}</code>, <code>{'{pages}'}</code> for the page numbers. PDF export writes all pages in one file; SVG and PNG export the page shown. At most {MAX_ATLAS_PAGES} pages.</p>
+              </div>
+            );
+          })()}
           <h4>Text</h4>
           <Field label="Title"><input value={L.title} onChange={(e) => set({ title: e.target.value })} data-testid="layout-title" /></Field>
           <Field label="Subtitle"><input value={L.subtitle} onChange={(e) => set({ subtitle: e.target.value })} /></Field>

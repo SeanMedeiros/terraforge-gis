@@ -112,20 +112,46 @@ export async function exportPng(svg: string, page: { w: number; h: number }, dpi
   download(await svgToPng(svg, page, dpi), `${safe(name)}.png`);
 }
 
-export async function svgToPdf(svg: string, layout: LayoutDoc, page: { w: number; h: number }): Promise<Blob> {
+/** Draw an SVG page into a PDF (a new document, or a new page of `doc`). */
+async function addSvgPage(doc: jsPDF | null, svg: string, layout: LayoutDoc, page: { w: number; h: number }): Promise<jsPDF> {
   const el = new DOMParser().parseFromString(svg, 'image/svg+xml').documentElement;
   const host = document.createElement('div');
   host.style.cssText = 'position:fixed;left:-30000px;top:0';
   host.appendChild(el);
   document.body.appendChild(host);
   try {
-    const doc = new jsPDF({ orientation: page.w > page.h ? 'landscape' : 'portrait', unit: 'mm', format: [page.w, page.h], compress: true });
-    doc.setProperties({ title: layout.title, subject: layout.subtitle, author: layout.author, creator: 'TerraForge GIS', keywords: 'geology map' });
+    const orientation = page.w > page.h ? 'landscape' : 'portrait';
+    if (!doc) {
+      doc = new jsPDF({ orientation, unit: 'mm', format: [page.w, page.h], compress: true });
+      doc.setProperties({ title: layout.title, subject: layout.subtitle, author: layout.author, creator: 'TerraForge GIS', keywords: 'geology map' });
+    } else doc.addPage([page.w, page.h], orientation);
     await doc.svg(el, { x: 0, y: 0, width: page.w, height: page.h });
-    return doc.output('blob');
+    return doc;
   } finally {
     host.remove();
   }
+}
+
+export async function svgToPdf(svg: string, layout: LayoutDoc, page: { w: number; h: number }): Promise<Blob> {
+  return (await addSvgPage(null, svg, layout, page)).output('blob');
+}
+
+/** Multi-page PDF of an atlas: each page rendered at the export resolution, one after the other (memory stays flat). */
+export async function atlasPdf(pages: LayoutDoc[], dpi: number, progress?: (i: number, n: number) => void): Promise<{ blob: Blob; warnings: string[] }> {
+  let doc: jsPDF | null = null;
+  const warnings: string[] = [];
+  for (let i = 0; i < pages.length; i++) {
+    progress?.(i + 1, pages.length);
+    const r = await renderLayout(pages[i], dpi, 'jpeg');
+    warnings.push(...r.warnings.map((w) => `Page ${i + 1}: ${w}`));
+    doc = await addSvgPage(doc, r.svg, pages[i], r.page);
+  }
+  if (!doc) throw new Error('The atlas has no pages');
+  return { blob: doc.output('blob'), warnings };
+}
+
+export function downloadPdf(blob: Blob, name: string) {
+  download(blob, `${safe(name)}.pdf`);
 }
 
 export async function exportPdf(svg: string, layout: LayoutDoc, page: { w: number; h: number }) {

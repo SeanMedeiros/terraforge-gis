@@ -42,6 +42,23 @@ If the requested DPI × frame size exceeds the GPU renderbuffer limit, the frame
 - Meridian convergence and point scale factor come from PROJ (`Proj.get_factors`). Tests: zero convergence and k₀ = 0.9996 on the UTM central meridian; |γ| ≈ Δλ·sin φ one degree off it.
 - Grid lines: points along each line are checked against an independent pyproj transformation to 1 mm.
 
+## Atlas (one page per feature)
+
+Tick *Atlas* and choose a **coverage layer** (map sheets, prospects, drill targets, geological units…): the layout
+gets one page per feature, at most 200.
+- **Page order:** by a field (numbers numerically, text in natural order, blanks last), then by feature id.
+- **Scale:** *fit each feature* finds the scale at which the feature's extent plus the margin (% of its width and
+  height on each side, default 10) fills the frame, and by default rounds it **up** to 1, 1.25, 2, 2.5 or 5 × 10ⁿ, so
+  the feature always fits. *Layout scale* keeps the layout's scale and only centres each page on its feature. Point
+  features keep the layout's scale.
+- The extent is measured as the renderer draws it (Web Mercator metres × cos of the centre latitude, the scale being
+  exact at the frame centre), so the fit is exact on the limiting side (unit test against the renderer's zoom rule).
+- **Text:** `{field}` in the title, subtitle or notes is replaced by the feature's value; `{page}` and `{pages}` by the
+  page numbers. Unknown names stay as typed.
+- The preview shows one page at a time (◀ ▶). **PDF** export writes every page into one file, rendered one after the
+  other at the export resolution; SVG and PNG export the page shown. Positions, legend, grid, inset and annotations
+  are the same on every page; the coverage layer is drawn as styled (its other features are not hidden).
+
 ## Arrangement and annotations
 
 The template places the map frame, title, legend, information block, north arrow and scale bar automatically.
@@ -80,6 +97,8 @@ element switches, element positions (`items`) and annotations. They are saved wi
 ## Limitations
 
 - Rotated map frames are not supported.
-- One location map per layout, without a basemap of its own. No multi-page atlas.
+- One location map per layout, without a basemap of its own.
+- Atlas: the other features of the coverage layer are not masked or highlighted; at most 200 pages; the legend is the
+  same on every page (not filtered to the page's extent).
 - Attribute labels are drawn with the fonts installed on the computer, so their typeface can differ between computers.
 - Fonts in PDF are the standard PDF Helvetica.

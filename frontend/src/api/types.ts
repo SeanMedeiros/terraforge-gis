@@ -314,6 +314,22 @@ export interface LayoutDoc {
   /** Positions chosen by the user (mm from the page's top-left); absent elements use the template's arrangement. */
   items?: Partial<Record<'frame' | 'title' | 'legend' | 'info' | 'northArrow' | 'scaleBar' | 'inset', { x: number; y: number; w: number; h: number }>>;
   annotations?: LayoutAnnotation[];
+  /** Atlas: one page per feature of a coverage layer. */
+  atlas?: LayoutAtlas;
+}
+
+export interface LayoutAtlas {
+  enabled: boolean;
+  /** Project layer (vector) whose features define the pages. */
+  layerId: string | null;
+  /** Page order (empty = feature id). */
+  sortField: string | null;
+  /** fit: scale chosen so the feature fits with the margin; fixed: the layout's scale, centred on the feature. */
+  scaleMode: 'fit' | 'fixed';
+  /** Margin around the feature, % of its extent on each side (fit mode). */
+  margin: number;
+  /** Round the fitted scale up to 1, 1.25, 2, 2.5 or 5 × 10^n. */
+  roundScale: boolean;
 }
 
 export interface LayoutAnnotation { id: string; text: string; x: number; y: number; size: number; bold: boolean; color: string; rotate: number }

@@ -526,6 +526,64 @@ def test_layout_composer_exports(page: Page):
     assert png[:8] == b"\x89PNG\r\n\x1a\n"
     (OUT / "layout.png").write_bytes(png)
 
+    # Atlas: one page per geological unit, sorted by code, each fitted with a 10 % margin
+    import io
+    import math
+
+    import httpx
+    from pypdf import PdfReader
+
+    pid0 = next(p["id"] for p in httpx.get(f"{URL}/api/projects").json() if p["name"] == name)
+    units_ds = next(d for d in httpx.get(f"{URL}/api/projects/{pid0}/datasets").json() if d["name"] == "geological_units")
+    feats = httpx.get(f"{URL}/api/datasets/{units_ds['id']}/features", params={"geometry": "true", "limit": 500}).json()["features"]
+    feats.sort(key=lambda f: (str(f["properties"]["unit_code"]).lower(), f["id"]))
+    n_units = len(feats)
+    assert n_units >= 3
+    page.get_by_test_id("layout-title").fill("Unit {unit_code} — sheet {page} of {pages}")
+    page.get_by_test_id("atlas-enable").check()
+    page.get_by_test_id("atlas-layer").select_option(label="geological_units")
+    page.get_by_test_id("atlas-sort").select_option("unit_code")
+    expect(page.get_by_test_id("atlas-page")).to_contain_text(f"Page 1 of {n_units}", timeout=30000)
+    expect(page.get_by_test_id("export-pdf")).to_contain_text(f"PDF ({n_units} pages)")
+
+    def expected_scale(f):  # same rule as the app: Mercator extent x cos(centre latitude), +10 % per side, nice value up
+        xs, ys = [], []
+        def walk(c):
+            if isinstance(c[0], (int, float)):
+                xs.append(c[0]); ys.append(c[1])
+            else:
+                for q in c:
+                    walk(q)
+        walk(f["geometry"]["coordinates"])
+        R = 6378137
+        my = lambda la: R * math.log(math.tan(math.pi / 4 + math.radians(la) / 2))  # noqa: E731
+        cy = (my(min(ys)) + my(max(ys))) / 2
+        lat_c = math.degrees(2 * math.atan(math.exp(cy / R)) - math.pi / 2)
+        k = math.cos(math.radians(lat_c))
+        return k, R * math.radians(max(xs) - min(xs)), my(max(ys)) - my(min(ys))
+
+    page.get_by_test_id("atlas-next").click()
+    expect(page.get_by_test_id("atlas-page")).to_contain_text(f"Page 2 of {n_units}")
+    expect(page.get_by_test_id("layout-refresh")).to_be_enabled(timeout=60000)
+    with page.expect_download(timeout=120000) as d:
+        page.get_by_test_id("export-svg").click()
+    svg2 = Path(d.value.path()).read_text()
+    code2 = feats[1]["properties"]["unit_code"]
+    assert f"Unit {code2} — sheet 2 of {n_units}" in svg2.replace("&#8212;", "—")
+    sc2 = int(re.search(r"1:(\d+)", page.get_by_test_id("atlas-page").inner_text().replace(",", "")).group(1))
+    imgs = [(float(w), float(h)) for w, h in re.findall(r'<image [^>]*width="([\d.]+)" height="([\d.]+)" preserveAspectRatio="none"', svg2)]
+    fw, fh = max(imgs)  # the map frame is the largest image on the page
+    k, wx, hy = expected_scale(feats[1])
+    need = max(wx * k * 1.2 / (fw / 1000), hy * k * 1.2 / (fh / 1000))
+    assert need <= sc2 <= need * 2.5, (need, sc2)  # fitted, then rounded up to 1/1.25/2/2.5/5 x 10^n
+    with page.expect_download(timeout=300000) as d:
+        page.get_by_test_id("export-pdf").click()
+    reader = PdfReader(io.BytesIO(Path(d.value.path()).read_bytes()))
+    assert len(reader.pages) == n_units, len(reader.pages)
+    first = reader.pages[0].extract_text() or ""
+    assert f"sheet 1 of {n_units}" in first, first[:300]
+    shot(page, "l1e_layout_atlas")
+
     page.get_by_test_id("layout-save").click()
     page.get_by_test_id("layout-composer").locator("button[title=Close]").click()
     page.get_by_test_id("tb-save").click()
@@ -540,6 +598,7 @@ def test_layout_composer_exports(page: Page):
     pid = next(p["id"] for p in httpx.get(f"{URL}/api/projects").json() if p["name"] == name)
     stored = httpx.get(f"{URL}/api/projects/{pid}").json()["state"]["layouts"][0]
     assert set(stored["items"]) >= {"legend", "frame"} and stored["annotations"][0]["text"] == "Mapped area: SYNTHETIC block"
+    assert stored["atlas"]["enabled"] and stored["atlas"]["layerId"] and stored["atlas"]["sortField"] == "unit_code"
 
 
 def test_drillholes_workflow(page: Page):
