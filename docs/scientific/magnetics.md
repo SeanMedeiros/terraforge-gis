@@ -229,7 +229,9 @@ Both operations write a **new survey layer**; the input is never changed. The ne
 
 ### Diurnal correction (`magnetics.diurnal`)
 
-    corrected(t) = observed(t) − (base(t) − datum)
+    corrected(t) = observed(t) − k · (base(t − Δt) − datum)
+
+with Δt = `base_time_shift` (default 0) and k = `base_scale` (default 1).
 
 - **Base values** come from one of two places:
   - a base-station record: a layer with a time field and a value field, usually a CSV imported as an **attribute
@@ -249,6 +251,19 @@ Both operations write a **new survey layer**; the input is never changed. The ne
     corrected with the raw record is off by more than 15 nT at the spikes, with the filtered record by less than 0.5 nT.
   - The low-pass also smooths short-period variations that the survey did record: keep the window short compared with
     the variations to remove.
+- **Distant base station** (base-station record only): the survey may see a variation later or earlier than the base,
+  and with a different amplitude.
+  - `base_time_shift` Δt is how much later the survey sees a variation than the base records it, in the time unit of
+    the record (seconds for date-times and HH:MM:SS); negative when the survey sees it first. The base is read at
+    t − Δt, after any filtering; survey records falling outside the shifted record are left blank.
+  - `base_scale` k is the amplitude ratio survey / base, applied to the variation about the datum.
+  - Both are **supplied by the user** (e.g. from a second base station in the survey area, or from the survey
+    contract) and recorded in the correction metadata; validation warns that they were not estimated from the data.
+  - One constant shift and one ratio cannot represent differences that depend on the period or the source of the
+    variation: daily (Sq) variations follow local time, so their phase shifts with longitude (about 4 min per degree),
+    while storm-time variations arrive almost simultaneously everywhere. Apply a shift only when one kind dominates.
+  - Validation (synthetic: survey sees a two-period variation 420 s later at 0.8 × the amplitude): without the shift
+    the corrected field is off by more than 5 nT; with Δt = 420 s and k = 0.8 the error is below 10⁻³ nT.
 - **Datum:** the mean or median of the base record over the survey period, or a given value (for example a regional
   base level). The correction removes the time variation without moving the survey level arbitrarily. The datum, the
   diurnal range, the base span and the counts are recorded.
@@ -319,9 +334,10 @@ Results:
   removing a constant and the tie lines' gradient.
 
 **Not implemented:**
-- heading, lag and altitude corrections;
 - levelling by line-to-line correlation (without tie lines);
-- filtering or time-shifting of the base record.
+- estimating the base–survey time shift or amplitude ratio from the data (they are user-supplied constants).
+
+Heading and lag corrections and the drape to a level surface are separate operations (below).
 
 ### Micro-levelling (`geophysics.micro_level`)
 

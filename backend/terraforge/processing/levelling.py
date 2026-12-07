@@ -101,6 +101,13 @@ class DiurnalParams(BaseModel):
                                                                 "deviations (1.4826 x MAD)")
     base_lowpass_window: float | None = Field(None, gt=0, description="Base record: running-mean low-pass over this time "
                                                                       "window (time unit of the record)")
+    base_time_shift: float = Field(0.0, ge=-86400, le=86400,
+                                   description="Base record: how much later the survey sees a variation than the base "
+                                               "records it (time unit of the record: seconds for date-times and "
+                                               "HH:MM:SS; negative if the survey sees it first). The base is read at "
+                                               "t - shift. Set from knowledge of the survey, not estimated")
+    base_scale: float = Field(1.0, gt=0, le=10, description="Base record: amplitude ratio survey / base applied to the "
+                                                            "variation about the datum (1 = same amplitude)")
     output_name: str | None = None
 
 
@@ -117,11 +124,13 @@ class DiurnalOp(Operation):
     output_kind = "vector"
     references = [REF_LUYENDYK]
     limitations = [
-        ("Linear interpolation of the base record in time, after optional despiking (Hampel) and running-mean low-pass; "
-         "no time-shift between base and survey (a distant base station sees the variation with a phase and amplitude "
-         "difference)."),
-        "The low-pass also smooths real short-period variations (pulsations) that the survey did record: keep its window "
-        "short compared with the variations to remove.",
+        ("Linear interpolation of the base record in time, after optional despiking (Hampel) and running-mean low-pass."),
+        ("A distant base station sees the variation with a phase and amplitude difference. base_time_shift and base_scale "
+         "apply one constant shift and one constant ratio that the user supplies; they are not estimated, and a single "
+         "constant cannot represent differences that change with the period or the source of the variation (e.g. "
+         "local-time-dependent Sq versus storm-time variations that arrive almost simultaneously)."),
+        ("The low-pass also smooths real short-period variations (pulsations) that the survey did record: keep its "
+         "window short compared with the variations to remove."),
         "Survey samples outside the base record, or in a gap longer than max_base_gap, are left blank (no extrapolation).",
         "Both time series must share the time reference: same units for numbers, same time zone for date-times.",
     ]
@@ -150,8 +159,14 @@ class DiurnalOp(Operation):
                                                "order field)")
             if params.max_base_gap is None:
                 w.append("No max_base_gap: the base record is interpolated across gaps of any length.")
+            if params.base_time_shift or params.base_scale != 1.0:
+                w.append(f"Base record shifted by {params.base_time_shift:g} and scaled by {params.base_scale:g}: values "
+                         "supplied by the user, not estimated from the data.")
         elif params.base_despike_window or params.base_lowpass_window:
             raise OperationValidationError("Base-record filtering applies to a base-station record (source = base_record)")
+        elif params.base_time_shift or params.base_scale != 1.0:
+            raise OperationValidationError("base_time_shift and base_scale apply to a base-station record "
+                                           "(source = base_record)")
         else:
             if not params.base_column or params.base_column not in fields:
                 raise OperationValidationError("Choose the survey field holding the base reading (base_column)")
@@ -187,11 +202,13 @@ class DiurnalOp(Operation):
                     ctx.warnings.append(f"Base record: {fb.n_spikes} spike(s) removed; filtering changed the readings by up "
                                         f"to {fb.max_change:.2f} nT.")
                 datum = params.datum_value if params.datum == "value" else params.datum
-                res = lv.diurnal_correct(t, np.where(flagged, np.nan, v), tb, bb, datum=datum, max_gap=params.max_base_gap)
+                res = lv.diurnal_correct(t, np.where(flagged, np.nan, v), tb, bb, datum=datum, max_gap=params.max_base_gap,
+                                         time_shift=params.base_time_shift, scale=params.base_scale)
                 corr = res.correction
                 record |= {"base_dataset": str(base.id), "time_kind": kind, "datum_nT": res.datum,
                            "base_span": res.base_span, "base_range_nT": res.base_range, "n_outside_base": res.n_outside,
-                           "n_in_base_gaps": res.n_in_gaps, "max_base_gap": params.max_base_gap}
+                           "n_in_base_gaps": res.n_in_gaps, "max_base_gap": params.max_base_gap,
+                           "base_time_shift": res.time_shift, "base_scale": res.scale}
                 if res.n_outside:
                     ctx.warnings.append(f"{res.n_outside} survey record(s) outside the base-station record: left blank.")
                 if res.n_in_gaps:

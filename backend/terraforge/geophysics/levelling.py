@@ -77,12 +77,24 @@ class DiurnalResult:
     n_in_gaps: int  # survey samples inside a base gap longer than the maximum
     base_span: tuple[float, float]
     base_range: float  # max - min of the base record within the survey period
+    time_shift: float = 0.0
+    scale: float = 1.0
 
 
 def diurnal_correct(t: np.ndarray, v: np.ndarray, t_base: np.ndarray, b_base: np.ndarray, *, datum: str | float = "mean",
-                    max_gap: float | None = None) -> DiurnalResult:
+                    max_gap: float | None = None, time_shift: float = 0.0, scale: float = 1.0) -> DiurnalResult:
+    """corrected = v - scale * (base(t - time_shift) - datum).
+
+    time_shift is how much later the survey sees a variation than the base station records it (same unit as the
+    times; negative when the survey sees it first). It is applied to the base times before interpolation, so the
+    base record is read at t - time_shift. scale multiplies the variation about the datum (amplitude ratio survey /
+    base). Both are given by the user: they are not estimated here."""
+    if not np.isfinite(time_shift):
+        raise LevellingError("time_shift must be a finite number")
+    if not np.isfinite(scale) or scale <= 0:
+        raise LevellingError("scale must be a positive number")
     t, v = np.asarray(t, dtype=float), np.asarray(v, dtype=float)
-    tb, bb = np.asarray(t_base, dtype=float), np.asarray(b_base, dtype=float)
+    tb, bb = np.asarray(t_base, dtype=float) + float(time_shift), np.asarray(b_base, dtype=float)
     ok = np.isfinite(tb) & np.isfinite(bb)
     tb, bb = tb[ok], bb[ok]
     if len(tb) < 2:
@@ -118,9 +130,9 @@ def diurnal_correct(t: np.ndarray, v: np.ndarray, t_base: np.ndarray, b_base: np
         d = float(np.median(ref))
     else:
         d = float(datum)
-    corr = base_at - d
+    corr = scale * (base_at - d)
     return DiurnalResult(v - corr, corr, d, int((t_ok & ~inside).sum() + (~t_ok).sum()), int(in_gap.sum()),
-                         (float(tb[0]), float(tb[-1])), float(np.ptp(ref)))
+                         (float(tb[0]), float(tb[-1])), float(np.ptp(ref)), float(time_shift), float(scale))
 
 
 # --- base-record filtering ------------------------------------------------------------------------------------------
