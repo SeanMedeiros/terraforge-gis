@@ -2,7 +2,7 @@
 
 **Open-source GIS for geology and geophysics.** A self-hosted web GIS (React + MapLibre, FastAPI + PostGIS + GDAL/PROJ) aimed at geological surveys, universities, consultancies and exploration teams.
 
-> Status: **v0.30 (latest release: [v0.30.0](https://github.com/SeanMedeiros/terraforge-gis/releases/tag/v0.30.0)) — GIS core (Phase 2), geological mapping, structural geology and map layouts (Phase 3), drillholes with downhole logs and editing, and geological cross-sections (Phase 4), magnetics with diurnal correction (including a distant base station), tie-line levelling, heading and lag corrections, micro-levelling, drape-to-level continuation (equivalent sources) and IGRF-14, gravity, resistivity/IP, radiometrics, 2-D seismic display and electromagnetics (Phase 5), 3-D implicit geological modelling (Phase 6), lidar point clouds and raster tools (Phase 7), and production readiness (Phase 8): multi-user accounts with private projects and roles, an audit log, verified Docker Compose deployment, and checksummed backup/restore.** See [CHECKLIST.md](CHECKLIST.md) for the honest, per-feature status.
+> Status: **v0.31 (latest release: [v0.31.0](https://github.com/SeanMedeiros/terraforge-gis/releases/tag/v0.31.0)) — GIS core (Phase 2), geological mapping, structural geology and map layouts (Phase 3), drillholes with downhole logs and editing, and geological cross-sections (Phase 4), magnetics with diurnal correction (including a distant base station), tie-line levelling, heading and lag corrections, micro-levelling, drape-to-level continuation (equivalent sources) and IGRF-14, gravity, resistivity/IP, radiometrics, 2-D seismic display and electromagnetics (Phase 5), 3-D implicit geological modelling (Phase 6), lidar point clouds and raster tools (Phase 7), and production readiness (Phase 8): multi-user accounts with private projects and roles, an audit log, verified Docker Compose deployment, and checksummed backup/restore.** See [CHECKLIST.md](CHECKLIST.md) for the honest, per-feature status.
 
 ![Demo project (synthetic data)](docs/img/demo-project.png)
 
@@ -140,7 +140,7 @@
   - Filtered copies written as new SEG-Y files with processing history.
 - **Gravity**:
   - Relative readings tied to a base, with linear drift between base occupations and the calibration factor; repeat-station statistics.
-  - WGS 84 normal gravity, second-order free-air, atmospheric, Bouguer slab and **prism terrain correction** from a DEM (two zones).
+  - WGS 84 normal gravity, second-order free-air, atmospheric, Bouguer slab and **prism terrain correction** from a DEM (near zone re-gridded around each station, inner and outer zones, Earth curvature).
   - Explicit height type (ellipsoidal/orthometric). Recovers the synthetic model to 0.026 mGal.
 - **Magnetics**:
   - Survey registration with explicit units, status, line and fiducial fields, survey information and field direction (typed in, or computed with IGRF-14).
