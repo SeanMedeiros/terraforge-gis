@@ -62,14 +62,16 @@ def test_terrain_correction():
     flat = np.full((n, n), 500.0)
     x0, y1 = 0.0, n * cell
     cx = cy = n * cell / 2
-    tc, info = gr.terrain_correction(flat, x0, y1, cell, np.array([cx]), np.array([cy]), np.array([500.0]), 2.67, 500.0, 1500.0)
+    tc, info = gr.terrain_correction(flat, x0, y1, cell, np.array([cx]), np.array([cy]), np.array([500.0]), 2.67, 500.0, 1500.0,
+                                     curvature=False)
     assert tc[0] == 0 and info["skipped_nodata_cells"] == 0
     # one raised block (4 x 4 cells, +50 m) at 200 m east: TC = |attraction of that block| exactly
     dem = flat.copy()
     i0 = n // 2 - 2
     j0 = n // 2 + 8 - 2  # block centre 8 cells (200 m) east
     dem[i0:i0 + 4, j0:j0 + 4] += 50.0
-    tc, _ = gr.terrain_correction(dem, x0, y1, cell, np.array([cx]), np.array([cy]), np.array([500.0]), 2.67, 1000.0, 1500.0)
+    tc, _ = gr.terrain_correction(dem, x0, y1, cell, np.array([cx]), np.array([cy]), np.array([500.0]), 2.67, 1000.0, 1500.0,
+                                 curvature=False)
     xs = x0 + (np.arange(n) + 0.5) * cell - cx
     ys = y1 - (np.arange(n) + 0.5) * cell - cy
     ref = gr.prism_gz(xs[j0] - cell / 2, xs[j0 + 3] + cell / 2, ys[i0 + 3] - cell / 2, ys[i0] + cell / 2, -50.0, 0.0, 2.67)
@@ -77,7 +79,8 @@ def test_terrain_correction():
     # a valley (missing mass below the station) also gives a positive correction
     dem2 = flat.copy()
     dem2[i0:i0 + 4, j0:j0 + 4] -= 50.0
-    tc2, _ = gr.terrain_correction(dem2, x0, y1, cell, np.array([cx]), np.array([cy]), np.array([500.0]), 2.67, 1000.0, 1500.0)
+    tc2, _ = gr.terrain_correction(dem2, x0, y1, cell, np.array([cx]), np.array([cy]), np.array([500.0]), 2.67, 1000.0, 1500.0,
+                                   curvature=False)
     assert tc2[0] > 0 and tc2[0] == pytest.approx(tc[0], rel=1e-9)  # symmetric about the station level
     # outer zone uses block-averaged cells; NaN cells are skipped and counted
     dem3 = flat.copy()

@@ -492,6 +492,12 @@ class GravityReduceParams(BaseModel):
     tc_inner_radius: float = Field(1000.0, gt=0, le=20000, description="Terrain correction inner zone radius (m), DEM resolution")
     tc_outer_radius: float = Field(5000.0, gt=0, le=20000, description="Terrain correction outer radius (m), block-averaged DEM")
     tc_outer_cell: float | None = Field(None, gt=0, description="Outer-zone cell size (m); default 4 DEM cells")
+    tc_near_cells: int = Field(3, ge=0, le=10, description="Terrain correction near zone: DEM cells on each side of the "
+                                                         "station's cell re-gridded finely around the station (0: off)")
+    tc_near_subdivision: int = Field(5, ge=1, le=25, description="Near zone: sub-cells per DEM cell (bilinear heights; "
+                                                               "1: off)")
+    tc_curvature: bool = Field(True, description="Lower distant terrain by the Earth-curvature drop d²/2R relative to "
+                                                 "the station's tangent plane")
     output_name: str | None = None
 
 
@@ -511,7 +517,11 @@ class GravityReduceOp(Operation):
     ]
     limitations = [
         "Bouguer slab only: the spherical-cap (Bullard B) curvature term is not applied.",
-        "Terrain correction limited to the DEM extent and the outer radius (max 20 km); flat-Earth prisms, no curvature.",
+        ("Terrain correction limited to the DEM extent and the outer radius (max 20 km): flat-topped vertical prisms, "
+         "with the Earth-curvature drop applied to their heights (not a spherical prism geometry); beyond the outer "
+         "radius the flat Bouguer slab stands."),
+        ("Near the station the DEM is interpolated bilinearly between cell centres: relief finer than the DEM cell "
+         "(a cliff, a road cut) is not seen; station elevations and DEM heights must agree (misfits are reported)."),
         "Earth tides are not modelled; linear drift between base readings only, no extrapolation.",
         "With orthometric heights and no geoid undulation the free-air anomaly is the classical (geoidal) one.",
     ]
@@ -604,15 +614,18 @@ class GravityReduceOp(Operation):
                 sx, sy = (np.asarray(a) for a in transformer(scrs, dcrs).transform(sx, sy))
             ok = np.isfinite(elev)
             tc = np.full(len(gdf), np.nan)
-            vals, tinfo = gr.terrain_correction(z, x0, y1, cell, sx[ok], sy[ok], elev[ok], params.density, params.tc_inner_radius,
-                                                params.tc_outer_radius, params.tc_outer_cell,
-                                                progress=lambda f: ctx.progress(0.2 + 0.7 * f, "Terrain correction"))
+            try:
+                vals, tinfo = gr.terrain_correction(z, x0, y1, cell, sx[ok], sy[ok], elev[ok], params.density, params.tc_inner_radius,
+                                                    params.tc_outer_radius, params.tc_outer_cell,
+                                                    progress=lambda f: ctx.progress(0.2 + 0.7 * f, "Terrain correction"),
+                                                    near_cells=params.tc_near_cells, near_subdivision=params.tc_near_subdivision,
+                                                    curvature=params.tc_curvature)
+            except gr.GravityError as exc:
+                raise OperationValidationError(str(exc)) from exc
             tc[ok] = vals
             info["terrain"] = tinfo | {"dem_id": str(dem.id), "dem_name": dem.name}
             # station elevation vs DEM (vertical datum / position check)
-            col = np.clip(((sx - x0) / cell).astype(int), 0, z.shape[1] - 1)
-            row = np.clip(((y1 - sy) / cell).astype(int), 0, z.shape[0] - 1)
-            mis = np.abs(z[row, col] - elev)
+            mis = np.abs(gr.dem_at(z, x0, y1, cell, sx, sy) - elev)  # bilinear DEM height at the station
             nbad = int(np.nansum(mis > 10))
             info["terrain"]["station_dem_misfit_m"] = {"median": float(np.nanmedian(mis)), "max": float(np.nanmax(mis))}
             if nbad:

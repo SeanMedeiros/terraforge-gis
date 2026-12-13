@@ -70,12 +70,27 @@ from the station elevation to the cell elevation.
 - Prism attraction uses the closed form, positive downward:
   `gz = Gρ Σ μᵢⱼₖ [x ln(y + r) + y ln(x + r) − z arctan(xy / zr)]`. Singular terms on faces and edges are handled
   (a station on a prism face gives finite values).
-- Zones:
-  - **inner zone** (default 1 km) at the DEM resolution;
-  - **outer zone** (default up to 5 km, maximum 20 km) on the DEM block-averaged to 4 cells.
+- Zones (together they cover the ground once, without gaps or overlaps):
+  - **near zone**: the 7 × 7 DEM cells around the station's cell (`tc_near_cells` = 3 on each side), re-gridded
+    at cell/5 (`tc_near_subdivision`) on a grid **centred on the station** and clipped to the block's outer cell
+    edges. Heights come from bilinear interpolation between DEM cell centres.
+  - **inner zone** (default 1 km) at the DEM resolution. A cell belongs to it when the centre of the outer-zone
+    block that contains it is within the inner radius, so inner and outer zones meet along block edges.
+  - **outer zone** (default up to 5 km, maximum 20 km) on the DEM block-averaged to 4 cells. Cells at the south
+    and east edges of the DEM that do not fill a whole block stay at the DEM resolution. The inner radius must be at
+    least one outer-zone block.
+- **Why a near zone.** With cell-size prisms, the cell under the station is flat-topped at the cell-centre height.
+  A station away from the cell centre on a slope then has a thin slab of misplaced mass right under or over it.
+  On an infinite 10° plane slope this made the correction up to 25 % too large (11 % at 20°), depending only on
+  where the station sat in its cell. The near zone removes this: the error is within ±0.35 % for any station
+  position.
+- **Earth curvature** (`tc_curvature`, on by default): terrain at horizontal distance d is lowered by d²/2R
+  (R = 6371 km) relative to the plane tangent at the station: 0.08 m at 1 km, 2 m at 5 km, 31 m at 20 km. The
+  prisms stay flat-topped and vertical; only their heights change.
 - DEM NoData cells are skipped and counted.
-- Station elevations are compared with the DEM. Misfits > 10 m raise a warning (position, DEM resolution or
-  vertical datum).
+- Station elevations are compared with the DEM, interpolated bilinearly at the station. Misfits > 10 m raise a
+  warning (position, DEM resolution or vertical datum). The near zone takes the DEM surface as it is: a station
+  elevation that disagrees with the DEM by a few metres still places mass next to the station.
 
 ## Validation
 
@@ -91,6 +106,10 @@ from the station elevation to the cell elevation.
 | Terrain correction: flat DEM | 0 |
 | Terrain correction: one raised block | equals the block's prism attraction |
 | Terrain correction: valley vs hill | same correction (symmetric) |
+| Terrain correction: infinite plane slope of 10°, 20°, 35° out to 1 km, 25 m DEM, 7 station positions in the cell, vs the exact column integral G ρ R ∫(1 − (1 + m² cos² θ)^−½) dθ | within ±0.35 % (up to +25 % without the near zone) |
+| Terrain correction: inner/outer zones vs all at DEM resolution, on a DEM constant within each block, stations near the edge strips | equal to 10⁻⁹ |
+| Terrain correction: curvature on flat ground at the station height, 20 km, vs 2πGρ ∫(1 − r/√(r² + t²)) dr with t = r²/2R | within 5 % (9.2 × 10⁻⁴ mGal) |
+| Terrain correction: curvature on rough terrain vs a flat-Earth run on the DEM lowered by d²/2R | equal to 10⁻⁹ |
 | Drift: recovery of known gravity through calibration and linear drift | < 10⁻⁶ mGal |
 | Drift: extrapolation | refused |
 
@@ -101,12 +120,22 @@ the *inverse* of the reductions to a known model of prism bodies plus a regional
 noise level.
 
 This tests that the pipeline is internally consistent: drift, base tie, every correction and the terrain
-correction, end to end. The terrain correction itself is validated independently by the prism tests above.
+correction, end to end. The terrain correction itself is validated independently by the prism, plane-slope,
+zone and curvature tests above. Synthetic stations sit on the DEM surface interpolated bilinearly.
+
+**Change in 0.31.** The near zone, the zone partition and the curvature drop were added after a review. On the
+synthetic DEM (25 m cells, slopes up to 12°), with corrections of 0.05–1.0 mGal, the correction changed by up to
+0.23 mGal (95 % of stations under 0.14 mGal); curvature accounts for at most 0.004 mGal of that. Results from
+earlier versions should be recomputed.
 
 ## Limitations
 
-- **Bouguer slab only**: the spherical-cap (Bullard B) curvature correction is not applied. The flat-Earth terrain
-  correction is limited to 20 km.
+- **Bouguer slab only**: the spherical-cap (Bullard B) curvature correction is not applied. The terrain
+  correction is limited to 20 km, with flat-topped vertical prisms whose heights include the curvature drop (not
+  spherical prisms or tesseroids).
+- Relief finer than the DEM cell (a cliff, a road cut, a building next to the station) is not represented; the
+  near zone interpolates the DEM, it does not add detail. Field inner-zone (Hammer zones A–B) estimates are not
+  supported.
 - No Earth-tide model (Longman); linear drift only.
 - No indirect effect: orthometric heights without N give the classical free-air anomaly (stated).
 - The terrain correction assumes the DEM and the station elevations share the same vertical datum, and the DEM

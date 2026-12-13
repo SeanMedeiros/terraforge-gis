@@ -359,7 +359,9 @@ the traverse lines: see [scientific/magnetics.md](scientific/magnetics.md).
    - For relative readings, also set the time field, the base-reading flag, the **base-station gravity** and the calibration factor.
 3. **Reduce**:
    - set the density (default 2.67 g/cm³) and the atmospheric correction;
-   - optionally choose a DEM for the **terrain correction**, with the inner and outer zone radii.
+   - optionally choose a DEM for the **terrain correction**, with the inner and outer zone radii. Around each
+     station the DEM is re-gridded finely (near zone) and distant terrain is lowered for the Earth's curvature;
+     both can be turned off (`tc_near_subdivision` = 1, `tc_curvature` off) to compare with older results.
 
    The result is a new station layer with g_obs, γ, the free-air and atmospheric terms, FAA, the Bouguer correction, SBA, TC and CBA. The summary shows the drift rates, repeated stations and the station–DEM misfit.
 4. Select the reduced layer and **grid** the anomaly. Then use upward continuation, derivatives and regional–residual from the toolbox. RTP/RTE are refused for gravity.

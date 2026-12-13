@@ -6,7 +6,7 @@ Legend:
 - 🟡 partial (limits noted).
 - ⬜ not started.
 
-Last update: 2026-12-07 (session 44: distant base station — time shift and amplitude ratio in the diurnal correction).
+Last update: 2026-12-13 (session 45: gravity terrain-correction review — near zone, zone partition, curvature).
 
 ## Phase 0–1 — Environment & architecture
 | Item | Status | Notes |
@@ -180,7 +180,7 @@ Last update: 2026-12-07 (session 44: distant base station — time shift and amp
 | Gravity survey registration (relative/absolute, height type, geoid N, base tie, calibration) | ✅ | refusals for incomplete drift information |
 | Drift correction (linear between base occupations, no extrapolation), repeat-station statistics | ✅ | exact recovery in tests |
 | WGS 84 normal gravity, 2nd-order free-air, atmospheric, Bouguer slab | ✅ | TR8350.2 constants, Somigliana original form |
-| Prism terrain correction from a DEM (inner/outer zones), station–DEM misfit check | ✅ | slab limit, point mass, symmetric cases |
+| Prism terrain correction from a DEM (near zone re-gridded around the station, inner/outer zones that partition the ground, Earth-curvature drop), station–DEM misfit check | ✅ | slab limit, point mass, symmetric cases; plane slopes 10–35° vs exact integral within ±0.35 % for any station position; zone partition exact; curvature vs analytic |
 | `gravity.reduce` → station layer with every term, registered for gridding | ✅ | synthetic model recovered to 0.026 mGal |
 | Gravity UI (registration, reduction, summary), demo (CBA grid + section profile) | ☑️ | E2E |
 | Bullard B curvature, Earth tides (Longman), indirect effect | ⬜ | |

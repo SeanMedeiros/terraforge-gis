@@ -442,7 +442,8 @@ def gravity(out: Path, dem_path: Path, geology_path: Path) -> float:
     metavolcanic belt (Pmv) +0.15 g/cm3, 1.5 km thick, both with their top at 600 m elevation — plus a regional of +0.8 mGal/km eastward.
     Observed gravity is constructed by applying the *inverse* of the standard reductions (WGS 84 normal
     gravity, second-order free-air, atmospheric, Bouguer slab and prism terrain correction with density 2.67,
-    1 km / 5 km zones), so that a correct reduction recovers the geological + regional anomaly.
+    1 km / 5 km zones, the default near zone and Earth curvature), so that a correct reduction recovers the
+    geological + regional anomaly. Station elevations are the DEM interpolated bilinearly at the station.
     Heights are ELLIPSOIDAL by construction (synthetic). Readings: meter units with calibration factor
     1.00035, linear drift between base occupations, three daily loops starting and ending at BASE-1,
     five repeated stations, 0.01 mGal noise. Returns the base-station gravity (mGal).
@@ -466,8 +467,9 @@ def gravity(out: Path, dem_path: Path, geology_path: Path) -> float:
             if np.isfinite(z[r, c]):
                 pts.append((px, py, float(z[r, c])))
     pts = np.array(pts)
+    pts[:, 2] = gr.dem_at(z, x0, y1, cell, pts[:, 0], pts[:, 1])  # stations on the (bilinear) ground surface
     bx, by = GRAVITY_BASE[1], GRAVITY_BASE[2]
-    bz = float(z[int((y1 - by) / cell), int((bx - x0) / cell)])
+    bz = float(gr.dem_at(z, x0, y1, cell, bx, by)[0])
     allp = np.vstack([pts, [[bx, by, bz]]])
     # geological bodies as prisms (100 m columns)
     bodies = []
