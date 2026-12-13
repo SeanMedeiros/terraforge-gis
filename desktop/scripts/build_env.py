@@ -85,10 +85,10 @@ def env_file_for_platform(cache: Path) -> Path:
     src = ROOT / "desktop" / "environment.yml"
     if not WIN:
         return src
-    lines = [l for l in src.read_text().splitlines() if not re.match(r"^\s*-\s*(postgresql|postgis)\b", l)]
+    lines = [l for l in src.read_text(encoding="utf-8").splitlines() if not re.match(r"^\s*-\s*(postgresql|postgis)\b", l)]
     out = cache / "environment-windows.yml"
     cache.mkdir(parents=True, exist_ok=True)
-    out.write_text("\n".join(lines) + "\n")
+    out.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return out
 
 
@@ -348,7 +348,7 @@ def env_python(out: Path) -> Path:
 def pinned_pip_requirements() -> list[str]:
     import tomllib
 
-    deps = tomllib.loads((ROOT / "backend" / "pyproject.toml").read_text())["project"]["dependencies"]
+    deps = tomllib.loads((ROOT / "backend" / "pyproject.toml").read_text(encoding="utf-8"))["project"]["dependencies"]
     # Those already provided by conda-forge in environment.yml are left to conda; the rest come from PyPI.
     conda_names = {"fastapi", "uvicorn", "pydantic", "sqlalchemy", "psycopg", "geoalchemy2", "alembic", "numpy", "scikit-image",
                    "laspy", "lasio", "pandas", "shapely", "pyproj", "pyogrio", "geopandas", "rasterio", "matplotlib", "pillow",
@@ -383,7 +383,7 @@ def _recipe_sources(meta_yaml: Path) -> list[dict]:
     cur: dict = {}
     indent = item_lead = None
     pending_url = in_mirrors = False
-    for line in meta_yaml.read_text(errors="replace").splitlines():
+    for line in meta_yaml.read_text(encoding="utf-8", errors="replace").splitlines():
         if indent is None:
             m = re.match(r"^(\s*)source:\s*$", line)
             if m:
@@ -441,10 +441,10 @@ def license_manifest(out: Path, cache: Path, extra: list[dict] | None = None) ->
     lic_root = out / "share" / "terraforge" / "licenses"  # emptied by main() together with share/terraforge
     rows = []
     for meta in sorted((out / "conda-meta").glob("*.json")):
-        d = json.loads(meta.read_text())
+        d = json.loads(meta.read_text(encoding="utf-8"))
         stem = f"{d['name']}-{d['version']}-{d['build']}"
         pkg = dirs.get(stem)
-        about = json.loads((pkg / "info" / "about.json").read_text()) if pkg and (pkg / "info" / "about.json").exists() else {}
+        about = json.loads((pkg / "info" / "about.json").read_text(encoding="utf-8")) if pkg and (pkg / "info" / "about.json").exists() else {}
         rf = _recipe_file(pkg) if pkg else None
         sources = _recipe_sources(rf) if rf else []
         if pkg and (pkg / "info" / "licenses").exists():
@@ -466,7 +466,7 @@ def license_manifest(out: Path, cache: Path, extra: list[dict] | None = None) ->
                          "sources": [{"url": f"https://pypi.org/project/{d['name']}/{d['version']}/#files"}]})
     rows += extra or []
     share = out / "share" / "terraforge"
-    (share / "bundled-packages.json").write_text(json.dumps(rows, indent=1))
+    (share / "bundled-packages.json").write_text(json.dumps(rows, indent=1), encoding="utf-8")
     lines = ["# Third-party software bundled with the TerraForge GIS desktop application", "",
              "The desktop installer contains a Python runtime with PostgreSQL, PostGIS and the libraries below, each under its own",
              "licence (licence texts in `licenses/<package>/`). Copyleft components (GPL, LGPL, EUPL, MPL) are used as separate",
@@ -475,7 +475,7 @@ def license_manifest(out: Path, cache: Path, extra: list[dict] | None = None) ->
     for r in sorted(rows, key=lambda r: r["name"].lower()):
         src = ", ".join(s_["url"] for s_ in r["sources"]) or r.get("notes") or r.get("home") or ""
         lines.append(f"| {r['name']} | {r['version']} | {r.get('license') or '?'} | {src} |")
-    (share / "THIRD_PARTY_BUNDLE.md").write_text("\n".join(lines) + "\n")
+    (share / "THIRD_PARTY_BUNDLE.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     return rows
 
 
@@ -608,7 +608,7 @@ def download_copyleft_sources(rows: list[dict], dest: Path, cache: Path | None =
             entry["files"].append({"file": name, "url": url, "sha256": h, **({"origin": s_["origin"]} if s_.get("origin") else {})})
         entry["missing"] = not entry["files"]
         index.append(entry)
-    (dest / "SOURCES.json").write_text(json.dumps(index, indent=1))
+    (dest / "SOURCES.json").write_text(json.dumps(index, indent=1), encoding="utf-8")
     n_missing = sum(e["missing"] for e in index)
     print(f"Copyleft sources: {len(index)} components, {n_missing} without a downloadable source archive")
     for e in index:

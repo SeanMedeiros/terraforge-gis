@@ -34,12 +34,12 @@ EXPECTED = {".deb": 1, ".AppImage": 1, ".exe": 1, ".dmg": 2}
 
 def version_strings(root: Path) -> dict[str, str]:
     out = {
-        "desktop/src-tauri/tauri.conf.json": json.loads((root / "desktop/src-tauri/tauri.conf.json").read_text())["version"],
-        "desktop/package.json": json.loads((root / "desktop/package.json").read_text())["version"],
-        "desktop/src-tauri/Cargo.toml": tomllib.loads((root / "desktop/src-tauri/Cargo.toml").read_text())["package"]["version"],
-        "backend/pyproject.toml": tomllib.loads((root / "backend/pyproject.toml").read_text())["project"]["version"],
+        "desktop/src-tauri/tauri.conf.json": json.loads((root / "desktop/src-tauri/tauri.conf.json").read_text(encoding="utf-8"))["version"],
+        "desktop/package.json": json.loads((root / "desktop/package.json").read_text(encoding="utf-8"))["version"],
+        "desktop/src-tauri/Cargo.toml": tomllib.loads((root / "desktop/src-tauri/Cargo.toml").read_text(encoding="utf-8"))["package"]["version"],
+        "backend/pyproject.toml": tomllib.loads((root / "backend/pyproject.toml").read_text(encoding="utf-8"))["project"]["version"],
     }
-    m = re.search(r'^__version__\s*=\s*"([^"]+)"', (root / "backend/terraforge/__init__.py").read_text(), re.MULTILINE)
+    m = re.search(r'^__version__\s*=\s*"([^"]+)"', (root / "backend/terraforge/__init__.py").read_text(encoding="utf-8"), re.MULTILINE)
     out["backend/terraforge/__init__.py"] = m.group(1) if m else "?"
     return out
 
@@ -99,7 +99,7 @@ def merge_sources(src: Path, staging: Path) -> list[dict]:
         plat = d.name.removeprefix("sources-")
         if (d / "bundled-packages.json").exists():
             shutil.copy2(d / "bundled-packages.json", staging / "manifests" / f"bundled-packages-{plat}.json")
-        for e in json.loads((d / "SOURCES.json").read_text()):
+        for e in json.loads((d / "SOURCES.json").read_text(encoding="utf-8")):
             key = (e["name"], e["version"])
             m = merged.setdefault(key, {**{k: e[k] for k in ("name", "version", "license")}, "files": [], "platforms": []})
             m["platforms"].append(plat)
@@ -119,7 +119,7 @@ def merge_sources(src: Path, staging: Path) -> list[dict]:
     missing = [f"{e['name']} {e['version']} ({e['license']})" for e in index if not e["files"]]
     if missing:
         raise SystemExit("Copyleft components without a source archive (fix before releasing):\n  " + "\n  ".join(missing))
-    (staging / "SOURCES.json").write_text(json.dumps(index, indent=1))
+    (staging / "SOURCES.json").write_text(json.dumps(index, indent=1), encoding="utf-8")
     lines = ["# Source code of the copyleft components bundled with the TerraForge GIS desktop installers", "",
              "Each archive is the unmodified upstream source of a component used, unmodified, by the installers of this",
              "release (platforms in brackets). Licence texts are inside each archive and in the installed application",
@@ -128,7 +128,7 @@ def merge_sources(src: Path, staging: Path) -> list[dict]:
     for e in index:
         lines.append(f"| {e['name']} | {e['version']} | {e['license']} | {', '.join(f['file'] for f in e['files'])} | "
                      f"{', '.join(sorted(e['platforms']))} |")
-    (staging / "README.md").write_text("\n".join(lines) + "\n")
+    (staging / "README.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     return index
 
 
@@ -153,7 +153,7 @@ def collect_sources(manifests: Path, out: Path) -> dict[str, list[dict]]:
         plat = d.name.removeprefix("manifest-")
         dest = out / f"sources-{plat}"
         dest.mkdir(parents=True, exist_ok=True)
-        rows = json.loads((d / "bundled-packages.json").read_text())
+        rows = json.loads((d / "bundled-packages.json").read_text(encoding="utf-8"))
         shutil.copy2(d / "bundled-packages.json", dest / "bundled-packages.json")
         print(f"== {plat}: {len(rows)} packages")
         result[plat] = be.download_copyleft_sources(rows, dest, cache=cache)
@@ -181,7 +181,7 @@ def assemble(installers: Path, sources: Path, out: Path, version: str) -> list[P
     if too_big:
         raise SystemExit(f"Assets over the GitHub 2 GiB limit: {too_big}")
     sums = out / "SHA256SUMS"
-    sums.write_text("".join(f"{_sha256(a)}  {a.name}\n" for a in sorted(assets)))
+    sums.write_text("".join(f"{_sha256(a)}  {a.name}\n" for a in sorted(assets)), encoding="utf-8")
     assets.append(sums)
     print(f"{len(assets)} assets, {len(index)} copyleft components with sources, "
           f"{sum(a.stat().st_size for a in assets) / 1e9:.2f} GB")
