@@ -6,8 +6,8 @@ from __future__ import annotations
 import math
 
 import numpy as np
-from pydantic import BaseModel, Field
 import rasterio
+from pydantic import BaseModel, Field
 from pyproj import CRS
 from rasterio.transform import from_origin
 from rasterio.warp import Resampling, reproject
@@ -15,8 +15,8 @@ from rasterio.warp import Resampling, reproject
 from ..geophysics import eqsource as eq
 from ..geophysics import survey as sv
 from ..models import Dataset
-from ..services.storage import abs_from_data
 from ..services.geophysics import GeophysicsError, survey_arrays
+from ..services.storage import abs_from_data
 from .base import ExecContext, InputSpec, Operation, OperationValidationError
 from .geophysics import _channel_units, _qc_for_channel, _write_grid
 
