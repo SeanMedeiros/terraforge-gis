@@ -52,13 +52,39 @@ All values are in mGal; h in m; ρ in g/cm³; G = 6.67430 × 10⁻¹¹ m³ kg⁻
 | Height (free-air) correction, 2nd order | γh − γ = −(0.3087691 − 0.0004398 sin²φ) h + 7.2125 × 10⁻⁸ h² | Hinze et al. 2005 |
 | Atmospheric correction (added) | 0.874 − 9.9 × 10⁻⁵ h + 3.56 × 10⁻⁹ h² | Hinze et al. 2005; Wenzel 1985 |
 | Free-air anomaly | FAA = g_obs − γh + δg_atm | |
-| Bouguer slab | BC = 2πGρh = 0.041936 ρ h | |
+| Bouguer slab (default) | BC = 2πGρh = 0.041936 ρ h | |
+| or spherical cap (option) | BC = slab + Bullard B: attraction of a shell of thickness h out to an arc of 166.735 km | Bullard 1936; LaFehr 1991; Hinze et al. 2005 |
 | Simple Bouguer anomaly | SBA = FAA − BC | |
 | Terrain correction | TC = Σ \|gz\| of right rectangular prisms between the station elevation and each DEM cell | Nagy 1966; Plouff 1976 |
 | Complete Bouguer anomaly | CBA = SBA + TC | |
 
 φ is the geodetic latitude of the station, taken from its WGS 84 position. h is the ellipsoidal height when given
 (or H + N); otherwise the orthometric height, with a recorded note.
+
+### Spherical cap (Bullard B)
+
+`bouguer_geometry = "spherical_cap"` replaces the infinite slab by the cap recommended by Hinze et al. (2005). The
+cap is the part of a spherical shell between the radii R and R + h within an arc of S = 166.735 km (Bullard 1936;
+LaFehr 1991), with R = 6 371 008.77 m (GRS80 mean radius) and α = S/R. The output gets a `bullard_b_mgal` field
+(cap − slab).
+
+- **How it is computed.** The vertical attraction at the top of the cap is integrated exactly. Written with
+  u = cos θ, the angular integral of G (r_p − r u)/ℓ³ is closed-form, and the radial integral from R to R + h is
+  done by adaptive quadrature (relative accuracy about 10⁻¹²). The values are tabulated every 10 m over the station
+  heights and interpolated (cubic, error < 10⁻⁶ mGal). LaFehr's closed form is not transcribed; the integral is
+  checked against independent results instead.
+- **Checks:**
+  - opened to the whole sphere, the integral matches the closed form of a spherical shell (10⁻¹⁰);
+  - for a thin layer the cap exceeds the slab by the factor S/2R = 1.3085 %, as the curvature of the layer
+    predicts;
+  - cap − slab is about +1.5 mGal near 2000 m (ρ = 2.67) and changes sign between 4100 and 4200 m, where Argast et
+    al. (2009) place it (about 4150 m).
+- **Terrain correction with the cap** is measured from the sphere through the station, not from its tangent plane:
+  both faces of each column are lowered by d²/2R, so ground at the station's height everywhere needs no
+  correction. With the slab, the tangent plane stays the reference. On the synthetic survey (stations at
+  775–1092 m) the Bullard B term is 0.92–1.18 mGal, and the change of reference alters the terrain correction by
+  at most 10⁻⁵ mGal.
+- **Marine and airborne surveys** need the layered forms of Argast et al. (2009); they are not implemented.
 
 ### Terrain correction
 
@@ -130,9 +156,11 @@ earlier versions should be recomputed.
 
 ## Limitations
 
-- **Bouguer slab only**: the spherical-cap (Bullard B) curvature correction is not applied. The terrain
-  correction is limited to 20 km, with flat-topped vertical prisms whose heights include the curvature drop (not
-  spherical prisms or tesseroids).
+- The terrain correction is limited to 20 km, with flat-topped vertical prisms whose heights include the curvature
+  drop (not spherical prisms or tesseroids). With the spherical cap, terrain between 20 and 166.7 km is represented
+  only by the cap's uniform layer at the station height (Hinze et al. 2005 correct it to 166.7 km).
+- The spherical cap is for land stations; the marine and airborne cases (layers of water or air, Argast et al.
+  2009) are not implemented.
 - Relief finer than the DEM cell (a cliff, a road cut, a building next to the station) is not represented; the
   near zone interpolates the DEM, it does not add detail. Field inner-zone (Hammer zones A–B) estimates are not
   supported.
@@ -147,6 +175,11 @@ earlier versions should be recomputed.
 - NIMA (2000). TR8350.2: *Department of Defense World Geodetic System 1984*, 3rd ed.
 - Hinze, W.J., Aiken, C., Brozena, J., et al. (2005). New standards for reducing gravity data: the North American
   gravity database. *Geophysics* 70(4), J25–J32.
+- Bullard, E.C. (1936). Gravity measurements in East Africa. *Phil. Trans. R. Soc. London A* 235, 445–531.
+- LaFehr, T.R. (1991). An exact solution for the gravity curvature (Bullard B) correction. *Geophysics* 56(8),
+  1179–1184.
+- Argast, D., Bacchin, M., Tracey, R. (2009). An extension of the closed-form solution for the gravity curvature
+  (Bullard B) correction in the marine and airborne cases. *ASEG Extended Abstracts* 2009, 1–6.
 - Nagy, D. (1966). The gravitational attraction of a right rectangular prism. *Geophysics* 31(2), 362–371.
 - Plouff, D. (1976). Gravity and magnetic fields of polygonal prisms and application to magnetic terrain
   corrections. *Geophysics* 41(4), 727–741.

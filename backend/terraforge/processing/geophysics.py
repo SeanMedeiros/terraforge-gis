@@ -498,6 +498,10 @@ class GravityReduceParams(BaseModel):
                                                                "1: off)")
     tc_curvature: bool = Field(True, description="Lower distant terrain by the Earth-curvature drop d²/2R relative to "
                                                  "the station's tangent plane")
+    bouguer_geometry: Literal["slab", "spherical_cap"] = Field(
+        "slab", description="Bouguer correction: infinite slab, or spherical cap of 166.735 km arc (slab + Bullard B, "
+                            "Hinze et al. 2005). With the cap, the terrain correction is measured from the sphere "
+                            "through the station")
     output_name: str | None = None
 
 
@@ -506,17 +510,23 @@ class GravityReduceOp(Operation):
     title = "Gravity reduction (free-air, Bouguer, terrain)"
     category = "Geophysics / Gravity"
     description = ("Drift correction of relative readings (if registered as such), WGS 84 normal gravity, second-order free-air, "
-                   "atmospheric, Bouguer slab and optional prism terrain correction. Produces a new station layer with every term.")
+                   "atmospheric, Bouguer slab or spherical cap, and optional prism terrain correction. Produces a new station layer with every term.")
     inputs = [InputSpec("survey", "vector", "Registered gravity survey (stations)", ["Point"])]
     Params = GravityReduceParams
     output_kind = "vector"
     references = [
         "NIMA (2000). TR8350.2: Department of Defense World Geodetic System 1984, 3rd ed.",
         "Hinze, W.J. et al. (2005). New standards for reducing gravity data: the North American gravity database. Geophysics 70(4), J25-J32.",
+        "Bullard, E.C. (1936). Gravity measurements in East Africa. Phil. Trans. R. Soc. London A 235, 445-531.",
+        "LaFehr, T.R. (1991). An exact solution for the gravity curvature (Bullard B) correction. Geophysics 56(8), 1179-1184.",
+        "Argast, D., Bacchin, M., Tracey, R. (2009). An extension of the closed-form solution for the gravity curvature "
+        "(Bullard B) correction in the marine and airborne cases. ASEG Extended Abstracts 2009, 1-6.",
         "Nagy, D. (1966). The gravitational attraction of a right rectangular prism. Geophysics 31(2), 362-371.",
     ]
     limitations = [
-        "Bouguer slab only: the spherical-cap (Bullard B) curvature term is not applied.",
+        ("Spherical cap (option): a uniform shell of the station's height out to 166.735 km on a sphere of the GRS80 "
+         "mean radius; terrain beyond the terrain-correction radius (max 20 km) is not corrected, so the cap stands "
+         "for it as a uniform layer."),
         ("Terrain correction limited to the DEM extent and the outer radius (max 20 km): flat-topped vertical prisms, "
          "with the Earth-curvature drop applied to their heights (not a spherical prism geometry); beyond the outer "
          "radius the flat Bouguer slab stands."),
@@ -590,7 +600,9 @@ class GravityReduceOp(Operation):
         hc = gr.height_correction(gdf["_lat"].to_numpy(), h)
         atm = gr.atmospheric_correction(h) if params.atmospheric else np.zeros_like(h)
         faa = gobs - (gamma + hc) + atm
-        bc = gr.bouguer_slab(h, params.density)
+        cap = params.bouguer_geometry == "spherical_cap"
+        slab = gr.bouguer_slab(h, params.density)
+        bc = gr.bouguer_cap(h, params.density) if cap else slab
         sba = faa - bc
         tc = None
         if params.terrain_dem_id:
@@ -619,7 +631,8 @@ class GravityReduceOp(Operation):
                                                     params.tc_outer_radius, params.tc_outer_cell,
                                                     progress=lambda f: ctx.progress(0.2 + 0.7 * f, "Terrain correction"),
                                                     near_cells=params.tc_near_cells, near_subdivision=params.tc_near_subdivision,
-                                                    curvature=params.tc_curvature)
+                                                    curvature=params.tc_curvature,
+                                                    reference="sphere" if cap else "plane")
             except gr.GravityError as exc:
                 raise OperationValidationError(str(exc)) from exc
             tc[ok] = vals
@@ -643,6 +656,8 @@ class GravityReduceOp(Operation):
         out["atm_corr_mgal"] = r3(atm)
         out["faa_mgal"] = r3(faa)
         out["bouguer_corr_mgal"] = r3(bc)
+        if cap:
+            out["bullard_b_mgal"] = r3(bc - slab)
         out["sba_mgal"] = r3(sba)
         if tc is not None:
             out["tc_mgal"] = r3(tc)
@@ -656,7 +671,9 @@ class GravityReduceOp(Operation):
                 info["repeats"] = {"n_stations": int(len(rep)), "max_range_mgal": round(float(rep.iloc[:, 2].max()), 4),
                                    "mean_std_mgal": round(float(rep["std"].mean()), 4)}
         reduction = {"density_g_cm3": params.density, "atmospheric": params.atmospheric, "normal_gravity": "WGS 84 Somigliana (TR8350.2)",
-                     "free_air": "second order, Hinze et al. 2005", "bouguer": "infinite slab (no Bullard B)",
+                     "free_air": "second order, Hinze et al. 2005",
+                     "bouguer": ("spherical cap, 166.735 km arc, R = 6371008.77 m (slab + Bullard B)" if cap
+                                 else "infinite slab (no Bullard B)"),
                      "height_type": gi["height_type"], "notes": notes, **info}
         nd = Dataset(id=uuid.uuid4(), project_id=ctx.project.id, kind="vector", data_status="processed",
                      name=params.output_name or f"{ds.name} — reduced (ρ {params.density:g})", source_format="derived")

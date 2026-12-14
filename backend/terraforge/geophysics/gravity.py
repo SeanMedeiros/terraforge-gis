@@ -17,8 +17,12 @@ Formulas
   ~0.3086 mGal per metre of undulation) is reported as an assumption, never applied silently.
 * Atmospheric correction (Hinze et al., 2005, eq. 4; Wenzel 1985): the normal field includes the
   atmosphere's mass, so ``delta_atm = 0.874 - 9.9e-5 h + 3.56e-9 h^2`` mGal is ADDED to the anomaly.
-* Bouguer slab: 2 pi G rho h = 0.041936 rho h mGal (rho in g/cm^3, h in m; G = 6.67430e-11, CODATA 2018). The spherical-cap
-  (Bullard B) curvature term is NOT applied (documented limitation).
+* Bouguer slab: 2 pi G rho h = 0.041936 rho h mGal (rho in g/cm^3, h in m; G = 6.67430e-11, CODATA 2018).
+* Spherical cap (slab + Bullard B; Bullard 1936, LaFehr 1991): the vertical attraction, at the top of the cap, of the
+  part of a spherical shell between radii R and R + h within an arc of S = 166.735 km (R = 6 371 008.77 m, the GRS80
+  mean radius). Computed by integrating the exact attraction of the shell segment: in u = cos(theta) the integral is
+  closed-form, leaving a one-dimensional integral in r done numerically (relative accuracy ~1e-12). Checked against a
+  complete shell (closed form) and the sign change of cap - slab near 4150 m (Argast et al., 2009).
 * Terrain correction: sum of the vertical attraction of right rectangular prisms between the station
   elevation and the DEM surface (Nagy, 1966; Plouff, 1976 closed form), always positive: mass above
   the station pulls up, and the slab assumed mass in valleys below it. Complete Bouguer = simple
@@ -80,6 +84,58 @@ def bouguer_slab(h, density: float) -> np.ndarray:
     return BOUGUER_FACTOR * density * np.asarray(h, dtype=float)
 
 
+CAP_ARC = 166735.0  # m, Bullard (1936); LaFehr (1991)
+CAP_EARTH_RADIUS = 6371008.77  # m, GRS80 mean radius
+
+
+def _cap_unit(h: float, radius: float = CAP_EARTH_RADIUS, arc: float = CAP_ARC, alpha: float | None = None) -> float:
+    """Vertical attraction (mGal) at radius R + h of the shell R..R+h within angular radius alpha (= arc / R), for a
+    density of 1 g/cm^3. For a point on the axis, the theta integral of G (rp - r u) / l^3 (u = cos theta,
+    l^2 = rp^2 + r^2 - 2 rp r u) is closed-form; the radial integral is done by adaptive quadrature."""
+    from scipy.integrate import quad
+
+    if h == 0:
+        return 0.0
+    a = arc / radius if alpha is None else alpha
+    lo, hi = (radius, radius + h) if h > 0 else (radius + h, radius)
+    rp = radius + h
+    ca = math.cos(a)
+
+    def inner(r: float) -> float:
+        A, B = rp * rp + r * r, 2 * rp * r
+        # u = 1: A - B = (rp - r)^2, written without the 0/0 at r = rp (mass below the point: +, above: -)
+        f1 = math.copysign((rp + r) / (rp * B), rp - r) - 2 * r * abs(rp - r) / (B * B)
+        dd = A - B * ca
+        fa = (rp - r * A / B) * (2 / B) / math.sqrt(dd) - (r / B) * (2 / B) * math.sqrt(dd)
+        return 2 * math.pi * r * r * (f1 - fa)
+
+    v, _ = quad(inner, lo, hi, limit=200, epsabs=0, epsrel=1e-13)
+    return G * 1000.0 * v * SI_TO_MGAL
+
+
+def bouguer_cap(h, density: float) -> np.ndarray:
+    """Spherical-cap Bouguer correction (mGal): slab + Bullard B. h in m (> -1000), density in g/cm^3. Values are
+    interpolated (cubic) from the exact integral on a 10 m table over the heights present, so large station sets stay
+    fast; the table's own error is below 1e-6 mGal."""
+    h = np.asarray(h, dtype=float)
+    out = np.full(h.shape, np.nan)
+    ok = np.isfinite(h)
+    if not ok.any():
+        return out
+    lo, hi = math.floor(h[ok].min() / 10) * 10 - 20, math.ceil(h[ok].max() / 10) * 10 + 20
+    grid = np.arange(lo, hi + 10, 10.0)
+    from scipy.interpolate import CubicSpline
+
+    tab = np.array([_cap_unit(float(x)) for x in grid])
+    out[ok] = CubicSpline(grid, tab)(h[ok]) * density
+    return out
+
+
+def bullard_b(h, density: float) -> np.ndarray:
+    """Bullard B term (mGal): spherical cap minus slab."""
+    return bouguer_cap(h, density) - bouguer_slab(h, density)
+
+
 # ------------------------------------------------------------------ prisms
 
 
@@ -130,19 +186,23 @@ def dem_at(dem: np.ndarray, x0: float, y1: float, cell: float, x, y) -> np.ndarr
     return _bilinear(np.asarray(dem, dtype=float), x0, y1, cell, np.atleast_1d(x), np.atleast_1d(y))
 
 
-def _columns(X1, X2, Y1, Y2, H, pz, density, curvature):
-    """|gz| summed over vertical prisms [X1, X2] x [Y1, Y2] (relative to the station) from the station level to the
-    terrain height H, lowered by the curvature drop d^2 / 2R at the prism centre when asked."""
-    if curvature:
+def _columns(X1, X2, Y1, Y2, H, pz, density, curvature, sphere=False):
+    """|gz| summed over vertical prisms [X1, X2] x [Y1, Y2] (relative to the station) between the reference surface
+    and the terrain height H. Reference: the station's tangent plane (Bouguer slab), with the terrain lowered by the
+    curvature drop d^2 / 2R when asked; or, with ``sphere``, the sphere through the station (spherical cap), lowered
+    by the same drop as the terrain."""
+    drop = 0.0
+    if curvature or sphere:
         d2 = ((X1 + X2) / 2) ** 2 + ((Y1 + Y2) / 2) ** 2
-        H = H - d2 / (2 * EARTH_RADIUS)
-    dh = H - pz
-    keep = np.abs(dh) >= 1e-9
+        drop = d2 / (2 * EARTH_RADIUS)
+    top = H - drop - pz  # terrain relative to the station (up)
+    base = -drop if sphere else np.zeros_like(top)  # reference surface relative to the station (up)
+    keep = np.abs(top - base) >= 1e-9
     if not keep.any():
         return 0.0
-    dh = dh[keep]
-    # z down: terrain above the station (dh > 0) spans z in [-dh, 0]; below spans [0, -dh]
-    gz = prism_gz(X1[keep], X2[keep], Y1[keep], Y2[keep], np.minimum(0.0, -dh), np.maximum(0.0, -dh), density)
+    top, base = top[keep], base[keep]
+    # z down: the column between the reference and the terrain spans z in [-max, -min]
+    gz = prism_gz(X1[keep], X2[keep], Y1[keep], Y2[keep], -np.maximum(top, base), -np.minimum(top, base), density)
     return float(np.sum(np.abs(gz)))
 
 
@@ -157,7 +217,7 @@ def _station_centred_edges(lo: float, hi: float, p: float, step: float) -> np.nd
 def terrain_correction(dem: np.ndarray, x0: float, y1: float, cell: float, sx: np.ndarray, sy: np.ndarray, sz: np.ndarray,
                        density: float, r_inner: float = 1000.0, r_outer: float = 5000.0, outer_cell: float | None = None,
                        progress=None, *, near_cells: int = 3, near_subdivision: int = 5,
-                       curvature: bool = True) -> tuple[np.ndarray, dict]:
+                       curvature: bool = True, reference: str = "plane") -> tuple[np.ndarray, dict]:
     """Terrain correction (mGal, >= 0) at stations (sx, sy, elevation sz) from a north-up DEM.
 
     ``dem`` rows go south; (x0, y1) = west/north edge; ``cell`` = DEM cell size (m). Three zones, which partition
@@ -173,10 +233,15 @@ def terrain_correction(dem: np.ndarray, x0: float, y1: float, cell: float, sx: n
       and ``r_outer``; DEM cells left over at the edges, outside whole blocks, stay at the DEM resolution.
 
     With ``curvature``, terrain at horizontal distance d is lowered by d^2 / 2R (R = 6371 km) relative to the plane
-    tangent at the station. NaN DEM cells are skipped and counted.
+    tangent at the station. ``reference = "sphere"`` (for a spherical-cap Bouguer correction) measures the terrain
+    from the sphere through the station instead of the tangent plane: both faces of each column are lowered by the
+    drop, so terrain at the station height everywhere gives zero. NaN DEM cells are skipped and counted.
     """
     if r_outer < r_inner:
         raise GravityError("Outer radius must be >= inner radius")
+    if reference not in ("plane", "sphere"):
+        raise GravityError("reference must be 'plane' or 'sphere'")
+    sphere = reference == "sphere"
     if near_cells < 0 or near_subdivision < 1:
         raise GravityError("near_cells must be >= 0 and near_subdivision >= 1")
     dem = np.asarray(dem, dtype=float)
@@ -207,7 +272,7 @@ def terrain_correction(dem: np.ndarray, x0: float, y1: float, cell: float, sx: n
         nskip = int((far & ~np.isfinite(H)).sum())
         far &= np.isfinite(H)
         h = cell / 2
-        tot = _columns(X[far] - h, X[far] + h, Y[far] - h, Y[far] + h, H[far], pz, density, curvature)
+        tot = _columns(X[far] - h, X[far] + h, Y[far] - h, Y[far] + h, H[far], pz, density, curvature, sphere)
         if near.any():
             # the near block re-gridded on a sub-cell grid centred on the station, clipped to the block's outer cell
             # edges so that it covers exactly the cells it replaces (one rectangle; cell by cell if the block is not
@@ -226,7 +291,7 @@ def terrain_correction(dem: np.ndarray, x0: float, y1: float, cell: float, sx: n
                 if not ok.all():  # sub-cells next to NaN DEM cells
                     nskip += int(np.isnan(dem[ra:rb + 1, ca:cb + 1]).sum()) or 1
                 tot += _columns(gx1.ravel()[ok] - px, gx2.ravel()[ok] - px, gy1.ravel()[ok] - py, gy2.ravel()[ok] - py,
-                                Hs[ok], pz, density, curvature)
+                                Hs[ok], pz, density, curvature, sphere)
         return tot, nskip
 
     def window(lo_r, hi_r, lo_c, hi_c, px, py, reach):
@@ -271,13 +336,14 @@ def terrain_correction(dem: np.ndarray, x0: float, y1: float, cell: float, sx: n
                 skipped += int((sel & ~np.isfinite(H)).sum())
                 sel &= np.isfinite(H)
                 h = ccell / 2
-                total += _columns(X[sel] - h, X[sel] + h, Y[sel] - h, Y[sel] + h, H[sel], pz, density, curvature)
+                total += _columns(X[sel] - h, X[sel] + h, Y[sel] - h, Y[sel] + h, H[sel], pz, density, curvature, sphere)
         out[n] = total
         if progress and n % 20 == 0:
             progress(n / max(1, len(sx)))
     return out, {"inner_radius_m": r_inner, "outer_radius_m": r_outer, "inner_cell_m": cell,
                  "outer_cell_m": ccell if use_outer else cell, "near_zone_cells": 2 * near_cells + 1 if k > 1 else 0,
-                 "near_subdivision": k, "curvature": curvature, "earth_radius_m": EARTH_RADIUS if curvature else None,
+                 "near_subdivision": k, "curvature": curvature or sphere, "reference": reference,
+                 "earth_radius_m": EARTH_RADIUS if (curvature or sphere) else None,
                  "skipped_nodata_cells": skipped}
 
 
@@ -307,5 +373,5 @@ def drift_correct(t: np.ndarray, reading: np.ndarray, is_base: np.ndarray, base_
                "outside_base_span": int(outside.sum()), "calibration_factor": calibration}
 
 
-__all__ = ["G", "GravityError", "normal_gravity", "height_correction", "atmospheric_correction", "bouguer_slab", "BOUGUER_FACTOR",
+__all__ = ["G", "GravityError", "normal_gravity", "height_correction", "atmospheric_correction", "bouguer_slab", "bouguer_cap", "bullard_b", "BOUGUER_FACTOR",
            "prism_gz", "terrain_correction", "dem_at", "drift_correct"]

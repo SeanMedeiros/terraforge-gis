@@ -277,13 +277,13 @@ function GravityFields({ f, setF, ds }: { f: RegForm; setF: (f: RegForm) => void
 function GravityReduce({ ds }: { ds: Dataset }) {
   const st = useStore();
   const rasters = Object.values(st.datasets).filter((d) => d.kind === 'raster' && !d.metadata.geophysics && !/hillshade|slope|aspect/i.test(d.name));
-  const [p, setP] = useState({ density: 2.67, atmospheric: true, dem: rasters.find((d) => /dem|elev|srtm|topo/i.test(d.name))?.id ?? '', r1: 1000, r2: 5000 });
+  const [p, setP] = useState({ density: 2.67, atmospheric: true, dem: rasters.find((d) => /dem|elev|srtm|topo/i.test(d.name))?.id ?? '', r1: 1000, r2: 5000, geometry: 'slab' });
   const [busy, setBusy] = useState(false);
   const run = async () => {
     if (!st.project) return;
     setBusy(true);
     try {
-      const params: Record<string, unknown> = { density: p.density, atmospheric: p.atmospheric, tc_inner_radius: p.r1, tc_outer_radius: p.r2, terrain_dem_id: p.dem || null };
+      const params: Record<string, unknown> = { density: p.density, atmospheric: p.atmospheric, tc_inner_radius: p.r1, tc_outer_radius: p.r2, terrain_dem_id: p.dem || null, bouguer_geometry: p.geometry };
       const v = await api.validateJob(st.project.id, 'gravity.reduce', { survey: ds.id }, params);
       if (!v.valid) { st.toast('error', v.errors.join('; ')); return; }
       for (const w of v.warnings) st.toast('warning', w);
@@ -295,9 +295,10 @@ function GravityReduce({ ds }: { ds: Dataset }) {
   return (
     <>
       <h4>Gravity reduction</h4>
-      <p className="small muted">WGS 84 normal gravity, second-order free-air, atmospheric, Bouguer slab and prism terrain correction (Hinze et al. 2005). Every term is written to a new station layer.</p>
+      <p className="small muted">WGS 84 normal gravity, second-order free-air, atmospheric, Bouguer slab or spherical cap (Bullard B) and prism terrain correction (Hinze et al. 2005). Every term is written to a new station layer.</p>
       <div className="row gap wrap">
         <Field label="Density (g/cm³)"><input type="number" step="0.01" value={p.density} onChange={(e) => setP({ ...p, density: +e.target.value })} style={{ width: 70 }} data-testid="grav-density" /></Field>
+        <Field label="Bouguer" hint="Spherical cap: a shell of the station's height out to 166.735 km (slab + Bullard B); the terrain correction is then measured from the sphere"><select value={p.geometry} onChange={(e) => setP({ ...p, geometry: e.target.value })} data-testid="grav-bouguer"><option value="slab">Infinite slab</option><option value="spherical_cap">Spherical cap (Bullard B)</option></select></Field>
         <Field label="Terrain DEM"><select value={p.dem} onChange={(e) => setP({ ...p, dem: e.target.value })} data-testid="grav-dem"><option value="">— none (simple Bouguer) —</option>{rasters.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></Field>
       </div>
       {p.dem && <div className="row gap"><Field label="Inner zone (m)"><input type="number" value={p.r1} onChange={(e) => setP({ ...p, r1: +e.target.value })} style={{ width: 80 }} /></Field>

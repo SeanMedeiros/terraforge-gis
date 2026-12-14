@@ -971,6 +971,27 @@ def test_gravity_workflow(page: Page):
     truth = pd.read_csv(SAMPLES / "synthetic_gravity_model_truth.csv")
     m = df[df.BASE == 0].merge(truth, on="STATION")
     assert (m.cba_mgal - m.geological_mgal - m.regional_mgal).abs().max() < 0.05
+
+    # the same reduction with the spherical cap (slab + Bullard B)
+    page.get_by_test_id("geo-dataset").select_option(next(d["id"] for d in ds if d["name"] == "Gravity stations (synthetic)"))
+    page.get_by_test_id("grav-dem").select_option(label="DEM 25 m (synthetic)")
+    page.get_by_test_id("grav-bouguer").select_option("spherical_cap")
+    page.get_by_test_id("grav-reduce").click()
+    for _ in range(240):  # the job runs in the background: poll the project's datasets
+        ds2 = c.get(f"/api/projects/{pid}/datasets").json()
+        if sum(d["kind"] == "vector" and "reduced" in d["name"] for d in ds2) >= 2:
+            break
+        time.sleep(0.5)
+    cap = next(d for d in ds2 if d["kind"] == "vector" and "reduced" in d["name"] and d["id"] != red["id"])
+    expect(page.locator(f'[data-testid="geo-dataset"] option[value="{cap["id"]}"]')).to_have_count(1, timeout=60000)
+    page.get_by_test_id("geo-dataset").select_option(cap["id"])
+    expect(page.get_by_test_id("grav-summary")).to_contain_text("spherical cap")
+    feats2 = c.get(f"/api/datasets/{cap['id']}/features", params={"limit": 1000}).json()["features"]
+    d2 = pd.DataFrame([f["properties"] for f in feats2])
+    assert d2.bullard_b_mgal.between(0.9, 1.2).all()  # stations at 775-1092 m
+    both = df.merge(d2, on=["STATION", "TIME_H"], suffixes=("", "_cap"))
+    assert len(both) == len(df)
+    assert (both.cba_mgal - both.bullard_b_mgal - both.cba_mgal_cap).abs().max() < 1e-3
     page.get_by_test_id("tb-save").click()
     expect(page.get_by_test_id("toast-success").last).to_contain_text("saved")
 
