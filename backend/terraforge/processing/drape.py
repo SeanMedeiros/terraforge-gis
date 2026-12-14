@@ -1,4 +1,5 @@
-"""Drape-to-level continuation of potential-field line data by equivalent sources (new grid; input unchanged)."""
+"""Continuation between a draped and a level surface by equivalent sources: drape-to-level for line data, level-to-drape
+for grids (new grid; input unchanged)."""
 
 from __future__ import annotations
 
@@ -6,11 +7,15 @@ import math
 
 import numpy as np
 from pydantic import BaseModel, Field
+import rasterio
+from pyproj import CRS
 from rasterio.transform import from_origin
+from rasterio.warp import Resampling, reproject
 
 from ..geophysics import eqsource as eq
 from ..geophysics import survey as sv
 from ..models import Dataset
+from ..services.storage import abs_from_data
 from ..services.geophysics import GeophysicsError, survey_arrays
 from .base import ExecContext, InputSpec, Operation, OperationValidationError
 from .geophysics import _channel_units, _qc_for_channel, _write_grid
@@ -152,4 +157,143 @@ class DrapeToLevelOp(Operation):
         return [out]
 
 
-DRAPE_OPS = [DrapeToLevelOp]
+MAX_LEVEL_TO_DRAPE_NODES = 2_000_000
+
+
+class LevelToDrapeParams(BaseModel):
+    level_height: float | None = Field(None, description="Height of the grid's observation level (m; default: the level "
+                                                         "recorded by a drape-to-level run)")
+    clearance: float = Field(..., ge=0, le=5000, description="Height of the drape surface above the terrain model (m)")
+    block_size: float | None = Field(None, gt=0, description="Grid nodes are averaged in blocks of this size before the "
+                                                             "fit (default: the grid cell size, enlarged to stay within "
+                                                             "the source limit)")
+    depth: float | None = Field(None, gt=0, description="Depth of the sources below the level (m; default 3 x block "
+                                                        "size). It must exceed the deepest downward continuation")
+    damping: float = Field(1e-3, ge=0, le=1, description="Relative damping of the source strengths (0 = none)")
+    output_name: str | None = None
+
+
+class LevelToDrapeOp(Operation):
+    id = "geophysics.level_to_drape"
+    title = "Level to drape (equivalent sources)"
+    category = "Geophysics"
+    description = ("Continue a potential-field grid observed on a level surface to a drape surface that follows the "
+                   "terrain at a given clearance (e.g. to compare or merge with a draped survey): a layer of equivalent "
+                   "point sources under the level is fitted to the grid and evaluated at the terrain height + clearance "
+                   "of every node.")
+    inputs = [InputSpec("grid", "raster", "Potential-field grid observed at a constant height (projected CRS)"),
+              InputSpec("dem", "raster", "Terrain model (heights in m, same vertical datum as the level)")]
+    Params = LevelToDrapeParams
+    output_kind = "raster"
+    references = REFERENCES
+    limitations = [
+        "The field must be harmonic above the sources: gravity anomalies, and total-field magnetic anomalies that are "
+        "small compared with the main field.",
+        "Where the drape surface is below the level, this is downward continuation: short wavelengths and noise are "
+        "amplified, and the sources must lie deeper than the lowest drape point (the operation refuses otherwise "
+        "and reports how far it continues downward).",
+        "The drape surface is the terrain model + clearance at each node: a real aircraft cannot follow steep terrain, "
+        "so supply a smoothed terrain model to imitate a flown drape.",
+        f"One source per block of nodes, at most {eq.MAX_SOURCES}; results within about one source depth of the grid "
+        "edge are less reliable.",
+    ]
+
+    def validate(self, inputs, params) -> list[str]:
+        r = inputs["grid"]
+        if r.kind != "raster" or inputs["dem"].kind != "raster":
+            raise OperationValidationError("Both inputs must be raster grids")
+        if not CRS.from_wkt(r.crs_wkt).is_projected:
+            raise OperationValidationError("The grid must be in a projected CRS (metres)")
+        m = r.metadata_ or {}
+        t = m.get("transform", [1, 0, 0, 0, -1, 0])
+        if abs(t[1]) > 1e-12 or abs(t[3]) > 1e-12:
+            raise OperationValidationError("Rotated grids are not supported")
+        if (m.get("width") or 0) * (m.get("height") or 0) > MAX_LEVEL_TO_DRAPE_NODES:
+            raise OperationValidationError(f"Grid exceeds {MAX_LEVEL_TO_DRAPE_NODES} nodes; resample it first")
+        g = m.get("geophysics") or {}
+        if g.get("method") and g["method"] not in ("magnetics", "gravity"):
+            raise OperationValidationError("Level-to-drape continuation applies to magnetic and gravity grids")
+        if params.level_height is None and (g.get("drape_to_level") or {}).get("level_height_m") is None:
+            raise OperationValidationError("Give the level height: the grid does not record one")
+        w = []
+        if not g:
+            w.append("The grid carries no geophysical metadata: make sure it is a magnetic or gravity field.")
+        return w
+
+    def execute(self, ctx: ExecContext, params) -> list[Dataset]:
+        r, dem_ds = ctx.inputs["grid"], ctx.inputs["dem"]
+        g = dict((r.metadata_ or {}).get("geophysics") or {})
+        level = params.level_height if params.level_height is not None else float(g["drape_to_level"]["level_height_m"])
+        with rasterio.open(abs_from_data(r.storage_path)) as src:
+            v = src.read(1, masked=True).astype("float64").filled(np.nan)
+            tr, crs, (ny, nx) = src.transform, src.crs, (src.height, src.width)
+        cell = abs(tr.a)
+        # terrain at the grid nodes (bilinear; reprojected when the CRSs differ)
+        terrain = np.full((ny, nx), np.nan)
+        with rasterio.open(abs_from_data(dem_ds.storage_path)) as dsrc:
+            reproject(rasterio.band(dsrc, 1), terrain, dst_transform=tr, dst_crs=crs, dst_nodata=np.nan,
+                      resampling=Resampling.bilinear)
+        xs = tr.c + (np.arange(nx) + 0.5) * tr.a
+        ys = tr.f + (np.arange(ny) + 0.5) * tr.e
+        GX, GY = np.meshgrid(xs, ys)
+        ok = np.isfinite(v)
+        if ok.sum() < 10:
+            raise OperationValidationError("Fewer than 10 grid nodes with data")
+        n_noterrain = int((ok & ~np.isfinite(terrain)).sum())
+        if n_noterrain == int(ok.sum()):
+            raise OperationValidationError("The terrain model does not cover the grid")
+        if n_noterrain:
+            ctx.warnings.append(f"{n_noterrain} node(s) outside the terrain model are left blank.")
+        block = params.block_size or cell
+        x, y, vv = GX[ok], GY[ok], v[ok]
+        bx, by, bz, bv, _ = eq.block_mean(x, y, np.full(x.shape, level), vv, block)
+        while len(bx) > eq.MAX_SOURCES:
+            block *= math.sqrt(len(bx) / eq.MAX_SOURCES) * 1.05
+            bx, by, bz, bv, _ = eq.block_mean(x, y, np.full(x.shape, level), vv, block)
+        if block != (params.block_size or cell):
+            ctx.warnings.append(f"Block size increased to {block:.1f} m to stay within {eq.MAX_SOURCES} sources.")
+        depth = params.depth or 3.0 * block
+        target = terrain + params.clearance
+        tgt = ok & np.isfinite(target)
+        lowest = float(np.min(target[tgt]))
+        top = level - depth
+        if lowest <= top + 0.25 * depth:
+            raise OperationValidationError(
+                f"The drape surface goes down to {lowest:.1f} m, too close to the sources at {top:.1f} m "
+                f"(level {level:g} m − depth {depth:g} m): use a larger depth (more than "
+                f"{(level - lowest) / 0.75:.0f} m) or a larger clearance")
+        below = float(np.mean(target[tgt] < level))
+        down = max(0.0, level - lowest)
+        if below > 0:
+            ctx.warnings.append(f"{100 * below:.1f} % of the nodes are below the level (by up to {down:.1f} m): downward "
+                                "continuation there amplifies short wavelengths and noise.")
+        ctx.progress(0.1, f"Fitting {len(bx)} equivalent sources (depth {depth:g} m)")
+        try:
+            model = eq.fit(bx, by, bz, bv, depth, params.damping)
+        except eq.EqSourceError as exc:
+            raise OperationValidationError(str(exc)) from exc
+        span = float(np.ptp(bv)) or 1.0
+        if model.rms_misfit > 0.02 * span:
+            ctx.warnings.append(f"Fit misfit RMS {model.rms_misfit:.3g} is {100 * model.rms_misfit / span:.1f} % of the data "
+                                "range: lower the damping or the block size.")
+        ctx.progress(0.5, f"Evaluating on {int(tgt.sum())} nodes of the drape surface")
+        out = np.full((ny, nx), np.nan)
+        out[tgt] = model.predict(GX[tgt], GY[tgt], target[tgt],
+                                 progress=lambda f: ctx.progress(0.5 + 0.4 * f, "Evaluating the drape surface"))
+        units = g.get("units") or "units"
+        info = {"level_height_m": level, "clearance_m": params.clearance, "terrain_model": str(dem_ds.id),
+                "terrain_model_name": dem_ds.name, "n_sources": int(len(bx)), "block_size_m": block,
+                "source_depth_m": depth, "damping": params.damping, "lsqr_iterations": model.iterations,
+                "rms_misfit": model.rms_misfit, "max_misfit": model.max_misfit,
+                "drape_heights_m": [lowest, float(np.max(target[tgt]))], "fraction_below_level": below,
+                "max_downward_continuation_m": down}
+        chain = list(g.get("chain") or []) + [{"operation": self.id, "parameters": params.model_dump()}]
+        meta = g | {"units": units, "level_to_drape": info, "chain": chain,
+                    "quantity": f"{g.get('quantity') or g.get('channel') or 'field'} on drape {params.clearance:g} m"}
+        meta.pop("drape_to_level", None)
+        name = params.output_name or f"{r.name} — draped {params.clearance:g} m"
+        return [_write_grid(ctx, out, tr, r.crs_wkt, name, f"{meta['quantity']} ({units})", self.id, params.model_dump(),
+                            [str(r.id), str(dem_ds.id)], meta)]
+
+
+DRAPE_OPS = [DrapeToLevelOp, LevelToDrapeOp]

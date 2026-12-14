@@ -122,3 +122,79 @@ def test_drape_to_level_operation(client, project, tmp_path):
     # a level through the sources is refused
     lj = wait_job(client, low["id"], 120)
     assert lj["status"] == "failed" and "above the sources" in str(lj.get("error") or lj), lj
+
+
+def _terrain(x, y):
+    return 150 + 120 * np.sin(x / 700) * np.cos(y / 900) + 60 * np.sin((x + y) / 400)
+
+
+@pytest.mark.parametrize(("level", "depth", "max_err", "rms_err"), [(450.0, 420.0, 0.015, 0.002), (120.0, 300.0, 0.01, 0.002)])
+def test_equivalent_sources_continue_a_level_grid_to_a_drape(level, depth, max_err, rms_err):
+    """A grid observed at a level, continued to a drape 160 m above rugged terrain (drape heights 138-482 m): from a
+    level at 450 m most of the drape is below it (downward by up to 312 m); from 120 m it is all above (upward). The
+    result matches the analytic field on the drape surface, whereas the level grid differs from it by far more."""
+    gx, gy = np.meshgrid(np.arange(0, 5000, 50.0) + 25, np.arange(0, 4000, 50.0) + 25)
+    v = dipole_tmi(gx, gy, level)
+    bx, by, bz, bv, _ = eq.block_mean(gx.ravel(), gy.ravel(), np.full(gx.size, level), v.ravel(), 100.0)
+    m = eq.fit(bx, by, bz, bv, depth=depth, damping=1e-3)
+    drape = _terrain(gx, gy) + 160
+    assert 137 < drape.min() < 139 and 481 < drape.max() < 483
+    pred = m.predict(gx, gy, drape).reshape(gx.shape)
+    true = dipole_tmi(gx, gy, drape)
+    inner = (gx > 300) & (gx < 4700) & (gy > 300) & (gy < 3700)
+    span = np.ptp(true[inner])
+    err = np.abs(pred - true)[inner]
+    assert err.max() / span < max_err and np.sqrt(np.mean(err ** 2)) / span < rms_err, (err.max() / span, level)
+    assert np.abs(v - true)[inner].max() / span > 0.3  # the level grid is far from the draped field
+
+
+def test_level_to_drape_operation(client, project, tmp_path):
+    import rasterio
+    from rasterio.transform import from_origin
+
+    from terraforge.services.storage import abs_from_data
+    from tests.conftest import upload, wait_job
+    from tests.test_geophysics_api import _storage, job
+
+    x0, y1 = 600000.0, 7794000.0
+    gx, gy = np.meshgrid(np.arange(0, 5000, 50.0) + 25, 4000 - (np.arange(0, 4000, 50.0) + 25))  # rows go south
+    srcs = [(sx + x0, sy + y1 - 4000, sz, mm) for sx, sy, sz, mm in SOURCES]
+    grid = dipole_tmi(gx + x0, gy + y1 - 4000, 450.0, srcs)
+    # terrain model on a finer, offset grid (bilinear resampling to the grid nodes)
+    tx, ty = np.meshgrid(np.arange(-100, 5100, 25.0) + 12.5, 4100 - (np.arange(0, 4300, 25.0) + 12.5))
+    paths = []
+    for name, arr, tr in (("synthetic_level_mag_grid.tif", grid, from_origin(x0, y1, 50, 50)),
+                          ("synthetic_terrain.tif", _terrain(tx, ty), from_origin(x0 - 100, y1 + 100, 25, 25))):
+        p = tmp_path / name
+        with rasterio.open(p, "w", driver="GTiff", width=arr.shape[1], height=arr.shape[0], count=1, dtype="float32",
+                           crs="EPSG:31983", transform=tr, nodata=float("nan")) as dst:
+            dst.write(arr.astype("float32"), 1)
+        up = upload(client, p)
+        r = client.post(f"/api/projects/{project['id']}/datasets/import?upload_id={up['upload_id']}",
+                        json={"path": up["items"][0]["path"]})
+        assert r.status_code == 201, r.text
+        paths.append(r.json()["id"])
+    gid, did = paths
+    base = {"operation": "geophysics.level_to_drape", "inputs": {"grid": gid, "dem": did}}
+    v = client.post(f"/api/projects/{project['id']}/jobs/validate", json=base | {"parameters": {"clearance": 80}}).json()
+    assert not v["valid"] and "level height" in " ".join(v["errors"])  # nothing records the level
+    v = client.post(f"/api/projects/{project['id']}/jobs/validate",
+                    json=base | {"parameters": {"clearance": 80, "level_height": 450}}).json()
+    assert v["valid"] and any("no geophysical metadata" in w for w in v["warnings"])
+    shallow = client.post(f"/api/projects/{project['id']}/jobs", json=base | {
+        "parameters": {"clearance": 160, "level_height": 450, "block_size": 100, "depth": 200}}).json()
+    j = job(client, project, "geophysics.level_to_drape", base["inputs"],
+            {"clearance": 160, "level_height": 450, "block_size": 100, "depth": 420})
+    out = client.get(f"/api/datasets/{j['output_dataset_ids'][0]}").json()
+    info = out["metadata"]["geophysics"]["level_to_drape"]
+    assert info["n_sources"] == 2000 and info["clearance_m"] == 160 and info["terrain_model"] == did
+    assert 0.5 < info["fraction_below_level"] < 1 and 300 < info["max_downward_continuation_m"] < 320
+    assert any("below the level" in w for w in j.get("warnings") or [])
+    with rasterio.open(abs_from_data(_storage(out["id"]))) as src:
+        res = src.read(1)
+    true = dipole_tmi(gx + x0, gy + y1 - 4000, _terrain(gx, gy) + 160, srcs)
+    inner = (gx > 300) & (gx < 4700) & (gy > 300) & (gy < 3700)
+    assert np.abs(res - true)[inner].max() / np.ptp(true[inner]) < 0.015
+    # sources too shallow for the lowest drape point: refused with the depth needed
+    sj = wait_job(client, shallow["id"], 120)
+    assert sj["status"] == "failed" and "use a larger depth" in str(sj.get("error") or sj), sj

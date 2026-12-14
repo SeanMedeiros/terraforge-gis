@@ -6,7 +6,7 @@ Legend:
 - 🟡 partial (limits noted).
 - ⬜ not started.
 
-Last update: 2026-12-13 (session 46: WMS GetFeatureInfo in Identify).
+Last update: 2026-12-14 (session 48: level-to-drape continuation).
 
 ## Phase 0–1 — Environment & architecture
 | Item | Status | Notes |
@@ -172,6 +172,7 @@ Last update: 2026-12-13 (session 46: WMS GetFeatureInfo in Identify).
 | Micro-levelling correction sampled back onto line data (`geophysics.micro_level_lines`): bilinear, no extrapolation, QC flags carried over | ✅ | bilinear exact on a plane; API: line-to-line differences −63 %; E2E from the toolbox |
 | Heading correction from cloverleaf offsets (`magnetics.heading_correction`, circular interpolation by direction of travel) and lag/parallax correction (`geophysics.lag_correction`, metres or samples, along-track interpolation, no extrapolation) | ✅ | unit tests (exact on linear profiles, opposite-direction lines agree to 1e-9 nT, interpolation and azimuth cases); API: lag + heading errors removed to 0.05 nT (interpolation bound 0.044); E2E from the toolbox |
 | Drape-to-level continuation by equivalent sources (`geophysics.drape_to_level`: block means, point sources at a relative depth, damped LSQR, level grid; magnetics and gravity) | ✅ | unit tests vs analytic dipole fields (draped 58–402 m → level 450 m within 1 % of range; flat 100 → 300 m within 1 %); API test with the grid checked against the analytic field; refused when the level crosses the sources |
+| Level-to-drape continuation by equivalent sources (`geophysics.level_to_drape`: level grid + terrain model + clearance; downward continuation reported, too-shallow sources refused; level height from a drape-to-level run) | ✅ | unit tests vs analytic dipoles (level 450 m → drape 138–482 m, 97 % downward by up to 312 m: max 0.9 %, RMS 0.09 % of range; level 120 m upward: max 0.6 %); API test with imported GeoTIFFs (< 1.5 %); refusal of shallow sources |
 | Base-record filtering in the diurnal correction: Hampel despiking (window, k × 1.4826 MAD) and running-mean low-pass, irregular sampling, recorded in the correction metadata | ✅ | unit tests (all spikes found, none else; noise ÷√n; trend kept; correction error 15 nT → 0.5 nT); API test through `magnetics.diurnal` |
 | Distant base station in the diurnal correction: user-supplied time shift (base read at t − Δt) and amplitude ratio, recorded; warning that they are not estimated | ✅ | unit tests (delayed, damped synthetic variation: > 5 nT → < 10⁻³ nT; sign convention; coverage); API test through `magnetics.diurnal` |
 | Minimum-curvature gridding with tension (Briggs 1974; Smith & Wessel 1990) | ✅ | exact sparse solve; per-square block means; converges to the thin-plate spline at second order; beats Clough–Tocher on line data; validated through the API and E2E |

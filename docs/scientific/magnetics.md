@@ -447,6 +447,31 @@ over rugged terrain (draped) is first brought to a level surface.
 - **Limits:** results within about one source depth of the survey edge are less reliable; depth and damping trade fit
   against smoothness (the fit RMS is reported and a warning is given above 2 % of the data range).
 
+## Level-to-drape continuation (equivalent sources)
+
+Operation `geophysics.level_to_drape` (magnetic and gravity grids): the reverse direction. A grid observed on a level
+surface is continued to a drape surface, the terrain model + a clearance at every node. Typical uses: comparing or
+merging a level survey with a draped one, or predicting what a draped survey would measure.
+
+- **Method:** the grid nodes are averaged in blocks (default: the grid cell, enlarged to stay within 12 000 sources);
+  one 1/r point source sits under each block at a constant depth below the level (default 3 × block size), fitted as
+  for drape-to-level. The layer is evaluated at each node's drape height. The terrain model is resampled bilinearly to
+  the grid nodes, and reprojected if its CRS differs. Nodes outside the terrain model are left blank.
+- **Level height:** given, or taken from the grid's metadata when the grid comes from a drape-to-level run.
+- **Downward continuation:** where the drape is below the level, the field is continued downward, which amplifies
+  short wavelengths and noise. The sources must stay below the lowest drape point by at least a quarter of their
+  depth; otherwise the operation stops and states the depth needed. The share of nodes below the level and the
+  largest downward distance are reported and recorded.
+- **The drape surface is the terrain + clearance exactly.** An aircraft cannot follow steep terrain: to imitate a
+  flown drape, supply a smoothed terrain model.
+- **Validation (synthetic):** the same induced dipoles; level grids of 50 m cells, 2000 blocks of 100 m; drape
+  160 m above terrain with 344 m relief (heights 138–482 m).
+  - From a level at 450 m (97 % of the nodes below it, down by up to 312 m; sources 420 m deep): maximum error 0.9 %
+    of the field's range, RMS 0.09 %. The level grid itself differs from the draped field by 39 % of the range.
+  - From a level at 120 m (all upward; sources 300 m deep): maximum error 0.6 %, RMS 0.09 %.
+  - The operation test (GeoTIFF grid and a 25 m terrain model on an offset grid, both imported) gives a maximum error
+    below 1.5 %, and the operation refuses sources too shallow for the lowest drape point.
+
 ## IGRF-14: main field and IGRF removal
 
 `terraforge/geophysics/igrf.py` synthesises the International Geomagnetic Reference Field, 14th generation, from the
@@ -509,12 +534,12 @@ not a source of local anomalies. Entering heights above sea level instead of abo
 ## Limitations
 
 - The operators assume data on a **flat, horizontal observation surface**. Draped surveys, such as the synthetic one
-  at 100 m above a smoothed DEM, violate this slightly: bring them to a level first (drape-to-level, above). Level-to-drape continuation is not
-  offered as an operation.
+  at 100 m above a smoothed DEM, violate this slightly: bring them to a level first (drape-to-level, above). Level-to-drape continuation takes
+  a level grid back to a drape surface.
 - Edge effects remain within about one source depth of the data edges and of NoData holes. Padding and tapering
   reduce them but do not remove them.
 - Diurnal, heading and lag corrections, tie-line levelling, micro-levelling and IGRF removal are implemented (see
-  above). Drape-to-level continuation and base-record filtering are implemented. Record in the survey registration what the
+  above). Drape-to-level and level-to-drape continuation and base-record filtering are implemented. Record in the survey registration what the
   source already applied.
 - RTP assumes induced magnetisation unless a remanent direction is known. It is unstable at low magnetic latitudes.
 - Regional–residual separation is not unique.

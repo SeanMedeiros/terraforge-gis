@@ -338,6 +338,10 @@ See [scientific/magnetics.md](scientific/magnetics.md).
 - **Drape to level (equivalent sources)** grids a magnetic or gravity survey flown at varying heights onto a level
   surface: give the sensor-height field, the level height and the cell size. Use it before the wavenumber-domain
   filters, which assume a flat surface. A level below part of the data means downward continuation there (reported).
+- **Level to drape (equivalent sources)** does the reverse for a grid: choose the level grid and a terrain model, and
+  give the clearance (and the level height, unless the grid came from *Drape to level*). Each node gets the field at
+  its terrain height + clearance. Where the drape is below the level this is downward continuation; if the sources
+  are too shallow for the lowest drape point, the operation says what depth is needed.
 - **Heading correction** subtracts the offsets of a cloverleaf test (headings and offsets as comma-separated lists);
   each line gets the offset of its direction of travel (`TMI_HC`). **Lag correction** moves the readings along each
   line by the sensor lag, in metres or samples (`TMI_LAG`); the end of each line is left blank. Run both before
