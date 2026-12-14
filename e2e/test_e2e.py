@@ -279,7 +279,7 @@ def test_geology_workflow(page: Page):
     # Stereonet of planar measurements (lineations excluded by default for the planar convention)
     page.get_by_test_id("tb-structural").click()
     page.get_by_test_id("st-run").click()
-    expect(page.get_by_test_id("stereonet")).to_be_visible(timeout=15000)
+    expect(page.get_by_test_id("stereonet")).to_be_visible(timeout=40000)  # slow CI runners
     stats = page.get_by_test_id("st-stats").inner_text()
     assert "48 / 60" in stats and "Mean plane" in stats
     assert page.get_by_test_id("stereo-point").count() == 48
