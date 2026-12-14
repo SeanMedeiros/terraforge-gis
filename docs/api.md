@@ -79,6 +79,14 @@ State-changing cookie requests must come from the same origin.
 - `GET /api/tiles/raster/{dataset}/{z}/{x}/{y}.png?bands=1|r,g,b&vmin&vmax&cmap&resampling&gamma`
 - `GET /api/tiles/colormaps`
 
+## Web services (OGC, STAC)
+- `POST /api/ogc/inspect`: `{url, kind: auto|wms|wmts|wfs|ogcapi|stac}` → the service and its layers (see
+  [web-services.md](web-services.md)). A queryable WMS layer's `add.info` holds the GetFeatureInfo URL and formats.
+- `POST /api/ogc/featureinfo`: `{url, version, layers, styles, bbox (EPSG:3857), width, height, i, j, formats,
+  feature_count}` → `{format, url, features: [{layer, type, id, properties}], text}`. 502 with the service's message
+  when it refuses.
+- `POST /api/ogc/tiles`, `POST /api/ogc/stac/search`, `POST /api/projects/{id}/ogc/import`.
+
 ## CRS
 - `GET /api/crs/search?q=`, `GET /api/crs/info?code=`
 - `POST /api/crs/transform`: `{source_crs, target_crs, coordinates: [[x, y], ...]}`. Returns coordinates plus the PROJ pipeline and its accuracy.

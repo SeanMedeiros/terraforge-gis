@@ -1786,13 +1786,15 @@ def _synthetic_ogc_server():
     import json as _json
     import threading
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from typing import ClassVar
     from urllib.parse import parse_qs, urlsplit
 
     wms = """<?xml version="1.0"?><WMS_Capabilities version="1.3.0" xmlns="http://www.opengis.net/wms"
  xmlns:xlink="http://www.w3.org/1999/xlink"><Service><Name>WMS</Name><Title>Synthetic E2E service</Title></Service>
  <Capability><Request><GetMap><Format>image/png</Format><DCPType><HTTP><Get><OnlineResource xlink:href="{b}/ows?"/></Get>
- </HTTP></DCPType></GetMap></Request><Layer><Title>Root</Title><CRS>EPSG:3857</CRS>
- <Layer><Name>geo:units</Name><Title>Synthetic geological units</Title>
+ </HTTP></DCPType></GetMap><GetFeatureInfo><Format>text/html</Format><Format>application/json</Format><DCPType><HTTP><Get>
+ <OnlineResource xlink:href="{b}/ows?"/></Get></HTTP></DCPType></GetFeatureInfo></Request><Layer><Title>Root</Title><CRS>EPSG:3857</CRS>
+ <Layer queryable="1"><Name>geo:units</Name><Title>Synthetic geological units</Title>
  <EX_GeographicBoundingBox><westBoundLongitude>-45.2</westBoundLongitude><eastBoundLongitude>-44.8</eastBoundLongitude>
  <southBoundLatitude>-23.2</southBoundLatitude><northBoundLatitude>-22.8</northBoundLatitude></EX_GeographicBoundingBox>
  </Layer></Layer></Capability></WMS_Capabilities>"""
@@ -1811,6 +1813,8 @@ def _synthetic_ogc_server():
                         "1f15c4890000000d49444154789c6360000002000154a24f5d0000000049454e44ae426082")
 
     class H(BaseHTTPRequestHandler):
+        info: ClassVar[list[dict]] = []
+
         def log_message(self, *a):
             pass
 
@@ -1823,6 +1827,11 @@ def _synthetic_ogc_server():
                 body, ctype = _json.dumps(feats).encode(), "application/json"
             elif q.get("request") == "GetMap":
                 body, ctype = png, "image/png"
+            elif q.get("request") == "GetFeatureInfo":
+                H.info.append(q)
+                body = _json.dumps({"type": "FeatureCollection", "features": [{"type": "Feature", "id": "units.7",
+                                    "geometry": None, "properties": {"UNIT": "Granito sintético", "AGE_MA": 612.5}}]})
+                body, ctype = body.encode(), "application/json"
             else:
                 self.send_response(404)
                 self.end_headers()
@@ -1835,6 +1844,7 @@ def _synthetic_ogc_server():
             self.wfile.write(body)
 
     srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+    srv.info = H.info
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return srv, f"http://127.0.0.1:{srv.server_port}/ows"
 
@@ -1863,6 +1873,24 @@ def test_ogc_services_workflow(page: Page):
         expect(dlg).to_contain_text("Saved:")
         page.get_by_test_id("ogc-add").click()
         expect(page.get_by_test_id("layer-tree")).to_contain_text("Synthetic geological units")
+
+        # Identify on the WMS layer: GetFeatureInfo at the clicked point
+        page.keyboard.press("Escape")
+        page.evaluate("() => window.__tfMap.jumpTo({ center: [-45, -23], zoom: 12, bearing: 30 })")
+        page.get_by_test_id("tb-identify").click()
+        pt = page.evaluate("() => { const p = window.__tfMap.project([-45, -23]); return [p.x, p.y]; }")
+        box = page.get_by_test_id("map").bounding_box()
+        page.mouse.click(box["x"] + pt[0], box["y"] + pt[1])
+        expect(page.get_by_test_id("identify-wms")).to_contain_text("Granito sintético")
+        expect(page.get_by_test_id("identify-wms")).to_contain_text("application/json")
+        q = srv.info[-1]
+        assert q["query_layers"] == "geo:units" and q["crs"] == "EPSG:3857" and q["info_format"] == "application/json"
+        bb = [float(v) for v in q["bbox"].split(",")]
+        res = (bb[2] - bb[0]) / int(q["width"])
+        cx, cy = bb[0] + (int(q["i"]) + 0.5) * res, bb[3] - (int(q["j"]) + 0.5) * res
+        # the queried pixel centre is the clicked point (-45, -23) in EPSG:3857, to within a map pixel
+        assert abs(cx - -5009377.0857) < 2 * res and abs(cy - -2632018.6376) < 2 * res, (cx, cy, res)
+        shot(page, "18b_wms_identify")
 
         page.get_by_test_id("menu-layer").click()
         page.get_by_test_id("menu-ogc").click()

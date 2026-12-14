@@ -1,7 +1,7 @@
 import type {
   BhHoleDetail, BhHoleSummary, BhIssue,
   GeoSchema, QcReport, StereonetResult,
-  CrsSearchItem, Dataset, FeaturePage, IdentifyResult, OperationDef, ProjectFull, ProjectStateDoc,
+  CrsSearchItem, Dataset, WmsInfoResult, FeaturePage, IdentifyResult, OperationDef, ProjectFull, ProjectStateDoc,
   ProjectSummary, Run, UploadResult, InspectItem, AuthStatus, AuthUser, MembersDoc, AuditRow, ProjectRole,
   LasInspectFile, LasImportResult, BhCurve, BhEditResult, BhHistoryEntry,
   EmProfile, EmSounding, GmPreview, GmScene, GmSpec, ErtModel, ErtPseudo, GeoProfile, GeoQC, GeoSurveyMeta, SectionData, SectionDoc, SectionDisplay, SectionSettings, InterpFeature,
@@ -86,6 +86,8 @@ export const api = {
   },
   inspect: (uploadId: string, path: string, layer?: string) => req<InspectItem>('GET', `/api/uploads/${uploadId}/inspect${q({ path, layer })}`),
   ogcInspect: (url: string, kind: OgcKind = 'auto') => req<OgcService>('POST', '/api/ogc/inspect', { url, kind }),
+  ogcFeatureInfo: (body: Record<string, unknown>) =>
+    req<{ format: string; url: string; features: WmsInfoResult['features']; text: string | null }>('POST', '/api/ogc/featureinfo', body),
   ogcTiles: (tilesetsUrl: string) => req<Record<string, unknown> & { kind: 'xyz'; url: string }>('POST', '/api/ogc/tiles', { tilesets_url: tilesetsUrl }),
   stacSearch: (body: Record<string, unknown>) => req<StacSearchResult>('POST', '/api/ogc/stac/search', body),
   ogcImport: (projectId: string, body: Record<string, unknown>) =>

@@ -77,6 +77,28 @@ class ImportBody(BaseModel):
     _v = field_validator("bbox")(classmethod(lambda cls, v: _bbox(v)))
 
 
+class FeatureInfoBody(BaseModel):
+    url: str = Field(min_length=8, max_length=4000, description="GetFeatureInfo endpoint (from the capabilities)")
+    version: Literal["1.1.1", "1.3.0"] = "1.3.0"
+    layers: str = Field(min_length=1, max_length=2000)
+    styles: str = Field("", max_length=2000)
+    bbox: list[float] = Field(description="Map frame [minx, miny, maxx, maxy] in EPSG:3857")
+    width: int = Field(ge=1, le=4096)
+    height: int = Field(ge=1, le=4096)
+    i: int = Field(ge=0, description="Pixel column of the query point (from the left)")
+    j: int = Field(ge=0, description="Pixel row of the query point (from the top)")
+    formats: list[str] | None = Field(None, max_length=50)
+    feature_count: int = Field(10, ge=1, le=100)
+
+    @field_validator("bbox")
+    @classmethod
+    def _merc(cls, v: list[float]) -> list[float]:
+        lim = 20037508.3427892 * 1.0001
+        if len(v) != 4 or not (v[0] < v[2] and v[1] < v[3]) or any(abs(x) > lim for x in v):
+            raise ValueError("bbox must be [minx, miny, maxx, maxy] in EPSG:3857 metres")
+        return v
+
+
 def _fail(exc: Exception, status: int = 422) -> HTTPException:
     return HTTPException(status, str(exc))
 
@@ -86,6 +108,18 @@ def inspect(body: InspectBody):
     """Read the service description at `url` and list its layers with how each can be used."""
     try:
         return ogc.inspect_service(body.url, body.kind).to_dict()
+    except ogc.OGCError as exc:
+        raise _fail(exc, 502) from exc
+
+
+@router.post("/api/ogc/featureinfo")
+def feature_info(body: FeatureInfoBody):
+    """WMS GetFeatureInfo at a map pixel. The query point goes to the service the layer comes from."""
+    if body.i >= body.width or body.j >= body.height:
+        raise HTTPException(422, "The query pixel lies outside the map frame")
+    try:
+        return ogc.wms_feature_info(body.url, body.version, body.layers, body.bbox, body.width, body.height, body.i,
+                                    body.j, formats=body.formats, styles=body.styles, feature_count=body.feature_count)
     except ogc.OGCError as exc:
         raise _fail(exc, 502) from exc
 

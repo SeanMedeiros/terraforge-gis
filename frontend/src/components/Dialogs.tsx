@@ -1,7 +1,7 @@
 import { Bookmark as BookmarkIcon, Trash2, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../api/client';
-import type { GeoSchema, IdentifyResult } from '../api/types';
+import type { GeoSchema, IdentifyResult, WmsInfoResult } from '../api/types';
 import { EditController } from '../map/editor';
 import { mapHolder } from '../map/mapHolder';
 import { recoverProject } from '../store/projectActions';
@@ -9,12 +9,13 @@ import { flattenLayers, newId, useStore } from '../store/store';
 import { CrsPicker } from './CrsPicker';
 import { Field, KV, Modal, downloadUrl, fmtNum } from './ui';
 
-export function IdentifyPanel({ payload, onClose }: { payload: { lon: number; lat: number; results: IdentifyResult[] }; onClose: () => void }) {
+export function IdentifyPanel({ payload, onClose }: { payload: { lon: number; lat: number; results: IdentifyResult[]; wms?: WmsInfoResult[] }; onClose: () => void }) {
+  const wms = payload.wms ?? [];
   return (
     <div className="floating-panel" data-testid="identify-panel">
       <div className="panel-head"><span>Identify · {payload.lat.toFixed(6)}, {payload.lon.toFixed(6)}</span><button className="icon-btn" onClick={onClose}><X size={14} /></button></div>
       <div className="panel-body">
-        {payload.results.length === 0 && <p className="muted small">No features or raster values at this location in visible layers.</p>}
+        {payload.results.length === 0 && wms.length === 0 && <p className="muted small">No features or raster values at this location in visible layers.</p>}
         {payload.results.map((r, i) => (
           <div key={i} className="identify-item">
             <div className="small"><strong>{r.dataset_name}</strong> {r.kind === 'vector' ? <span className="muted">· feature {r.feature_id} · {r.geometry_type} · {fmtNum(r.distance_m, 2)} m</span> : <span className="muted">· pixel row {r.row}, col {r.col}</span>}</div>
@@ -26,6 +27,20 @@ export function IdentifyPanel({ payload, onClose }: { payload: { lon: number; la
             ) : (
               <KV rows={(r.bands ?? []).map((b) => [`Band ${b.band}${b.description ? ` (${b.description})` : ''}`, b.nodata ? 'NoData' : fmtNum(b.value, 6)])} />
             )}
+          </div>
+        ))}
+        {wms.map((w) => (
+          <div key={w.layer_id} className="identify-item" data-testid="identify-wms">
+            <div className="small"><strong>{w.layer_name}</strong> <span className="muted">· WMS {w.service}{w.format ? ` · ${w.format}` : ''}</span></div>
+            {w.error ? <p className="small error-text" data-testid="identify-wms-error">The service did not answer the query: {w.error}</p>
+              : !w.features.length && !w.text ? <p className="muted small">No features at this point.</p> : null}
+            {w.features.map((f, k) => (
+              <div key={k}>
+                {(f.type || f.layer || f.id !== undefined) && <div className="muted small">{[f.layer ?? f.type, f.id != null ? `id ${f.id}` : null].filter(Boolean).join(' · ')}</div>}
+                <KV rows={Object.entries(f.properties).map(([key, v]) => [key, fmtNum(v, 6)])} />
+              </div>
+            ))}
+            {w.text && <pre className="small wms-text" data-testid="identify-wms-text">{w.text}</pre>}
           </div>
         ))}
       </div>

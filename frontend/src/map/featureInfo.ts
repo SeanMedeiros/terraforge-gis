@@ -1,0 +1,42 @@
+import { api } from '../api/client';
+import type { LayerItem, WmsInfoResult } from '../api/types';
+
+const R = 6378137;
+/** Web Mercator metres per pixel at MapLibre zoom 0 (512-pixel tiles). */
+export const RES_Z0 = (2 * Math.PI * R) / 512;
+/** Size (pixels) of the small map frame sent with a GetFeatureInfo query. */
+export const FRAME_PX = 101;
+
+/** A FRAME_PX x FRAME_PX EPSG:3857 map frame at the map's current resolution, centred on the clicked point, which is
+ *  the centre pixel (i = j = 50). Querying a small north-up frame around the point, rather than the whole view,
+ *  keeps the request independent of map rotation and pitch. */
+export function featureInfoFrame(lng: number, lat: number, zoom: number, size = FRAME_PX) {
+  const res = RES_Z0 / 2 ** zoom;
+  const x = (R * lng * Math.PI) / 180;
+  const y = R * Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360));
+  const half = (size / 2) * res;
+  const c = Math.floor(size / 2);
+  return { bbox: [x - half, y - half, x + half, y + half], width: size, height: size, i: c, j: c, res };
+}
+
+/** WMS layers to query: visible, with a known GetFeatureInfo endpoint, or added before endpoints were recorded. */
+export function queryableWms(layers: (LayerItem & { effectiveVisible?: boolean })[]): LayerItem[] {
+  return layers.filter((l) => l.kind === 'wms' && l.effectiveVisible !== false && l.service?.layers && l.service.info !== null);
+}
+
+export async function queryWmsLayers(layers: LayerItem[], lng: number, lat: number, zoom: number): Promise<WmsInfoResult[]> {
+  const f = featureInfoFrame(lng, lat, zoom);
+  return Promise.all(layers.map(async (l): Promise<WmsInfoResult> => {
+    const s = l.service!;
+    const base = { layer_id: l.id, layer_name: l.name, service: s.origin?.title || new URL(s.url, window.location.href).host };
+    try {
+      const r = await api.ogcFeatureInfo({
+        url: s.info?.url ?? s.url, version: s.version === '1.1.1' ? '1.1.1' : '1.3.0', layers: s.layers, styles: s.styles ?? '',
+        bbox: f.bbox, width: f.width, height: f.height, i: f.i, j: f.j, formats: s.info?.formats?.length ? s.info.formats : null,
+      });
+      return { ...base, format: r.format, features: r.features, text: r.text };
+    } catch (e) {
+      return { ...base, features: [], error: (e as Error).message };
+    }
+  }));
+}

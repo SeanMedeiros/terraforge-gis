@@ -293,6 +293,9 @@ def parse_wms(root: ET.Element, url: str) -> Service:
     getmap = _child(cap, "Request", "GetMap")
     formats = [f.text.strip() for f in _children(getmap, "Format") if f.text]
     getmap_url = _href(_child(getmap, "DCPType", "HTTP", "Get", "OnlineResource")) or url
+    getfi = _child(cap, "Request", "GetFeatureInfo")
+    info_formats = [f.text.strip() for f in _children(getfi, "Format") if f.text]
+    info_url = (_href(_child(getfi, "DCPType", "HTTP", "Get", "OnlineResource")) or getmap_url) if getfi is not None else None
     s = Service("wms", strip_ogc_params(url), version, _text(svc, "Title"), _text(svc, "Abstract"),
                 provider=_text(svc, "ContactInformation", "ContactPersonPrimary", "ContactOrganization"),
                 access_constraints=_text(svc, "AccessConstraints"), fees=_text(svc, "Fees"))
@@ -326,6 +329,8 @@ def parse_wms(root: ET.Element, url: str) -> Service:
             if any(is_webmercator(c) for c in crs):
                 lyr.add = {"kind": "wms", "url": getmap_url, "layers": name, "styles": "", "format": fmt,
                            "version": "1.3.0" if version.startswith("1.3") else "1.1.1", "bounds": bbox}
+                if info_url and lyr.extra["queryable"]:
+                    lyr.add["info"] = {"url": info_url, "formats": info_formats}
             else:
                 lyr.unsupported = ("The layer is not offered in Web Mercator (EPSG:3857), the projection of the map "
                                    "canvas; the server would have to reproject it.")
@@ -336,6 +341,116 @@ def parse_wms(root: ET.Element, url: str) -> Service:
     for top in _children(cap, "Layer"):
         walk(top, [], None)
     return s
+
+
+# --- WMS GetFeatureInfo ----------------------------------------------------------------------------------------------
+
+INFO_LIMIT = 4 * 1024**2  # bytes
+INFO_TEXT_MAX = 20000  # characters of a plain-text or HTML answer kept
+INFO_PREFERENCE = ("application/json", "application/geo+json", "application/geojson", "application/vnd.ogc.gml",
+                   "application/vnd.ogc.gml/3.1.1", "application/gml+xml", "text/xml", "application/xml",
+                   "application/vnd.esri.wms_featureinfo_xml", "text/plain", "text/html")
+INFO_FALLBACK = ("application/json", "text/plain")  # tried in turn when the capabilities list no formats
+GML_NS = ("http://www.opengis.net/gml", "http://www.opengis.net/gml/3.2")
+
+
+def _info_formats(offered: list[str] | None) -> list[str]:
+    if not offered:
+        return list(INFO_FALLBACK)
+    low = {f.lower().split(";")[0].strip(): f for f in offered}
+    chosen = [low[p] for p in INFO_PREFERENCE if p in low]
+    return chosen[:1] or offered[:1]
+
+
+def _scalar(v: Any) -> Any:
+    return v if v is None or isinstance(v, (str, int, float, bool)) else json.dumps(v, ensure_ascii=False)
+
+
+def _html_text(text: str) -> str:
+    """Plain text of an HTML answer: scripts and styles dropped, tags removed, whitespace collapsed per line. The
+    HTML itself is never passed on to the page."""
+    from html import unescape
+    text = re.sub(r"(?is)<(script|style)\b.*?</\1>", " ", text)
+    text = re.sub(r"(?i)<br\s*/?>|</(p|div|tr|li|h[1-6]|table)>", "\n", text)
+    text = re.sub(r"(?i)</t[dh]>", "\t", text)
+    text = unescape(re.sub(r"<[^>]+>", " ", text))
+    lines = [re.sub(r" *\t[ \t]*", "\t", re.sub(r"[ \r\f\v]+", " ", ln)).strip() for ln in text.splitlines()]
+    return "\n".join(ln for ln in lines if ln)
+
+
+def _gml_features(root: ET.Element) -> list[dict]:
+    """Features of a GML / MapServer msGMLOutput / Esri FeatureInfoResponse answer: an element (outside the GML
+    namespace) with attribute leaf children is a feature; Esri FIELDS elements carry the values as XML attributes."""
+    feats: list[dict] = []
+    for el in root.iter():
+        name = _ln(el.tag)
+        if name == "FIELDS" and el.attrib:
+            feats.append({"layer": None, "type": None, "properties": {_ln(k): v for k, v in el.attrib.items()}})
+            continue
+        if el.tag.startswith("{") and el.tag[1:].split("}")[0] in GML_NS:
+            continue
+        leaves = {_ln(c.tag): (c.text or "").strip() for c in el
+                  if len(c) == 0 and _ln(c.tag) != "FIELDS"
+                  and not (c.tag.startswith("{") and c.tag[1:].split("}")[0] in GML_NS)}
+        if leaves:
+            fid = el.attrib.get("fid") or next((v for k, v in el.attrib.items() if _ln(k) == "id"), None)
+            feats.append({"layer": None, "type": name, "id": fid, "properties": leaves})
+    return feats
+
+
+def parse_feature_info(content: bytes, ctype: str, fmt: str) -> dict:
+    """Normalise a GetFeatureInfo answer: {"features": [{layer, type, id, properties}], "text": str | None}."""
+    c = (ctype or fmt).lower()
+    head = content.lstrip()[:200]
+    if "json" in c or head.startswith(b"{"):
+        try:
+            doc = json.loads(content.decode("utf-8", "replace"))
+        except ValueError as exc:
+            raise OGCError(f"The service did not return valid JSON: {exc}") from exc
+        feats = doc.get("features") if isinstance(doc, dict) else None
+        if feats is None and isinstance(doc, dict) and doc.get("type") == "Feature":
+            feats = [doc]
+        if feats is None:
+            raise OGCError("The JSON answer has no features")
+        out = []
+        for f in feats:
+            fid = f.get("id")
+            layer = fid.rsplit(".", 1)[0] if isinstance(fid, str) and "." in fid else None  # GeoServer: <type>.<n>
+            props = {k: _scalar(v) for k, v in (f.get("properties") or {}).items()}
+            out.append({"layer": layer, "type": None, "id": fid, "properties": props})
+        return {"features": out, "text": None}
+    if "xml" in c or "gml" in c or head.startswith(b"<?xml") or (head.startswith(b"<") and "html" not in c):
+        root = _xml(content)
+        msg = exception_message(root)
+        if msg:
+            raise OGCError(msg)
+        return {"features": _gml_features(root), "text": None}
+    text = content.decode("utf-8", "replace")
+    if "html" in c:
+        text = _html_text(text)
+    text = text.strip()
+    return {"features": [], "text": text[:INFO_TEXT_MAX] + (" …" if len(text) > INFO_TEXT_MAX else "")}
+
+
+def wms_feature_info(url: str, version: str, layers: str, bbox: list[float], width: int, height: int, i: int, j: int, *,
+                     formats: list[str] | None = None, styles: str = "", feature_count: int = 10) -> dict:
+    """GetFeatureInfo at pixel (i, j) of a width x height EPSG:3857 map frame ``bbox`` [minx, miny, maxx, maxy]
+    (Web Mercator has easting-northing axis order in WMS 1.1.1 and 1.3.0 alike)."""
+    v13 = not version.startswith("1.1")
+    base = {"SERVICE": "WMS", "VERSION": "1.3.0" if v13 else "1.1.1", "REQUEST": "GetFeatureInfo", "LAYERS": layers,
+            "QUERY_LAYERS": layers, "STYLES": styles, ("CRS" if v13 else "SRS"): "EPSG:3857",
+            "BBOX": ",".join(repr(float(b)) for b in bbox), "WIDTH": int(width), "HEIGHT": int(height),
+            ("I" if v13 else "X"): int(i), ("J" if v13 else "Y"): int(j), "FORMAT": "image/png",
+            "FEATURE_COUNT": int(feature_count)}
+    last: OGCError | None = None
+    for fmt in _info_formats(formats):
+        try:
+            r = fetch(url, params={**base, "INFO_FORMAT": fmt}, limit=INFO_LIMIT)
+            out = parse_feature_info(r.content, r.content_type, fmt)
+            return {"format": fmt, "url": r.url, **out}
+        except OGCError as exc:
+            last = exc
+    raise last or OGCError("No feature-info format to try")
 
 
 # --- WMTS ------------------------------------------------------------------------------------------------------------

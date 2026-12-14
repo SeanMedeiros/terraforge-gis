@@ -28,6 +28,7 @@ export function serviceLayerItem(svc: OgcService, layer: OgcLayer, spec: Record<
       tileSize: typeof spec.tileSize === 'number' ? spec.tileSize : undefined,
       bounds: (spec.bounds as number[] | null | undefined) ?? layer.bbox_wgs84,
       attribution: attribution || undefined,
+      info: spec.kind === 'wms' ? ((spec.info as { url: string; formats: string[] } | undefined) ?? null) : undefined,
       origin: { kind: svc.kind, capabilities: svc.url, layer: layer.id, title: svc.title, api: typeof spec.api === 'string' ? spec.api : undefined },
     },
   };

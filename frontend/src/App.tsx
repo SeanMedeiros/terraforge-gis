@@ -36,7 +36,7 @@ import { MapView } from './map/MapView';
 import { MapPaneView } from './map/MapPaneView';
 import { saveProject, startAutosave } from './store/projectActions';
 import { useStore } from './store/store';
-import type { IdentifyResult } from './api/types';
+import type { IdentifyResult, WmsInfoResult } from './api/types';
 
 function Toasts() {
   const toasts = useStore((s) => s.toasts);
@@ -125,7 +125,7 @@ function Workspace() {
             <div className="map-area">
               <MapView />
               <NorthArrow />
-              {dialog?.kind === 'identify' && <IdentifyPanel payload={dialog.payload as { lon: number; lat: number; results: IdentifyResult[] }} onClose={close} />}
+              {dialog?.kind === 'identify' && <IdentifyPanel payload={dialog.payload as { lon: number; lat: number; results: IdentifyResult[]; wms?: WmsInfoResult[] }} onClose={close} />}
             </div>
             {mapViews.map((p) => <MapPaneView key={p.id} pane={p} />)}
           </div>

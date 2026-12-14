@@ -144,6 +144,7 @@ h4 { font-size: 12px; margin: 14px 0 6px; text-transform: uppercase; letter-spac
 .select-box { position: absolute; border: 1.5px dashed var(--accent); background: rgba(47,111,143,.08); pointer-events: none; z-index: 3; }
 .floating-panel { position: absolute; right: 56px; top: 10px; width: 340px; max-height: calc(100% - 40px); background: #fff; border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 8px 24px rgba(20,30,40,.18); z-index: 4; display: flex; flex-direction: column; }
 .identify-item { border-bottom: 1px solid var(--line-2); padding: 6px 0; }
+.wms-text { white-space: pre-wrap; word-break: break-word; max-height: 240px; overflow: auto; margin: 4px 0 0; padding: 6px; background: var(--bg); border: 1px solid var(--line-2); border-radius: var(--radius); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .maplibregl-ctrl-scale { border-color: var(--ink); color: var(--ink); background: rgba(255,255,255,.85); font-size: 11px; }
 
 /* status bar */

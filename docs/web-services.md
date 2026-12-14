@@ -45,6 +45,26 @@ The address may be:
   Placeholders in tile URL templates are matched case-insensitively. Dimensions such as `{Time}` take the
   dimension's default value; without a default, the layer is refused with the reason.
 - **OGC API - Tiles:** the `WebMercatorQuad` map tileset of a collection is resolved when you add it.
+
+## Identify on WMS layers (GetFeatureInfo)
+
+With the **Identify** tool, a click also queries every visible WMS layer that the capabilities mark as queryable
+(`queryable="1"`) and that offers `GetFeatureInfo`. The answers appear in the identify panel under the layer name,
+with the service and the answer format.
+
+- **Request:** a small north-up map frame of 101 × 101 pixels in EPSG:3857, at the map's current resolution and
+  centred on the clicked point, which is the centre pixel (`I`/`J` = 50, or `X`/`Y` in WMS 1.1.1), with
+  `FEATURE_COUNT=10`. A frame around the point, rather than the whole view, keeps the query correct when the map is
+  rotated or tilted. What counts as a hit (symbol size, tolerance) is decided by the server.
+- **Format:** from those listed in the capabilities, in this order: GeoJSON, GML (including MapServer's
+  `msGMLOutput` and Esri's `FeatureInfoResponse`), plain text, then HTML. GeoJSON and GML become attribute tables;
+  plain text is shown as it is.
+- **HTML answers are shown as plain text:** scripts and styles are removed and the HTML is never inserted into the
+  page.
+- WMS layers added before version 0.32 have no recorded query endpoint. They are queried at their GetMap address,
+  trying GeoJSON and then plain text, and the panel shows the service's error if it refuses. Adding the layer again
+  records the endpoint from the capabilities.
+- The query sends the clicked position (as a map frame) to the service the layer comes from; nothing else.
 - **Vector tiles:** these are listed but not supported yet.
 
 ## Importing data
@@ -113,8 +133,8 @@ endpoint or an internal service through TerraForge.
 
 In single-user mode (desktop application, `AUTH_MODE=none`) local and intranet servers are allowed.
 
-Only the requests you trigger are sent: capabilities, the chosen layer, and the area you choose to download.
-Project data are never sent to a service.
+Only the requests you trigger are sent: capabilities, the chosen layer, the area you choose to download, and the
+clicked point of an identify on a WMS layer. Project data are never sent to a service.
 
 ## Limitations
 
@@ -123,7 +143,7 @@ Project data are never sent to a service.
 - **Not yet supported:**
   - vector tiles (Mapbox Vector Tiles from OGC API - Tiles or WMTS);
   - WMTS grids other than the standard Web Mercator grid;
-  - WMS `GetFeatureInfo`;
+  - `GetFeatureInfo` on WMTS and OGC API - Maps layers, and WMS answers larger than 4 MB;
   - WFS paging (`startIndex`): a single request up to the maximum;
   - authenticated services (HTTP authentication, API keys, signed URLs).
 - **Requests are synchronous:** a slow server keeps the dialog busy until the timeout. The request is not a

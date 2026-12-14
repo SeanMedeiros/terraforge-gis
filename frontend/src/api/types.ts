@@ -168,6 +168,17 @@ export interface IdentifyResult {
   x?: number; y?: number; row?: number; col?: number;
 }
 
+/** Answer of a WMS layer to a GetFeatureInfo query at the identify point. */
+export interface WmsInfoResult {
+  layer_id: string;
+  layer_name: string;
+  service: string;
+  format?: string;
+  features: { layer: string | null; type: string | null; id?: string | number | null; properties: Record<string, unknown> }[];
+  text?: string | null;
+  error?: string;
+}
+
 /* ---------- project state (persisted) ---------- */
 
 export type VectorStyleMode = 'single' | 'categorized' | 'graduated' | 'structural' | 'fault';
@@ -257,6 +268,9 @@ export interface LayerItem {
   service?: {
     url: string; layers?: string; styles?: string; format?: string; attribution?: string; version?: string;
     minzoom?: number; maxzoom?: number; tileSize?: number; bounds?: number[] | null;
+    /** WMS GetFeatureInfo endpoint and formats from the capabilities; null when the layer is not queryable (absent
+     *  for layers added before 0.32: then the GetMap URL is tried). */
+    info?: { url: string; formats: string[] } | null;
     /** Where the layer came from, when added from a service's capabilities. */
     origin?: { kind: string; capabilities: string; layer: string; title?: string | null; api?: string };
   };

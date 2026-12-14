@@ -3,6 +3,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api/client';
+import { queryableWms, queryWmsLayers } from './featureInfo';
 import { effectiveLayers, useStore } from '../store/store';
 import { formatArea, formatLength, geodesicArea, geodesicLength, metersPerPixel } from '../utils/geo';
 import { EDIT_SOURCE, EditController, editorHolder } from './editor';
@@ -180,13 +181,18 @@ export function MapView() {
       const st = useStore.getState();
       if (editing) { await editorHolder.current?.onClick(e); return; }
       if (tool === 'identify') {
-        const ids = effectiveLayers(st.layers).filter((l) => l.effectiveVisible && l.datasetId).map((l) => l.datasetId!) as string[];
-        if (!st.project || !ids.length) return;
+        const visible = effectiveLayers(st.layers).filter((l) => l.effectiveVisible);
+        const ids = visible.filter((l) => l.datasetId).map((l) => l.datasetId!) as string[];
+        const wms = queryableWms(visible);
+        if (!st.project || (!ids.length && !wms.length)) return;
         const tol = metersPerPixel(e.lngLat.lat, map.getZoom()) * 5;
         (map.getSource('ovl-identify') as GeoJSONSource).setData({ type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [e.lngLat.lng, e.lngLat.lat] } }] });
         try {
-          const r = await api.identify(st.project.id, e.lngLat.lng, e.lngLat.lat, tol, ids);
-          st.openDialog('identify', { lon: e.lngLat.lng, lat: e.lngLat.lat, results: r.results });
+          const [r, w] = await Promise.all([
+            ids.length ? api.identify(st.project.id, e.lngLat.lng, e.lngLat.lat, tol, ids) : Promise.resolve({ results: [] }),
+            wms.length ? queryWmsLayers(wms, e.lngLat.lng, e.lngLat.lat, map.getZoom()) : Promise.resolve([]),
+          ]);
+          st.openDialog('identify', { lon: e.lngLat.lng, lat: e.lngLat.lat, results: r.results, wms: w });
           const first = r.results.find((x) => x.kind === 'vector');
           if (first) {
             const layer = effectiveLayers(st.layers).find((l) => l.datasetId === first.dataset_id);
