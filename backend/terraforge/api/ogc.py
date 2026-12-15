@@ -124,6 +124,33 @@ def feature_info(body: FeatureInfoBody):
         raise _fail(exc, 502) from exc
 
 
+class WmtsInfoBody(BaseModel):
+    templates: dict[str, str] = Field(description="Info format → URL template with {z} {x} {y} {i} {j}")
+    z: int = Field(ge=0, le=30)
+    x: int = Field(ge=0)
+    y: int = Field(ge=0)
+    i: int = Field(ge=0, le=4095)
+    j: int = Field(ge=0, le=4095)
+
+    @field_validator("templates")
+    @classmethod
+    def _tpl(cls, v: dict[str, str]) -> dict[str, str]:
+        if not v or len(v) > 50 or any(len(t) > 4000 or not t.startswith(("http://", "https://")) for t in v.values()):
+            raise ValueError("templates must be 1-50 http(s) URL templates")
+        return v
+
+
+@router.post("/api/ogc/wmts-featureinfo")
+def wmts_feature_info(body: WmtsInfoBody):
+    """WMTS GetFeatureInfo at a pixel of a tile. The query point goes to the service the layer comes from."""
+    if body.x >= 2 ** body.z or body.y >= 2 ** body.z:
+        raise HTTPException(422, "Tile outside the zoom level")
+    try:
+        return ogc.wmts_feature_info(body.templates, body.z, body.x, body.y, body.i, body.j)
+    except ogc.OGCError as exc:
+        raise _fail(exc, 502) from exc
+
+
 @router.post("/api/ogc/tiles")
 def tiles(body: TilesBody):
     """Tile URL template of an OGC API - Tiles collection (WebMercatorQuad map tiles)."""

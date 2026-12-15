@@ -6,7 +6,7 @@ Legend:
 - 🟡 partial (limits noted).
 - ⬜ not started.
 
-Last update: 2026-12-15 (session 52: regional terrain correction to 166.7 km).
+Last update: 2026-12-15 (session 54: WMTS GetFeatureInfo in Identify).
 
 ## Phase 0–1 — Environment & architecture
 | Item | Status | Notes |
@@ -57,6 +57,7 @@ Last update: 2026-12-15 (session 52: regional terrain correction to 166.7 km).
 | STAC search and asset import | ✅ | POST/GET search, static catalogs, relative and s3/gs hrefs, size check, HTML/sign-in pages refused; verified on Earth Search (Copernicus DEM tile imported) |
 | Service connection manager (GetCapabilities browser, saved connections, metadata) | ✅ | connections stored in the project; SSRF protection on multi-user servers (`TERRAFORGE_OGC_ALLOW_PRIVATE`) |
 | WMS GetFeatureInfo in Identify (queryable layers; GeoJSON, GML, MapServer/Esri XML, text; HTML shown as plain text; 101 × 101 px frame around the point, rotation-safe) | ✅ | unit tests (request parameters 1.1.1/1.3.0, formats, exceptions, fallback); frame maths (vitest); E2E: identify on a rotated map checks the queried pixel centre |
+| WMTS GetFeatureInfo in Identify (REST FeatureInfo ResourceURL or KVP + InfoFormat; tile and pixel on the Web Mercator grid at the displayed zoom) | ✅ | unit tests (REST and KVP templates, filled requests, format choice); API test (tile range, URL scheme); tile maths vs the slippy-map formula (vitest) |
 | Vector tiles, WFS paging, authenticated services, non-Web-Mercator WMTS grids | ⬜ | see docs/web-services.md |
 | Multiple map views: up to 3 additional views beside the main map, each with its own layer list (order and styles from the main tree), synchronisation linked / same centre / independent (two-way), cursor cross-hair, saved with the project | ✅ | unit tests (sync modes, layer visibility, limit, serialisation); E2E: own layers, linked both ways by dragging, same-centre keeps its scale, independent, cross-hair, restored after reload |
 | Authentication / multi-user | ✅ | accounts, project roles, audit log and sharing (`TERRAFORGE_AUTH_MODE=local`); see Phase 8 and SECURITY.md |

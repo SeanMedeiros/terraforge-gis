@@ -19,20 +19,48 @@ export function featureInfoFrame(lng: number, lat: number, zoom: number, size = 
   return { bbox: [x - half, y - half, x + half, y + half], width: size, height: size, i: c, j: c, res };
 }
 
-/** WMS layers to query: visible, with a known GetFeatureInfo endpoint, or added before endpoints were recorded. */
+/** The tile and the pixel in it under a point, on the Web Mercator tile grid at the zoom MapLibre would display for
+ *  this tile size (clamped to the layer's zoom range); rows count from the north, pixels from the tile's top left. */
+export function wmtsTilePixel(lng: number, lat: number, zoom: number, tileSize = 256, minzoom = 0, maxzoom = 22) {
+  const z = Math.max(minzoom, Math.min(maxzoom, Math.round(zoom + Math.log2(512 / tileSize))));
+  const x = (R * lng * Math.PI) / 180;
+  const y = R * Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360));
+  const world = tileSize * 2 ** z;
+  const wx = ((x + Math.PI * R) / (2 * Math.PI * R)) * world;
+  const wy = ((Math.PI * R - y) / (2 * Math.PI * R)) * world;
+  const n = 2 ** z;
+  const col = Math.min(n - 1, Math.max(0, Math.floor(wx / tileSize)));
+  const row = Math.min(n - 1, Math.max(0, Math.floor(wy / tileSize)));
+  const i = Math.min(tileSize - 1, Math.max(0, Math.floor(wx - col * tileSize)));
+  const j = Math.min(tileSize - 1, Math.max(0, Math.floor(wy - row * tileSize)));
+  return { z, x: col, y: row, i, j };
+}
+
+const isWmtsInfo = (info: unknown): info is { kind: 'wmts'; templates: Record<string, string> } =>
+  !!info && (info as { kind?: string }).kind === 'wmts';
+
+/** Layers to query: visible WMS layers with a known GetFeatureInfo endpoint (or added before endpoints were recorded),
+ *  and visible WMTS layers whose capabilities offer GetFeatureInfo. */
 export function queryableWms(layers: (LayerItem & { effectiveVisible?: boolean })[]): LayerItem[] {
-  return layers.filter((l) => l.kind === 'wms' && l.effectiveVisible !== false && l.service?.layers && l.service.info !== null);
+  return layers.filter((l) => l.effectiveVisible !== false && (
+    (l.kind === 'wms' && l.service?.layers && l.service.info !== null) || (l.kind === 'xyz' && isWmtsInfo(l.service?.info))));
 }
 
 export async function queryWmsLayers(layers: LayerItem[], lng: number, lat: number, zoom: number): Promise<WmsInfoResult[]> {
   const f = featureInfoFrame(lng, lat, zoom);
   return Promise.all(layers.map(async (l): Promise<WmsInfoResult> => {
     const s = l.service!;
-    const base = { layer_id: l.id, layer_name: l.name, service: s.origin?.title || new URL(s.url, window.location.href).host };
+    const base = { layer_id: l.id, layer_name: l.name, service: s.origin?.title || new URL(s.url, window.location.href).host,
+      protocol: isWmtsInfo(s.info) ? 'WMTS' : 'WMS' };
     try {
+      if (isWmtsInfo(s.info)) {
+        const t = wmtsTilePixel(lng, lat, zoom, s.tileSize ?? 256, s.minzoom ?? 0, s.maxzoom ?? 22);
+        const r = await api.ogcWmtsFeatureInfo({ templates: s.info.templates, ...t });
+        return { ...base, format: r.format, features: r.features, text: r.text };
+      }
       const r = await api.ogcFeatureInfo({
-        url: s.info?.url ?? s.url, version: s.version === '1.1.1' ? '1.1.1' : '1.3.0', layers: s.layers, styles: s.styles ?? '',
-        bbox: f.bbox, width: f.width, height: f.height, i: f.i, j: f.j, formats: s.info?.formats?.length ? s.info.formats : null,
+        url: (s.info as { url?: string } | undefined)?.url ?? s.url, version: s.version === '1.1.1' ? '1.1.1' : '1.3.0', layers: s.layers, styles: s.styles ?? '',
+        bbox: f.bbox, width: f.width, height: f.height, i: f.i, j: f.j, formats: (s.info as { formats?: string[] } | undefined)?.formats?.length ? (s.info as { formats: string[] }).formats : null,
       });
       return { ...base, format: r.format, features: r.features, text: r.text };
     } catch (e) {

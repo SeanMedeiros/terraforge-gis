@@ -31,7 +31,7 @@ export function IdentifyPanel({ payload, onClose }: { payload: { lon: number; la
         ))}
         {wms.map((w) => (
           <div key={w.layer_id} className="identify-item" data-testid="identify-wms">
-            <div className="small"><strong>{w.layer_name}</strong> <span className="muted">· WMS {w.service}{w.format ? ` · ${w.format}` : ''}</span></div>
+            <div className="small"><strong>{w.layer_name}</strong> <span className="muted">· {w.protocol ?? 'WMS'} {w.service}{w.format ? ` · ${w.format}` : ''}</span></div>
             {w.error ? <p className="small error-text" data-testid="identify-wms-error">The service did not answer the query: {w.error}</p>
               : !w.features.length && !w.text ? <p className="muted small">No features at this point.</p> : null}
             {w.features.map((f, k) => (

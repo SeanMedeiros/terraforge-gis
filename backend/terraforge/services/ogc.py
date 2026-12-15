@@ -502,21 +502,62 @@ def _zoom_template(zooms: dict[int, str]) -> str | None:
     return prefix + "{z}"
 
 
+def _wmts_info(lyr_el, ident, style, tset, ztpl, dims, tile_fmt, kvp_info_url) -> dict | None:
+    """GetFeatureInfo templates of a WMTS layer, one per info format, with {z} {x} {y} (tile) and {i} {j} (pixel in
+    the tile) placeholders: from FeatureInfo ResourceURLs (REST) or the KVP GetFeatureInfo operation + the layer's
+    InfoFormat list."""
+    values = {"tilematrixset": tset, "style": style or "", "tilematrix": ztpl, "tilerow": "{y}", "tilecol": "{x}",
+              "i": "{i}", "j": "{j}", **{(d or "").lower(): v or "" for d, v in dims.items()}}
+    templates: dict[str, str] = {}
+    for r in _children(lyr_el, "ResourceURL"):
+        if r.attrib.get("resourceType", "").lower() != "featureinfo" or not r.attrib.get("template"):
+            continue
+        t = re.sub(r"\{(\w+)\}", lambda m: values.get(m.group(1).lower(), m.group(0)), r.attrib["template"])
+        if any(p not in ("x", "y", "z", "i", "j") for p in re.findall(r"\{(\w+)\}", t)):
+            continue
+        templates[r.attrib.get("format") or "text/plain"] = t
+    if not templates and kvp_info_url:
+        for f in [x.text.strip() for x in _children(lyr_el, "InfoFormat") if x.text]:
+            base = with_params(kvp_info_url, {"SERVICE": "WMTS", "REQUEST": "GetFeatureInfo", "VERSION": "1.0.0",
+                                              "LAYER": ident, "STYLE": style or "", "FORMAT": tile_fmt or "image/png",
+                                              "TILEMATRIXSET": tset, "INFOFORMAT": f, **{d: v for d, v in dims.items() if v}})
+            templates[f] = base + f"&TILEMATRIX={ztpl}&TILEROW={{y}}&TILECOL={{x}}&J={{j}}&I={{i}}"
+    return {"kind": "wmts", "templates": templates} if templates else None
+
+
+def wmts_feature_info(templates: dict[str, str], z: int, x: int, y: int, i: int, j: int) -> dict:
+    """WMTS GetFeatureInfo at pixel (i, j) of tile (z, x, y): the preferred format's template filled in and fetched."""
+    if not templates:
+        raise OGCError("The layer offers no feature-info request")
+    fmt = _info_formats(list(templates))[0]
+    url = templates[fmt]
+    for k, v in {"z": z, "x": x, "y": y, "i": i, "j": j}.items():
+        url = url.replace("{" + k + "}", str(int(v)))
+    if re.search(r"\{\w+\}", url):
+        raise OGCError("The feature-info template has unfilled placeholders")
+    r = fetch(url, limit=INFO_LIMIT)
+    return {"format": fmt, "url": r.url, **parse_feature_info(r.content, r.content_type, fmt)}
+
+
 def parse_wmts(root: ET.Element, url: str) -> Service:
     sid = _child(root, "ServiceIdentification")
     s = Service("wmts", strip_ogc_params(url), root.attrib.get("version", "1.0.0"), _text(sid, "Title"),
                 _text(sid, "Abstract"), provider=_text(_child(root, "ServiceProvider"), "ProviderName"),
                 access_constraints=_text(sid, "AccessConstraints"), fees=_text(sid, "Fees"))
     kvp_url = None
+    kvp_info_url = None
     for op in _children(_child(root, "OperationsMetadata"), "Operation"):
-        if op.attrib.get("name") == "GetTile":
+        if op.attrib.get("name") in ("GetTile", "GetFeatureInfo"):
             http = _child(op, "DCP", "HTTP")
             for get in (list(http) if http is not None else []):
                 if _ln(get.tag) != "Get":
                     continue
                 enc = [v.text for v in get.iter() if _ln(v.tag) == "Value" and v.text]
                 if not enc or "KVP" in enc:
-                    kvp_url = _href(get)
+                    if op.attrib.get("name") == "GetTile":
+                        kvp_url = _href(get)
+                    else:
+                        kvp_info_url = _href(get)
     contents = _child(root, "Contents")
     sets = {_text(t, "Identifier"): t for t in _children(contents, "TileMatrixSet")}
     for lyr_el in _children(contents, "Layer"):
@@ -575,6 +616,9 @@ def parse_wmts(root: ET.Element, url: str) -> Service:
                 continue
             lyr.add = {"kind": "xyz", "url": tile_url, "minzoom": min(zooms), "maxzoom": max(zooms), "tileSize": size,
                        "bounds": bbox, "tile_matrix_set": tset}
+            info = _wmts_info(lyr_el, ident, style, tset, ztpl, dims, fmt, kvp_info_url)
+            if info:
+                lyr.add["info"] = info
             break
         if lyr.add is None:
             lyr.unsupported = reason

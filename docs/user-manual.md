@@ -88,8 +88,8 @@ limitations: [web-services.md](web-services.md).
 
 ## 5. Inspecting
 
-- **Identify** (i): click to list attributes of visible vector features and raster pixel values. Visible WMS layers
-  that the service marks as queryable are asked too (WMS `GetFeatureInfo`); their answers appear under the layer
+- **Identify** (i): click to list attributes of visible vector features and raster pixel values. Visible WMS and WMTS layers
+  that the service marks as queryable are asked too (`GetFeatureInfo`); their answers appear under the layer
   name. This sends the clicked point to that service.
 - **Select**: click, Shift+click or drag a box on the **active** layer. Selections are highlighted on the map and in the attribute table.
 - **Attribute table**:

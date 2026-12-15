@@ -173,6 +173,8 @@ export interface WmsInfoResult {
   layer_id: string;
   layer_name: string;
   service: string;
+  /** WMS or WMTS */
+  protocol?: string;
   format?: string;
   features: { layer: string | null; type: string | null; id?: string | number | null; properties: Record<string, unknown> }[];
   text?: string | null;
@@ -268,9 +270,10 @@ export interface LayerItem {
   service?: {
     url: string; layers?: string; styles?: string; format?: string; attribution?: string; version?: string;
     minzoom?: number; maxzoom?: number; tileSize?: number; bounds?: number[] | null;
-    /** WMS GetFeatureInfo endpoint and formats from the capabilities; null when the layer is not queryable (absent
-     *  for layers added before 0.32: then the GetMap URL is tried). */
-    info?: { url: string; formats: string[] } | null;
+    /** Feature-info request from the capabilities: WMS GetFeatureInfo endpoint and formats, or WMTS GetFeatureInfo
+     *  URL templates per format ({z} {x} {y} tile, {i} {j} pixel); null when the layer is not queryable (absent for
+     *  WMS layers added before 0.32: then the GetMap URL is tried). */
+    info?: { url: string; formats: string[] } | { kind: 'wmts'; templates: Record<string, string> } | null;
     /** Where the layer came from, when added from a service's capabilities. */
     origin?: { kind: string; capabilities: string; layer: string; title?: string | null; api?: string };
   };

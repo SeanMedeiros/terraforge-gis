@@ -39,7 +39,7 @@
 - **Map canvas**: pan, zoom, rotation, north arrow, scale bar, editable scale (1:N), cursor coordinates in decimal degrees, DMS or any EPSG CRS, previous/next extent history, spatial bookmarks.
 - **Layers**: a tree with groups, drag-and-drop ordering, visibility, opacity and rename. Vector symbology can be single symbol, categorized or graduated. Raster rendering can be pseudocolor with 15 ramps and a 2–98 % or min–max stretch, or an RGB composite. You can also filter by attribute, and view metadata, statistics, histograms and provenance.
 - **Tiles**: Mapbox Vector Tiles straight from PostGIS, and raster XYZ tiles rendered from Cloud-Optimized GeoTIFFs with explicit overview selection.
-- **Identify** (vector attributes, raster pixel values and WMS `GetFeatureInfo`), **select** (click, Shift+click, box), **attribute table** (paging, sorting, filtering, selection sync, zoom to selection).
+- **Identify** (vector attributes, raster pixel values and WMS/WMTS `GetFeatureInfo`), **select** (click, Shift+click, box), **attribute table** (paging, sorting, filtering, selection sync, zoom to selection).
 - **Measurement**: geodesic distance and area on the WGS 84 ellipsoid (Karney's algorithms).
 - **Vector editing**: create points, lines and polygons; drag vertices, insert and delete them; snap to vertices; delete features; edit typed attributes; add fields; undo and redo.
   - Geometry validity and geometry type are checked on the server.
@@ -209,8 +209,8 @@ Details: [docs/installation.md](docs/installation.md) · Development: [docs/deve
 
 | Suite | Command | Count |
 |---|---|---|
-| Backend (real PostGIS) | `cd backend && pytest` | 443 |
-| Frontend unit | `cd frontend && npm test` | 95 |
+| Backend (real PostGIS) | `cd backend && pytest` | 445 |
+| Frontend unit | `cd frontend && npm test` | 98 |
 | Browser end-to-end | `pytest e2e/` (server running; the multi-user test starts its own) | 24 workflows (GIS core, multiple map views, web services (OGC), geology, layouts, drillholes, downhole logs, drillhole editing, compositing, grade statistics, variography, block models, cross-sections, magnetics, magnetic levelling, micro-levelling and IGRF removal, gravity, resistivity/IP, radiometrics, seismic, electromagnetics, 3-D model, point clouds, raster tools, multi-user accounts and sharing); fails on any CSP violation |
 
 The scientific tests check numbers, not just that code runs. Examples:

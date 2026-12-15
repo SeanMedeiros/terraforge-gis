@@ -88,6 +88,8 @@ export const api = {
   ogcInspect: (url: string, kind: OgcKind = 'auto') => req<OgcService>('POST', '/api/ogc/inspect', { url, kind }),
   ogcFeatureInfo: (body: Record<string, unknown>) =>
     req<{ format: string; url: string; features: WmsInfoResult['features']; text: string | null }>('POST', '/api/ogc/featureinfo', body),
+  ogcWmtsFeatureInfo: (body: Record<string, unknown>) =>
+    req<{ format: string; url: string; features: WmsInfoResult['features']; text: string | null }>('POST', '/api/ogc/wmts-featureinfo', body),
   ogcTiles: (tilesetsUrl: string) => req<Record<string, unknown> & { kind: 'xyz'; url: string }>('POST', '/api/ogc/tiles', { tilesets_url: tilesetsUrl }),
   stacSearch: (body: Record<string, unknown>) => req<StacSearchResult>('POST', '/api/ogc/stac/search', body),
   ogcImport: (projectId: string, body: Record<string, unknown>) =>

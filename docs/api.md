@@ -81,10 +81,13 @@ State-changing cookie requests must come from the same origin.
 
 ## Web services (OGC, STAC)
 - `POST /api/ogc/inspect`: `{url, kind: auto|wms|wmts|wfs|ogcapi|stac}` → the service and its layers (see
-  [web-services.md](web-services.md)). A queryable WMS layer's `add.info` holds the GetFeatureInfo URL and formats.
+  [web-services.md](web-services.md)). A queryable WMS layer's `add.info` holds the GetFeatureInfo URL and formats; a WMTS layer's holds URL templates per
+  format.
 - `POST /api/ogc/featureinfo`: `{url, version, layers, styles, bbox (EPSG:3857), width, height, i, j, formats,
   feature_count}` → `{format, url, features: [{layer, type, id, properties}], text}`. 502 with the service's message
   when it refuses.
+- `POST /api/ogc/wmts-featureinfo`: `{templates: {format: URL with {z} {x} {y} {i} {j}}, z, x, y, i, j}` → the same
+  answer shape; the preferred format's template is filled in (a WMTS layer's `add.info.templates`).
 - `POST /api/ogc/tiles`, `POST /api/ogc/stac/search`, `POST /api/projects/{id}/ogc/import`.
 
 ## CRS

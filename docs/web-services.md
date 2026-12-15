@@ -46,7 +46,7 @@ The address may be:
   dimension's default value; without a default, the layer is refused with the reason.
 - **OGC API - Tiles:** the `WebMercatorQuad` map tileset of a collection is resolved when you add it.
 
-## Identify on WMS layers (GetFeatureInfo)
+## Identify on WMS and WMTS layers (GetFeatureInfo)
 
 With the **Identify** tool, a click also queries every visible WMS layer that the capabilities mark as queryable
 (`queryable="1"`) and that offers `GetFeatureInfo`. The answers appear in the identify panel under the layer name,
@@ -65,6 +65,19 @@ with the service and the answer format.
   trying GeoJSON and then plain text, and the panel shows the service's error if it refuses. Adding the layer again
   records the endpoint from the capabilities.
 - The query sends the clicked position (as a map frame) to the service the layer comes from; nothing else.
+
+### WMTS layers
+
+WMTS layers that offer `GetFeatureInfo` are queried too, in either of the standard's two forms:
+
+- **REST:** a `ResourceURL` with `resourceType="FeatureInfo"`, one per format.
+- **KVP:** the `GetFeatureInfo` operation in `OperationsMetadata` plus the layer's `InfoFormat` list.
+
+The request names the tile and the pixel inside it (`TileMatrix`, `TileRow`, `TileCol`, `I`, `J`). They are computed
+on the Web Mercator tile grid at the zoom level MapLibre displays for that tile size, clamped to the layer's zoom
+range. The format is chosen as for WMS, and the answers are read the same way.
+
+OGC API - Maps has no standard feature-info request, so its layers are not queried.
 - **Vector tiles:** these are listed but not supported yet.
 
 ## Importing data
@@ -143,7 +156,7 @@ clicked point of an identify on a WMS layer. Project data are never sent to a se
 - **Not yet supported:**
   - vector tiles (Mapbox Vector Tiles from OGC API - Tiles or WMTS);
   - WMTS grids other than the standard Web Mercator grid;
-  - `GetFeatureInfo` on WMTS and OGC API - Maps layers, and WMS answers larger than 4 MB;
+  - feature info on OGC API - Maps layers (the standard defines none), and feature-info answers larger than 4 MB;
   - WFS paging (`startIndex`): a single request up to the maximum;
   - authenticated services (HTTP authentication, API keys, signed URLs).
 - **Requests are synchronous:** a slow server keeps the dialog busy until the timeout. The request is not a

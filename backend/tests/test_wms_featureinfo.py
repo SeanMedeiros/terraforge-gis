@@ -60,6 +60,27 @@ EXC = """<?xml version="1.0"?><ServiceExceptionReport version="1.3.0" xmlns="htt
 <ServiceException code="LayerNotQueryable">Layer geo:image is not queryable</ServiceException></ServiceExceptionReport>"""
 
 
+GFI_OP = (' <ows:Operation name="GetFeatureInfo"><ows:DCP><ows:HTTP><ows:Get xlink:href="{base}/wmts-kvp?">'
+          '<ows:Constraint name="GetEncoding"><ows:AllowedValues><ows:Value>KVP</ows:Value></ows:AllowedValues>'
+          '</ows:Constraint></ows:Get></ows:HTTP></ows:DCP></ows:Operation>\n')
+REST_INFO = ('\n   <ResourceURL format="application/json" resourceType="FeatureInfo" template="{base}/rest-info/'
+             '{{Style}}/{{TileMatrixSet}}/{{TileMatrix}}/{{TileRow}}/{{TileCol}}/{{J}}/{{I}}.json"/>')
+
+
+def _wmts_caps(base: str) -> str:
+    """The synthetic WMTS of test_ogc, plus FeatureInfo: a REST ResourceURL on 'hillshade', KVP + InfoFormat on 'tmi'."""
+    from tests.test_ogc import _wmts
+
+    caps = _wmts(base)
+    caps = caps.replace("<ows:OperationsMetadata>", "<ows:OperationsMetadata>\n" + GFI_OP.format(base=base), 1)
+    tile = f"{base}/tiles/hillshade/{{Style}}/{{TileMatrixSet}}/{{TileMatrix}}/{{TileRow}}/{{TileCol}}.png\"/>"
+    assert tile in caps
+    caps = caps.replace(tile, tile + REST_INFO.format(base=base), 1)
+    caps = caps.replace("<Format>image/jpeg</Format>", "<Format>image/jpeg</Format><InfoFormat>text/html</InfoFormat>"
+                        "<InfoFormat>application/vnd.ogc.gml</InfoFormat>", 1)
+    return caps
+
+
 class Handler(BaseHTTPRequestHandler):
     base = ""
     log: ClassVar[list[dict]] = []
@@ -80,6 +101,14 @@ class Handler(BaseHTTPRequestHandler):
         q = {k.upper(): v for k, v in parse_qsl(u.query)}
         if u.path == "/wms":
             return self._send(CAPS.replace("{base}", Handler.base), "text/xml")
+        if u.path == "/wmts":
+            return self._send(_wmts_caps(Handler.base), "text/xml")
+        if u.path.startswith("/rest-info/"):
+            Handler.log.append({"PATH": u.path})
+            return self._send(json.dumps(GEOJSON), "application/json")
+        if u.path == "/wmts-kvp" and q.get("REQUEST") == "GetFeatureInfo":
+            Handler.log.append(q)
+            return self._send(GML2, "application/vnd.ogc.gml")
         if u.path == "/info":
             Handler.log.append(q)
             fmt = q.get("INFO_FORMAT", "")
@@ -182,3 +211,34 @@ def test_api(client, server):
     assert client.post("/api/ogc/featureinfo", json={**body, "i": 101}).status_code == 422
     assert client.post("/api/ogc/featureinfo", json={**body, "bbox": [0, 0, -1, 1]}).status_code == 422
     assert client.post("/api/ogc/featureinfo", json={**body, "layers": "geo:image"}).status_code == 502
+
+
+def test_wmts_rest_and_kvp_feature_info(server):
+    s = ogc.inspect_service(f"{server}/wmts", "wmts")
+    layers = {lyr.id: lyr for lyr in s.layers}
+    rest = layers["hillshade"].add["info"]
+    assert rest == {"kind": "wmts", "templates": {
+        "application/json": f"{server}/rest-info/grey/GoogleMapsCompatible/{{z}}/{{y}}/{{x}}/{{j}}/{{i}}.json"}}
+    kvp = layers["tmi"].add["info"]["templates"]
+    assert set(kvp) == {"text/html", "application/vnd.ogc.gml"}
+    assert kvp["application/vnd.ogc.gml"].endswith("&TILEMATRIX=EPSG:3857:{z}&TILEROW={y}&TILECOL={x}&J={j}&I={i}")
+    Handler.log.clear()
+    r = ogc.wmts_feature_info(rest["templates"], 12, 1500, 2300, 17, 201)
+    assert r["features"][0]["properties"]["UNIT"] == "Granito Serra"
+    assert Handler.log[-1]["PATH"] == "/rest-info/grey/GoogleMapsCompatible/12/2300/1500/201/17.json"
+    r = ogc.wmts_feature_info(kvp, 5, 11, 17, 3, 4)  # GML preferred over HTML
+    assert r["format"] == "application/vnd.ogc.gml" and r["features"][0]["properties"]["AGE_MA"] == "612.5"
+    q = Handler.log[-1]
+    assert (q["REQUEST"], q["LAYER"], q["INFOFORMAT"], q["TILEMATRIXSET"]) == (
+        "GetFeatureInfo", "tmi", "application/vnd.ogc.gml", "EPSG3857Prefixed")
+    assert (q["TILEMATRIX"], q["TILEROW"], q["TILECOL"], q["I"], q["J"]) == ("EPSG:3857:5", "17", "11", "3", "4")
+
+
+def test_wmts_api(client, server):
+    tpl = {"application/json": f"{server}/rest-info/a/b/{{z}}/{{y}}/{{x}}/{{j}}/{{i}}.json"}
+    r = client.post("/api/ogc/wmts-featureinfo", json={"templates": tpl, "z": 3, "x": 2, "y": 5, "i": 1, "j": 2})
+    assert r.status_code == 200 and r.json()["features"][0]["id"] == "units.12"
+    bad_tile = {"templates": tpl, "z": 3, "x": 8, "y": 5, "i": 1, "j": 2}  # column outside zoom 3
+    assert client.post("/api/ogc/wmts-featureinfo", json=bad_tile).status_code == 422
+    bad_url = {"templates": {"a": "file:///etc/passwd"}, "z": 0, "x": 0, "y": 0, "i": 0, "j": 0}
+    assert client.post("/api/ogc/wmts-featureinfo", json=bad_url).status_code == 422
