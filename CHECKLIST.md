@@ -6,7 +6,7 @@ Legend:
 - 🟡 partial (limits noted).
 - ⬜ not started.
 
-Last update: 2026-12-14 (session 50: spherical-cap Bouguer correction, Bullard B).
+Last update: 2026-12-15 (session 52: regional terrain correction to 166.7 km).
 
 ## Phase 0–1 — Environment & architecture
 | Item | Status | Notes |
@@ -186,7 +186,8 @@ Last update: 2026-12-14 (session 50: spherical-cap Bouguer correction, Bullard B
 | `gravity.reduce` → station layer with every term, registered for gridding | ✅ | synthetic model recovered to 0.026 mGal |
 | Gravity UI (registration, reduction, summary), demo (CBA grid + section profile) | ☑️ | E2E |
 | Spherical-cap Bouguer correction (slab + Bullard B, 166.735 km arc; exact integral of the shell segment) with the terrain correction measured from the sphere | ✅ | complete shell vs closed form (10⁻¹⁰); thin-layer limit S/2R; sign change between 4100 and 4200 m (Argast et al. 2009); table interpolation < 10⁻⁶ mGal; API test (Bullard B field, consistency of terms) |
-| Bullard B for marine/airborne layers, terrain correction beyond 20 km, Earth tides (Longman), indirect effect | ⬜ | |
+| Regional terrain correction to 166.735 km with the spherical cap (radial line masses on the sphere from a regional terrain model; edge and near cells subdivided; coverage check) | ✅ | line mass vs quadrature (10⁻¹⁰); uniform ring vs exact shell segment within 0.5 % (above/below, 5 or 20 km to 166.7 km); far layer below the horizon (negative); local prisms vs regional columns for a hill within 1 %; API test (sum of zones, one station recomputed, coverage warning) |
+| Bullard B for marine/airborne layers, Earth tides (Longman), indirect effect | ⬜ | |
 | Engine selection and licence audit (SimPEG 0.26 MIT + discretize/pymatsolver/geoana MIT, libdlf BSD-3) | ✅ | pyGIMLi (Apache-2.0) evaluated, not used |
 | ERT import (unified format, A/B/M/N position tables), explicit georeferencing, elevations from file/DEM/flat, electrode map layer | ✅ | |
 | Geometric factor (Wenner, dipole–dipole, Schlumberger, pole arrays), Edwards median depth | ✅ | closed forms; Edwards table 0.519 / 0.416 / 0.867 |

@@ -86,6 +86,38 @@ LaFehr 1991), with R = 6 371 008.77 m (GRS80 mean radius) and α = S/R. The outp
   at most 10⁻⁵ mGal.
 - **Marine and airborne surveys** need the layered forms of Argast et al. (2009); they are not implemented.
 
+### Regional terrain zone (to 166.7 km)
+
+With the spherical cap, an optional **regional terrain model** (`tc_regional_dem_id`) extends the terrain
+correction from the outer radius to an arc of 166.735 km (`tc_regional_radius`), as Hinze et al. (2005) do. It is
+meant for a coarse model, e.g. 30 arc seconds (about 1 km).
+
+- **Geometry on the sphere.** At these distances flat prisms no longer work: at 166 km the sphere is 2.2 km below
+  the station's horizontal, and each column's vertical is tilted by 1.5°. Each regional cell is a line mass along its
+  own radial direction, from the station's sphere (R + h_s) to the terrain (R + h). It is an excess where the terrain
+  is higher and a deficit where it is lower, with linear density ρ × cell area (R = 6 371 008.77 m).
+  - The attraction of a straight segment has a closed form; only its component toward the Earth's centre is used.
+  - The correction is minus that attraction. Terrain far beyond the horizon can be higher than the station and still
+    lie below its horizontal, so this term can be **negative**.
+- **Edges.** Cells crossing the outer radius or the regional radius, and cells near the station, are split into
+  9 × 9 sub-cells selected by their own centres. Without this, the cells straddling the zone edges gave errors of
+  1–4 % on a uniform ring.
+- **Input.** Any raster: models in longitude/latitude are read as they are (only the part within reach of the
+  stations); others are resampled to longitude/latitude (cell averages). The share of each station's radius the model
+  covers is checked, and a warning names the shortest reach.
+- **Output:** `tc_regional_mgal`, included in `tc_mgal` and the complete Bouguer anomaly.
+- **Checks:**
+  - a line mass matches numerical quadrature (10⁻¹⁰);
+  - a uniform layer over the whole ring (5–166.7 km and 20–166.7 km; layers above and below the station;
+    0.02°–0.05° cells) matches the exact shell-segment integral within 0.5 %;
+  - a layer only beyond 60 km, 200 m higher than the station, gives a negative correction, matching the shell
+    integral;
+  - a Gaussian hill about 6.5 km away gives the same correction (within 1 %; 0.0979 and 0.0983 mGal) as local
+    prisms from a projected DEM and as regional columns from a longitude/latitude grid;
+  - the API test checks that `tc_mgal` = local + regional for every station, and recomputes one station directly.
+- The zones meet at the outer radius judged by cell centres on each side (local blocks, regional sub-cells), so a
+  thin ring there can be counted twice or missed; with sub-cells of 0.1–0.2 km this is small.
+
 ### Terrain correction
 
 Each DEM cell inside the correction radius is a prism. Its horizontal extent is the cell; vertically it spans
@@ -156,9 +188,10 @@ earlier versions should be recomputed.
 
 ## Limitations
 
-- The terrain correction is limited to 20 km, with flat-topped vertical prisms whose heights include the curvature
-  drop (not spherical prisms or tesseroids). With the spherical cap, terrain between 20 and 166.7 km is represented
-  only by the cap's uniform layer at the station height (Hinze et al. 2005 correct it to 166.7 km).
+- The local terrain correction is limited to 20 km, with flat-topped vertical prisms whose heights include the
+  curvature drop (not spherical prisms or tesseroids). Beyond it, the regional zone (spherical cap only) uses radial
+  line masses, not tesseroids; without a regional model, terrain from the outer radius to 166.7 km is represented
+  only by the cap's uniform layer at the station height.
 - The spherical cap is for land stations; the marine and airborne cases (layers of water or air, Argast et al.
   2009) are not implemented.
 - Relief finer than the DEM cell (a cliff, a road cut, a building next to the station) is not represented; the

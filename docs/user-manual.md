@@ -368,6 +368,9 @@ the traverse lines: see [scientific/magnetics.md](scientific/magnetics.md).
    - choose the **Bouguer** geometry: infinite slab (default) or spherical cap (slab + Bullard B, Hinze et al.
      2005). With the cap, the output has a `bullard_b_mgal` field and the terrain correction is measured from the
      sphere through each station;
+   - with the cap and a local DEM, optionally choose a **regional terrain** model (e.g. 30 arc seconds, any CRS) to
+     carry the terrain correction from the outer radius to 166.7 km; its part is in `tc_regional_mgal`. A warning
+     says if the model does not reach 166.7 km from every station;
    - optionally choose a DEM for the **terrain correction**, with the inner and outer zone radii. Around each
      station the DEM is re-gridded finely (near zone) and distant terrain is lowered for the Earth's curvature;
      both can be turned off (`tc_near_subdivision` = 1, `tc_curvature` off) to compare with older results.

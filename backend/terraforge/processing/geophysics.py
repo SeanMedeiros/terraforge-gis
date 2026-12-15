@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import uuid
 from typing import ClassVar, Literal
 
@@ -502,6 +503,10 @@ class GravityReduceParams(BaseModel):
         "slab", description="Bouguer correction: infinite slab, or spherical cap of 166.735 km arc (slab + Bullard B, "
                             "Hinze et al. 2005). With the cap, the terrain correction is measured from the sphere "
                             "through the station")
+    tc_regional_dem_id: str | None = Field(None, description="Regional terrain model for the terrain correction beyond the "
+                                                             "outer radius (spherical cap only), e.g. a 30-arc-second DEM")
+    tc_regional_radius: float = Field(166735.0, gt=0, le=166735.0, description="Regional zone outer arc distance (m); "
+                                                                               "Hinze et al. 2005 use 166.735 km")
     output_name: str | None = None
 
 
@@ -519,8 +524,8 @@ class GravityReduceOp(Operation):
         "Hinze, W.J. et al. (2005). New standards for reducing gravity data: the North American gravity database. Geophysics 70(4), J25-J32.",
         "Bullard, E.C. (1936). Gravity measurements in East Africa. Phil. Trans. R. Soc. London A 235, 445-531.",
         "LaFehr, T.R. (1991). An exact solution for the gravity curvature (Bullard B) correction. Geophysics 56(8), 1179-1184.",
-        "Argast, D., Bacchin, M., Tracey, R. (2009). An extension of the closed-form solution for the gravity curvature "
-        "(Bullard B) correction in the marine and airborne cases. ASEG Extended Abstracts 2009, 1-6.",
+        ("Argast, D., Bacchin, M., Tracey, R. (2009). An extension of the closed-form solution for the gravity curvature "
+         "(Bullard B) correction in the marine and airborne cases. ASEG Extended Abstracts 2009, 1-6."),
         "Nagy, D. (1966). The gravitational attraction of a right rectangular prism. Geophysics 31(2), 362-371.",
     ]
     limitations = [
@@ -548,7 +553,86 @@ class GravityReduceOp(Operation):
         w = []
         if params.terrain_dem_id is None:
             w.append("No DEM: only the simple Bouguer anomaly is computed (no terrain correction).")
+        if params.tc_regional_dem_id:
+            if params.bouguer_geometry != "spherical_cap":
+                raise OperationValidationError("A regional terrain zone goes with the spherical-cap Bouguer correction "
+                                               "(Hinze et al. 2005); choose the spherical cap")
+            if params.terrain_dem_id is None:
+                raise OperationValidationError("The regional terrain zone starts at the outer radius: give a local DEM "
+                                               "for the zones inside it")
+            if params.tc_regional_radius <= params.tc_outer_radius:
+                raise OperationValidationError("The regional radius must exceed the outer radius")
         return w
+
+    MAX_REGIONAL_CELLS = 25_000_000
+
+    def _regional(self, ctx, params, ds, gdf, elev, info) -> np.ndarray:
+        """Regional zone (outer radius -> regional radius) from a terrain model in geographic coordinates (other CRSs
+        are resampled to longitude/latitude at about their own resolution)."""
+        from rasterio.warp import Resampling, calculate_default_transform, reproject
+        from rasterio.windows import from_bounds
+
+        from ..geophysics import gravity as gr
+        from ..services.crs_service import transformer
+
+        rdem = ctx.db.get(Dataset, uuid.UUID(params.tc_regional_dem_id))
+        if rdem is None or rdem.kind != "raster" or rdem.project_id != ctx.project.id:
+            raise OperationValidationError("Regional terrain model not found in this project")
+        sx = np.array([p.x for p in gdf.geometry])
+        sy = np.array([p.y for p in gdf.geometry])
+        lon, lat = (np.asarray(a) for a in transformer(CRS.from_wkt(ds.crs_wkt), CRS.from_epsg(4326)).transform(sx, sy))
+        ok = np.isfinite(elev) & np.isfinite(lon) & np.isfinite(lat)
+        rdeg = params.tc_regional_radius / 111000.0 * 1.1
+        lat_pad = rdeg
+        lon_pad = rdeg / max(0.05, math.cos(math.radians(min(89.0, float(np.nanmax(np.abs(lat[ok])))))))
+        bounds = (float(np.nanmin(lon[ok])) - lon_pad, float(np.nanmin(lat[ok])) - lat_pad,
+                  float(np.nanmax(lon[ok])) + lon_pad, float(np.nanmax(lat[ok])) + lat_pad)
+        with rasterio.open(abs_from_data(rdem.storage_path)) as src:
+            rcrs = CRS.from_wkt(src.crs.to_wkt())
+            if rcrs.is_geographic:
+                b = tuple(transformer(CRS.from_epsg(4326), rcrs).transform_bounds(*bounds)) if rcrs != CRS.from_epsg(4326) \
+                    else bounds
+                win = from_bounds(*b, transform=src.transform).round_offsets().round_lengths()
+                win = win.intersection(rasterio.windows.Window(0, 0, src.width, src.height))
+                if win.width * win.height > self.MAX_REGIONAL_CELLS:
+                    raise OperationValidationError("The regional terrain model is too fine for this area: resample it "
+                                                   "to 30 arc seconds (about 1 km) or coarser")
+                z = src.read(1, window=win, masked=True).astype("float64").filled(np.nan)
+                t = src.window_transform(win)
+                if abs(t.b) > 1e-12 or abs(t.d) > 1e-12:
+                    raise OperationValidationError("Rotated regional grids are not supported")
+                west, north, dlon, dlat = t.c, t.f, t.a, -t.e
+            else:
+                tr, w, h = calculate_default_transform(src.crs, "EPSG:4326", src.width, src.height, *src.bounds)
+                if w * h > self.MAX_REGIONAL_CELLS:
+                    raise OperationValidationError("The regional terrain model is too large: resample it to about 1 km")
+                z = np.full((h, w), np.nan)
+                reproject(rasterio.band(src, 1), z, dst_transform=tr, dst_crs="EPSG:4326", dst_nodata=np.nan,
+                          resampling=Resampling.average)
+                west, north, dlon, dlat = tr.c, tr.f, tr.a, -tr.e
+                ctx.warnings.append("The regional terrain model was resampled to longitude/latitude (cell averages).")
+        ny, nx = z.shape
+        # coverage: how far the model reaches from each station (to its nearest edge)
+        east, south = west + nx * dlon, north - ny * dlat
+        reach_lat = np.minimum(north - lat[ok], lat[ok] - south) * 111195.0
+        reach_lon = np.minimum(east - lon[ok], lon[ok] - west) * 111195.0 * np.cos(np.radians(lat[ok]))
+        reach = float(np.min(np.minimum(reach_lat, reach_lon)))
+        if reach < params.tc_regional_radius:
+            ctx.warnings.append(f"The regional terrain model reaches only {reach / 1000:.1f} km from some stations "
+                                f"(regional radius {params.tc_regional_radius / 1000:.1f} km): terrain beyond it is "
+                                "missing from the correction.")
+        cell_m = dlat * 111195.0
+        if cell_m > params.tc_outer_radius / 2:
+            ctx.warnings.append(f"Regional cells (~{cell_m / 1000:.1f} km) are coarse for an outer radius of "
+                                f"{params.tc_outer_radius / 1000:.1f} km.")
+        out = np.full(len(gdf), np.nan)
+        vals, rinfo = gr.regional_terrain_correction(
+            z, west, north, dlon, dlat, lon[ok], lat[ok], elev[ok], params.density, params.tc_outer_radius,
+            params.tc_regional_radius, progress=lambda f: ctx.progress(0.9 + 0.08 * f, "Regional terrain correction"))
+        out[ok] = vals
+        info["terrain"]["regional"] = rinfo | {"dem_id": str(rdem.id), "dem_name": rdem.name, "coverage_m": reach,
+                                               "nodata_cells": int(np.isnan(z).sum())}
+        return out
 
     def execute(self, ctx: ExecContext, params) -> list[Dataset]:
         import pandas as pd
@@ -646,6 +730,10 @@ class GravityReduceOp(Operation):
             notes.append("Terrain correction uses station elevations as given against DEM heights (same vertical datum assumed).")
             if tinfo["skipped_nodata_cells"]:
                 ctx.warnings.append(f"{tinfo['skipped_nodata_cells']} DEM NoData cell(s) inside the correction radius were skipped.")
+        tc_reg = None
+        if params.tc_regional_dem_id and tc is not None:
+            tc_reg = self._regional(ctx, params, ds, gdf, elev, info)
+            tc = tc + tc_reg
         cba = sba + tc if tc is not None else None
         out = gdf.drop(columns=["tf_fid", "_lat"]).copy()
         r3 = lambda a: np.round(a, 4)  # noqa: E731
@@ -658,6 +746,8 @@ class GravityReduceOp(Operation):
         out["bouguer_corr_mgal"] = r3(bc)
         if cap:
             out["bullard_b_mgal"] = r3(bc - slab)
+        if tc_reg is not None:
+            out["tc_regional_mgal"] = r3(tc_reg)
         out["sba_mgal"] = r3(sba)
         if tc is not None:
             out["tc_mgal"] = r3(tc)

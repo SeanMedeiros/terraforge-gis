@@ -88,29 +88,41 @@ CAP_ARC = 166735.0  # m, Bullard (1936); LaFehr (1991)
 CAP_EARTH_RADIUS = 6371008.77  # m, GRS80 mean radius
 
 
-def _cap_unit(h: float, radius: float = CAP_EARTH_RADIUS, arc: float = CAP_ARC, alpha: float | None = None) -> float:
-    """Vertical attraction (mGal) at radius R + h of the shell R..R+h within angular radius alpha (= arc / R), for a
-    density of 1 g/cm^3. For a point on the axis, the theta integral of G (rp - r u) / l^3 (u = cos theta,
-    l^2 = rp^2 + r^2 - 2 rp r u) is closed-form; the radial integral is done by adaptive quadrature."""
+def shell_segment(rp: float, r_lo: float, r_hi: float, alpha_lo: float, alpha_hi: float) -> float:
+    """Attraction toward the centre (mGal, density 1 g/cm^3) at radius rp on the axis of the part of a spherical shell
+    between radii r_lo..r_hi and angular distances alpha_lo..alpha_hi from the axis. In u = cos(theta) the angular
+    integral of G (rp - r u) / l^3 (l^2 = rp^2 + r^2 - 2 rp r u) is closed-form; the radial one is done by adaptive
+    quadrature (relative accuracy ~1e-12)."""
     from scipy.integrate import quad
 
+    if r_hi <= r_lo or alpha_hi <= alpha_lo:
+        return 0.0
+    c_lo, c_hi = math.cos(alpha_hi), math.cos(alpha_lo)  # u range
+
+    def F(r: float, u: float) -> float:
+        A, B = rp * rp + r * r, 2 * rp * r
+        dd = A - B * u
+        if u >= 1.0:  # A - B = (rp - r)^2: written without the 0/0 at r = rp (mass below the point: +, above: -)
+            return math.copysign((rp + r) / (rp * B), rp - r) - 2 * r * abs(rp - r) / (B * B)
+        sq = math.sqrt(dd)
+        return (rp - r * A / B) * (2 / B) / sq - (r / B) * (2 / B) * sq
+
+    def inner(r: float) -> float:
+        return 2 * math.pi * r * r * (F(r, c_hi) - F(r, c_lo))
+
+    pts = [rp] if r_lo < rp < r_hi else None
+    v, _ = quad(inner, r_lo, r_hi, limit=200, epsabs=0, epsrel=1e-12, points=pts)
+    return G * 1000.0 * v * SI_TO_MGAL
+
+
+def _cap_unit(h: float, radius: float = CAP_EARTH_RADIUS, arc: float = CAP_ARC, alpha: float | None = None) -> float:
+    """Vertical attraction (mGal) at radius R + h of the shell R..R+h within angular radius alpha (= arc / R), for a
+    density of 1 g/cm^3 (negative h: the shell R+h..R above the point, attracting upward)."""
     if h == 0:
         return 0.0
     a = arc / radius if alpha is None else alpha
     lo, hi = (radius, radius + h) if h > 0 else (radius + h, radius)
-    rp = radius + h
-    ca = math.cos(a)
-
-    def inner(r: float) -> float:
-        A, B = rp * rp + r * r, 2 * rp * r
-        # u = 1: A - B = (rp - r)^2, written without the 0/0 at r = rp (mass below the point: +, above: -)
-        f1 = math.copysign((rp + r) / (rp * B), rp - r) - 2 * r * abs(rp - r) / (B * B)
-        dd = A - B * ca
-        fa = (rp - r * A / B) * (2 / B) / math.sqrt(dd) - (r / B) * (2 / B) * math.sqrt(dd)
-        return 2 * math.pi * r * r * (f1 - fa)
-
-    v, _ = quad(inner, lo, hi, limit=200, epsabs=0, epsrel=1e-13)
-    return G * 1000.0 * v * SI_TO_MGAL
+    return shell_segment(radius + h, lo, hi, 0.0, a)
 
 
 def bouguer_cap(h, density: float) -> np.ndarray:
@@ -347,6 +359,97 @@ def terrain_correction(dem: np.ndarray, x0: float, y1: float, cell: float, sx: n
                  "skipped_nodata_cells": skipped}
 
 
+def radial_column_gz(px, py, pz, ex, ey, ez, r1, r2) -> np.ndarray:
+    """Attraction toward the Earth's centre at P (unit line density, SI) of line masses along the unit radial
+    directions e from r1 e to r2 e (r1 < r2), P given in geocentric Cartesian coordinates. Closed form: for the
+    segment Q(t) = A + t e, t in [0, L], the integral of (Q - P) / |Q - P|^3 dt is
+    e [-1/|Q - P|] + p / |p|^2 [s / |Q - P|], with a = A - P, s = a.e + t and p = a - (a.e) e."""
+    ax, ay, az = r1 * ex - px, r1 * ey - py, r1 * ez - pz
+    ae = ax * ex + ay * ey + az * ez
+    qx, qy, qz = ax - ae * ex, ay - ae * ey, az - ae * ez  # perpendicular part
+    p2 = qx * qx + qy * qy + qz * qz
+    L = r2 - r1
+    s0, s1 = ae, ae + L
+    d0, d1 = np.sqrt(p2 + s0 * s0), np.sqrt(p2 + s1 * s1)
+    along = -1.0 / d1 + 1.0 / d0
+    perp = (s1 / d1 - s0 / d0) / p2
+    gx, gy, gz = along * ex + perp * qx, along * ey + perp * qy, along * ez + perp * qz
+    n = math.sqrt(px * px + py * py + pz * pz)
+    return -(gx * px + gy * py + gz * pz) / n  # component toward the centre
+
+
+def regional_terrain_correction(h_grid: np.ndarray, west: float, north: float, dlon: float, dlat: float,
+                                slon: np.ndarray, slat: np.ndarray, sh: np.ndarray, density: float, r_from: float,
+                                r_to: float = CAP_ARC, *, subdivision: int = 9, near_cells: float = 8.0,
+                                progress=None) -> tuple[np.ndarray, dict]:
+    """Terrain correction (mGal) from a regional terrain model on a regular longitude/latitude grid (rows go south;
+    ``west``/``north`` = grid edges, ``dlon``/``dlat`` = cell size in degrees), between the arc distances r_from and
+    r_to from each station, relative to the sphere through the station (for the spherical-cap Bouguer correction).
+
+    Every cell is a line mass along the local vertical (radial direction) of a sphere of radius R = 6 371 008.77 m,
+    from the station's sphere R + h_s to the terrain R + h, of density rho x cell area: an excess where the terrain
+    is higher, a deficit where it is lower. The correction is minus their attraction toward the Earth's centre
+    (terrain beyond the horizon can lie below the station's horizontal even when it is higher than the station).
+    Cells that straddle r_from or r_to, or lie within ``near_cells`` cell sizes of the station, are split into
+    subdivision^2 sub-cells of the same height, selected by their own centres."""
+    R = CAP_EARTH_RADIUS
+    h_grid = np.asarray(h_grid, dtype=float)
+    ny, nx = h_grid.shape
+    lat_c = north - (np.arange(ny) + 0.5) * dlat
+    lon_c = west + (np.arange(nx) + 0.5) * dlon
+    LON, LAT = np.meshgrid(lon_c, lat_c)
+    ok = np.isfinite(h_grid)
+    lon_f, lat_f, h_f = LON[ok], LAT[ok], h_grid[ok]
+    area_f = R * R * math.radians(dlon) * math.radians(dlat) * np.cos(np.radians(lat_f))
+    half = 0.5 * np.hypot(R * math.radians(dlon) * np.cos(np.radians(lat_f)), R * math.radians(dlat))
+    k = max(1, int(subdivision))
+    off = (np.arange(k) + 0.5) / k - 0.5
+
+    def unit(lo, la):
+        lo, la = np.radians(lo), np.radians(la)
+        return np.cos(la) * np.cos(lo), np.cos(la) * np.sin(lo), np.sin(la)
+
+    ex, ey, ez = unit(lon_f, lat_f)
+    lin = density * 1000.0 * area_f  # kg/m per cell
+    out = np.zeros(len(sh))
+    counts = []
+
+    def attraction(sx, sy, sz, hs, e, hh, lm):
+        dh = hh - hs
+        nz = dh != 0
+        if not nz.any():
+            return 0.0
+        rs = R + hs
+        g = radial_column_gz(rs * sx, rs * sy, rs * sz, e[0][nz], e[1][nz], e[2][nz],
+                             R + np.minimum(hh[nz], hs), R + np.maximum(hh[nz], hs))
+        return -float(np.sum(np.sign(dh[nz]) * lm[nz] * g))
+
+    for i, (lo, la, hs) in enumerate(zip(slon, slat, sh)):
+        sx, sy, sz = unit(lo, la)
+        d = R * np.arccos(np.clip(ex * sx + ey * sy + ez * sz, -1.0, 1.0))
+        edge = (np.abs(d - r_from) <= half) | (np.abs(d - r_to) <= half) | (d < near_cells * 2 * half)
+        whole = (d > r_from) & (d <= r_to) & ~edge
+        total = attraction(sx, sy, sz, hs, (ex[whole], ey[whole], ez[whole]), h_f[whole], lin[whole])
+        n_sub = 0
+        if edge.any() and k >= 1:
+            sl = (lon_f[edge][:, None, None] + off[None, None, :] * dlon) * np.ones((1, k, 1))
+            sa = (lat_f[edge][:, None, None] + off[None, :, None] * dlat) * np.ones((1, 1, k))
+            sl, sa = sl.ravel(), sa.ravel()
+            hh = np.repeat(h_f[edge], k * k)
+            se = unit(sl, sa)
+            sd = R * np.arccos(np.clip(se[0] * sx + se[1] * sy + se[2] * sz, -1.0, 1.0))
+            keep = (sd > r_from) & (sd <= r_to)
+            lm = density * 1000.0 * R * R * math.radians(dlon / k) * math.radians(dlat / k) * np.cos(np.radians(sa))
+            total += attraction(sx, sy, sz, hs, (se[0][keep], se[1][keep], se[2][keep]), hh[keep], lm[keep])
+            n_sub = int(keep.sum())
+        out[i] = total * G * SI_TO_MGAL
+        counts.append(int(whole.sum()) + n_sub)
+        if progress and i % 10 == 0:
+            progress(i / max(1, len(sh)))
+    return out, {"from_m": r_from, "to_m": r_to, "earth_radius_m": R, "cell_deg": [dlon, dlat], "subdivision": k,
+                 "columns_per_station": [min(counts), max(counts)] if counts else [0, 0]}
+
+
 # ------------------------------------------------------------------ drift
 
 
@@ -373,5 +476,5 @@ def drift_correct(t: np.ndarray, reading: np.ndarray, is_base: np.ndarray, base_
                "outside_base_span": int(outside.sum()), "calibration_factor": calibration}
 
 
-__all__ = ["G", "GravityError", "normal_gravity", "height_correction", "atmospheric_correction", "bouguer_slab", "bouguer_cap", "bullard_b", "BOUGUER_FACTOR",
+__all__ = ["G", "GravityError", "normal_gravity", "height_correction", "atmospheric_correction", "bouguer_slab", "bouguer_cap", "bullard_b", "regional_terrain_correction", "shell_segment", "BOUGUER_FACTOR",
            "prism_gz", "terrain_correction", "dem_at", "drift_correct"]

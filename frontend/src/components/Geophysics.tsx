@@ -277,13 +277,14 @@ function GravityFields({ f, setF, ds }: { f: RegForm; setF: (f: RegForm) => void
 function GravityReduce({ ds }: { ds: Dataset }) {
   const st = useStore();
   const rasters = Object.values(st.datasets).filter((d) => d.kind === 'raster' && !d.metadata.geophysics && !/hillshade|slope|aspect/i.test(d.name));
-  const [p, setP] = useState({ density: 2.67, atmospheric: true, dem: rasters.find((d) => /dem|elev|srtm|topo/i.test(d.name))?.id ?? '', r1: 1000, r2: 5000, geometry: 'slab' });
+  const [p, setP] = useState({ density: 2.67, atmospheric: true, dem: rasters.find((d) => /dem|elev|srtm|topo/i.test(d.name))?.id ?? '', r1: 1000, r2: 5000, geometry: 'slab', regional: '' });
   const [busy, setBusy] = useState(false);
   const run = async () => {
     if (!st.project) return;
     setBusy(true);
     try {
-      const params: Record<string, unknown> = { density: p.density, atmospheric: p.atmospheric, tc_inner_radius: p.r1, tc_outer_radius: p.r2, terrain_dem_id: p.dem || null, bouguer_geometry: p.geometry };
+      const params: Record<string, unknown> = { density: p.density, atmospheric: p.atmospheric, tc_inner_radius: p.r1, tc_outer_radius: p.r2, terrain_dem_id: p.dem || null, bouguer_geometry: p.geometry,
+        tc_regional_dem_id: p.geometry === 'spherical_cap' && p.dem && p.regional ? p.regional : null };
       const v = await api.validateJob(st.project.id, 'gravity.reduce', { survey: ds.id }, params);
       if (!v.valid) { st.toast('error', v.errors.join('; ')); return; }
       for (const w of v.warnings) st.toast('warning', w);
@@ -303,6 +304,8 @@ function GravityReduce({ ds }: { ds: Dataset }) {
       </div>
       {p.dem && <div className="row gap"><Field label="Inner zone (m)"><input type="number" value={p.r1} onChange={(e) => setP({ ...p, r1: +e.target.value })} style={{ width: 80 }} /></Field>
         <Field label="Outer radius (m)"><input type="number" value={p.r2} onChange={(e) => setP({ ...p, r2: +e.target.value })} style={{ width: 80 }} /></Field></div>}
+      {p.dem && p.geometry === 'spherical_cap' && <div className="row gap">
+        <Field label="Regional terrain (to 166.7 km)" hint="Optional coarser terrain model (e.g. 30 arc seconds) for the zone from the outer radius to 166.7 km; any CRS (resampled to longitude/latitude)"><select value={p.regional} onChange={(e) => setP({ ...p, regional: e.target.value })} data-testid="grav-regional"><option value="">— none —</option>{rasters.filter((d) => d.id !== p.dem).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></Field></div>}
       <label className="check small"><input type="checkbox" checked={p.atmospheric} onChange={(e) => setP({ ...p, atmospheric: e.target.checked })} /> Atmospheric correction</label>
       <button className="btn primary" onClick={run} disabled={busy} data-testid="grav-reduce"><Play size={13} /> Reduce</button>
     </>
