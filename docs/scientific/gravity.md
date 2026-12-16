@@ -39,8 +39,35 @@ hours or ISO date-times. The drift rates between base occupations are reported.
 
 Repeated stations are summarised: count, mean standard deviation and maximum range.
 
-Earth tides are **not modelled**. Readings are assumed tide-corrected by the meter; otherwise the tide is partly
-absorbed by the linear drift.
+### Earth tide (option)
+
+`earth_tide` removes the tide from relative readings before the drift correction:
+r' = r − T / c, with T the tidal change of gravity (positive when gravity rises) and c the calibration factor.
+**Leave it off if the meter already applied a tide correction** (CG-5 and CG-6 can); validation reminds you.
+
+- **Model.** The Moon and the Sun are point masses. Their tidal acceleration at the station is the attraction at the
+  station minus the attraction at the Earth's centre, exact to all degrees:
+  GM [(D − r)/|D − r|³ − D/|D|³]. It is projected on the ellipsoidal vertical, with GM from JPL DE430/440. The result
+  is multiplied by a gravimetric factor δ, default 1.16 for an elastic Earth (Longman 1959 used 1.20). T = −δ a_up.
+- **Positions** of the Moon and the Sun come from astropy's built-in ephemerides (ERFA, the IAU SOFA routines), in the
+  Earth-fixed frame, with **no network access**. Downloading of Earth-rotation tables is switched off. The tables
+  bundled with astropy are used, and UT1 falls back to UTC beyond them; a difference under 0.9 s changes the tide by
+  far less than 1 µGal.
+- **Times:** date-times with a time zone are used as they are. Date-times without one, and hours of the day, are
+  local times shifted by `tide_utc_offset_h`. Hours of the day need `tide_date`.
+- **Checks:**
+  - the Moon at the zenith, the nadir and the horizon gives the exact point-mass values (10⁻¹²) and their degree-2
+    limits (2GMr/d³ within 3 %, −GMr/d³);
+  - the ephemeris gives the Moon's geocentric distance at the 14 November 2016 perigee as 356 509 km within 5 km, at
+    11:23 UTC within 20 minutes, as published. At the 31 October 2016 apogee (406 662 km) it gives 7 km more:
+    1.7 × 10⁻⁵ relative, below 10⁻⁵ mGal of tide;
+  - over 60 days at 45° N the strongest semidiurnal line is M2 (12.42 h) and the strongest diurnal line is K1 or O1;
+    the range stays below 0.35 mGal;
+  - end to end, readings of the synthetic survey with the tide added give back the tide-free reduction within the
+    rounding of the stored values (2 × 10⁻⁴ mGal); without the option they differ by more than 0.01 mGal.
+- **Limitations:** one gravimetric factor for all tidal waves. Not modelled: ocean loading (it can reach several µGal
+  near coasts), frequency-dependent Love numbers, polar motion and the tilt of the meter. A separate permanent-tide
+  convention (zero-tide or mean-tide) is not applied, so the correction removes the permanent part too.
 
 ## Reductions
 
@@ -208,6 +235,8 @@ earlier versions should be recomputed.
 - NIMA (2000). TR8350.2: *Department of Defense World Geodetic System 1984*, 3rd ed.
 - Hinze, W.J., Aiken, C., Brozena, J., et al. (2005). New standards for reducing gravity data: the North American
   gravity database. *Geophysics* 70(4), J25–J32.
+- Longman, I.M. (1959). Formulas for computing the tidal accelerations due to the moon and the sun. *J. Geophys.
+  Res.* 64(12), 2351–2355.
 - Bullard, E.C. (1936). Gravity measurements in East Africa. *Phil. Trans. R. Soc. London A* 235, 445–531.
 - LaFehr, T.R. (1991). An exact solution for the gravity curvature (Bullard B) correction. *Geophysics* 56(8),
   1179–1184.

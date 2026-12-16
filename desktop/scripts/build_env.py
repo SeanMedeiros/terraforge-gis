@@ -639,7 +639,7 @@ def download_copyleft_sources(rows: list[dict], dest: Path, cache: Path | None =
 
 def verify(out: Path) -> None:
     py = env_python(out)
-    code = ("import terraforge, terraforge.desktop as d, gempy, simpeg, rasterio, geopandas, psycopg, pyamg; "
+    code = ("import terraforge, terraforge.desktop as d, gempy, simpeg, rasterio, geopandas, psycopg, pyamg, astropy, erfa; "
             "b = d.find_pg_bin(None); d.check_postgis(b); print('PostgreSQL binaries:', b)")
     run([py, "-c", code])
     run([py, "-m", "terraforge.desktop", "--help"], stdout=subprocess.DEVNULL)

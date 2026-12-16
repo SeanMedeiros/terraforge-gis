@@ -12,6 +12,7 @@ dependencies:
   - numpy
   - scipy
   - pyamg
+  - astropy  # Earth tide (Moon/Sun ephemerides, offline); brings pyerfa and astropy-iers-data (BSD-3-Clause)
   - pandas
   - matplotlib-base
   - pillow

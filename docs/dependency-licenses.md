@@ -22,6 +22,8 @@ Project license: **Apache-2.0** (see `docs/licensing.md` for the rationale and o
 | alembic | 1.20.1 | MIT | yes |
 | annotated-doc | 0.0.7 | MIT | yes |
 | annotated-types | 0.8.0 | MIT | yes |
+| astropy | 8.0.3 | BSD-3-Clause | yes |
+| astropy-iers-data | 0.2026.12.14 | BSD-3-Clause | yes |
 | anyio | 4.15.1 | MIT | yes |
 | attrs | 26.1.0 | MIT | yes |
 | certifi | 2026.10.18 | MPL-2.0 (Mozilla Public License 2.0 (MPL 2.0)) | yes |
@@ -59,6 +61,7 @@ Project license: **Apache-2.0** (see `docs/licensing.md` for the rationale and o
 | psycopg | 3.3.9 | LGPL-3.0-only | yes |
 | pyamg | 5.4.1 | MIT License (MIT License) | yes |
 | pydantic | 2.13.5 | MIT | yes |
+| pyerfa | 2.0.1.5 | BSD-3-Clause (ERFA, derived from IAU SOFA) | yes |
 | pydantic_core | 2.46.5 | MIT | yes |
 | pymatsolver | 0.5.1 | MIT License | yes |
 | pyogrio | 0.13.0 | MIT License | yes |

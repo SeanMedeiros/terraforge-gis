@@ -503,6 +503,14 @@ class GravityReduceParams(BaseModel):
         "slab", description="Bouguer correction: infinite slab, or spherical cap of 166.735 km arc (slab + Bullard B, "
                             "Hinze et al. 2005). With the cap, the terrain correction is measured from the sphere "
                             "through the station")
+    earth_tide: bool = Field(False, description="Remove the Earth tide from relative readings (Moon and Sun, astropy "
+                                                "ephemerides). Leave off if the meter already applied a tide correction")
+    tide_date: str | None = Field(None, pattern=r"^\d{4}-\d{2}-\d{2}$", description="Survey date (YYYY-MM-DD) when the "
+                                                                                     "times are hours of the day")
+    tide_utc_offset_h: float = Field(0.0, ge=-14, le=14, description="Local time - UTC (h) of times without a time zone "
+                                                                     "(e.g. -3 for Brasília)")
+    tide_factor: float = Field(1.16, gt=0.9, lt=1.4, description="Gravimetric factor (1.16 elastic Earth; Longman 1959 "
+                                                                 "used 1.20)")
     tc_regional_dem_id: str | None = Field(None, description="Regional terrain model for the terrain correction beyond the "
                                                              "outer radius (spherical cap only), e.g. a 30-arc-second DEM")
     tc_regional_radius: float = Field(166735.0, gt=0, le=166735.0, description="Regional zone outer arc distance (m); "
@@ -537,7 +545,8 @@ class GravityReduceOp(Operation):
          "radius the flat Bouguer slab stands."),
         ("Near the station the DEM is interpolated bilinearly between cell centres: relief finer than the DEM cell "
          "(a cliff, a road cut) is not seen; station elevations and DEM heights must agree (misfits are reported)."),
-        "Earth tides are not modelled; linear drift between base readings only, no extrapolation.",
+        ("Earth tide (option) from the Moon and Sun with one gravimetric factor (no ocean loading, no frequency-dependent "
+         "Love numbers, no tidal tilt); drift is linear between base readings only, no extrapolation."),
         "With orthometric heights and no geoid undulation the free-air anomaly is the classical (geoidal) one.",
     ]
 
@@ -553,6 +562,12 @@ class GravityReduceOp(Operation):
         w = []
         if params.terrain_dem_id is None:
             w.append("No DEM: only the simple Bouguer anomaly is computed (no terrain correction).")
+        if params.earth_tide:
+            gi = (inputs["survey"].metadata_ or {}).get("geophysics", {})
+            if gi.get("channel_kind") != "relative_reading":
+                raise OperationValidationError("The Earth tide is removed from relative meter readings (with their times)")
+            w.append("Earth tide on: make sure the meter did not already apply a tide correction (CG-5/CG-6 can), or it "
+                     "is removed twice.")
         if params.tc_regional_dem_id:
             if params.bouguer_geometry != "spherical_cap":
                 raise OperationValidationError("A regional terrain zone goes with the spherical-cap Bouguer correction "
@@ -563,6 +578,46 @@ class GravityReduceOp(Operation):
             if params.tc_regional_radius <= params.tc_outer_radius:
                 raise OperationValidationError("The regional radius must exceed the outer radius")
         return w
+
+    def _tide(self, ctx, params, gdf, traw, elev, info) -> np.ndarray:
+        """Earth tide (mGal) at every reading: UTC times from date-times (naive ones shifted by the UTC offset) or from
+        hours of the day + the survey date; longitudes/latitudes from the stations."""
+        import pandas as pd
+        from sqlalchemy import text as sqltext
+
+        from ..geophysics import gravity as gr
+
+        hours = pd.to_numeric(traw, errors="coerce")
+        if hours.notna().any() and hours.notna().mean() > 0.5:
+            if not params.tide_date:
+                raise OperationValidationError("The times are hours of the day: give the survey date for the Earth tide")
+            t = pd.Timestamp(params.tide_date) + pd.to_timedelta(hours - params.tide_utc_offset_h, unit="h")
+        else:
+            dt = pd.to_datetime(traw, errors="coerce")
+            if getattr(dt.dt, "tz", None) is not None:
+                t = dt.dt.tz_convert("UTC").dt.tz_localize(None)
+            else:
+                t = dt - pd.to_timedelta(params.tide_utc_offset_h, unit="h")
+        ok = t.notna().to_numpy() & np.isfinite(elev)
+        if not ok.any():
+            raise OperationValidationError("No reading has a usable time for the Earth tide")
+        ll = dict((str(k), (x, y)) for k, x, y in ctx.db.execute(sqltext(
+            "SELECT id, ST_X(geom_wgs84), ST_Y(geom_wgs84) FROM features WHERE dataset_id = :d"),
+            {"d": str(ctx.inputs["survey"].id)}).all())
+        lon = np.array([ll.get(str(f), (np.nan, np.nan))[0] for f in gdf["tf_fid"]], dtype=float)
+        lat = gdf["_lat"].to_numpy(dtype=float)
+        ok &= np.isfinite(lon) & np.isfinite(lat)
+        tide = np.full(len(gdf), np.nan)
+        ctx.progress(0.08, "Earth tide (Moon and Sun)")
+        tide[ok] = gr.earth_tide(lat[ok], lon[ok], elev[ok], t[ok].to_numpy(dtype="datetime64[ns]"), params.tide_factor)
+        if (~ok).any():
+            ctx.warnings.append(f"{int((~ok).sum())} reading(s) without time or position: no tide, left blank.")
+        info["tide"] = {"method": "Newtonian point-mass tide of the Moon and Sun (all degrees), vertical component, "
+                                  "times gravimetric factor", "ephemeris": "astropy built-in (ERFA), offline",
+                        "gravimetric_factor": params.tide_factor, "utc_offset_h": params.tide_utc_offset_h,
+                        "survey_date": params.tide_date, "range_mgal": [float(np.nanmin(tide)), float(np.nanmax(tide))],
+                        "utc_span": [str(t[ok].min()), str(t[ok].max())]}
+        return tide
 
     MAX_REGIONAL_CELLS = 25_000_000
 
@@ -656,6 +711,7 @@ class GravityReduceOp(Operation):
         elev = num(gi["elevation_field"])
         notes: list[str] = []
         info: dict = {}
+        tide_vals = None
         if g["channel_kind"] == "relative_reading":
             traw = gdf[gi["time_field"]]
             t = pd.to_numeric(traw, errors="coerce")
@@ -664,10 +720,14 @@ class GravityReduceOp(Operation):
                 t = (dt - dt.min()).dt.total_seconds() / 3600.0
                 notes.append("Times parsed as date-times; drift rates are per hour.")
             base = gdf[gi["base_field"]].astype(str).str.strip().str.lower().isin(["1", "true", "yes", "y", "t", "base"])
+            if params.earth_tide:
+                tide_vals = self._tide(ctx, params, gdf, traw, elev, info)
+                val = val - tide_vals / (gi.get("calibration_factor") or 1.0)
             try:
-                gobs, info = gr.drift_correct(t.to_numpy(dtype=float), val, base.to_numpy(), gi["base_gravity_mgal"], gi.get("calibration_factor") or 1.0)
+                gobs, dinfo = gr.drift_correct(t.to_numpy(dtype=float), val, base.to_numpy(), gi["base_gravity_mgal"], gi.get("calibration_factor") or 1.0)
             except gr.GravityError as exc:
                 raise OperationValidationError(str(exc)) from exc
+            info.update(dinfo)
             if info["outside_base_span"]:
                 ctx.warnings.append(f"{info['outside_base_span']} reading(s) outside the time span of the base occupations: left blank (no extrapolation).")
         else:
@@ -738,6 +798,8 @@ class GravityReduceOp(Operation):
         out = gdf.drop(columns=["tf_fid", "_lat"]).copy()
         r3 = lambda a: np.round(a, 4)  # noqa: E731
         out["g_obs_mgal"] = r3(gobs)
+        if tide_vals is not None:
+            out["tide_mgal"] = r3(tide_vals)
         out["h_used_m"] = r3(h)
         out["gamma_mgal"] = r3(gamma)
         out["fa_corr_mgal"] = r3(-hc)

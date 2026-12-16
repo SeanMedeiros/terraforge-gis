@@ -277,14 +277,17 @@ function GravityFields({ f, setF, ds }: { f: RegForm; setF: (f: RegForm) => void
 function GravityReduce({ ds }: { ds: Dataset }) {
   const st = useStore();
   const rasters = Object.values(st.datasets).filter((d) => d.kind === 'raster' && !d.metadata.geophysics && !/hillshade|slope|aspect/i.test(d.name));
-  const [p, setP] = useState({ density: 2.67, atmospheric: true, dem: rasters.find((d) => /dem|elev|srtm|topo/i.test(d.name))?.id ?? '', r1: 1000, r2: 5000, geometry: 'slab', regional: '' });
+  const [p, setP] = useState({ density: 2.67, atmospheric: true, dem: rasters.find((d) => /dem|elev|srtm|topo/i.test(d.name))?.id ?? '', r1: 1000, r2: 5000, geometry: 'slab', regional: '',
+    tide: false, tideDate: '', utcOffset: -3 });
+  const relative = (ds.metadata.geophysics as { channel_kind?: string } | undefined)?.channel_kind === 'relative_reading';
   const [busy, setBusy] = useState(false);
   const run = async () => {
     if (!st.project) return;
     setBusy(true);
     try {
       const params: Record<string, unknown> = { density: p.density, atmospheric: p.atmospheric, tc_inner_radius: p.r1, tc_outer_radius: p.r2, terrain_dem_id: p.dem || null, bouguer_geometry: p.geometry,
-        tc_regional_dem_id: p.geometry === 'spherical_cap' && p.dem && p.regional ? p.regional : null };
+        tc_regional_dem_id: p.geometry === 'spherical_cap' && p.dem && p.regional ? p.regional : null,
+        ...(relative && p.tide ? { earth_tide: true, tide_date: p.tideDate || null, tide_utc_offset_h: p.utcOffset } : {}) };
       const v = await api.validateJob(st.project.id, 'gravity.reduce', { survey: ds.id }, params);
       if (!v.valid) { st.toast('error', v.errors.join('; ')); return; }
       for (const w of v.warnings) st.toast('warning', w);
@@ -307,6 +310,13 @@ function GravityReduce({ ds }: { ds: Dataset }) {
       {p.dem && p.geometry === 'spherical_cap' && <div className="row gap">
         <Field label="Regional terrain (to 166.7 km)" hint="Optional coarser terrain model (e.g. 30 arc seconds) for the zone from the outer radius to 166.7 km; any CRS (resampled to longitude/latitude)"><select value={p.regional} onChange={(e) => setP({ ...p, regional: e.target.value })} data-testid="grav-regional"><option value="">— none —</option>{rasters.filter((d) => d.id !== p.dem).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></Field></div>}
       <label className="check small"><input type="checkbox" checked={p.atmospheric} onChange={(e) => setP({ ...p, atmospheric: e.target.checked })} /> Atmospheric correction</label>
+      {relative && <div className="row gap wrap">
+        <label className="check small" title="Moon and Sun (astropy ephemerides, offline), gravimetric factor 1.16. Leave off if the meter already applied a tide correction."><input type="checkbox" checked={p.tide} onChange={(e) => setP({ ...p, tide: e.target.checked })} data-testid="grav-tide" /> Remove Earth tide</label>
+        {p.tide && <>
+          <Field label="Survey date" hint="Needed when the times are hours of the day"><input type="date" value={p.tideDate} onChange={(e) => setP({ ...p, tideDate: e.target.value })} data-testid="grav-tide-date" /></Field>
+          <Field label="Local time − UTC (h)" hint="For times without a time zone, e.g. −3 for Brasília"><input type="number" step={0.5} value={p.utcOffset} onChange={(e) => setP({ ...p, utcOffset: +e.target.value })} style={{ width: 70 }} data-testid="grav-tide-utc" /></Field>
+        </>}
+      </div>}
       <button className="btn primary" onClick={run} disabled={busy} data-testid="grav-reduce"><Play size={13} /> Reduce</button>
     </>
   );

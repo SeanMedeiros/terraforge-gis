@@ -6,7 +6,7 @@ Legend:
 - 🟡 partial (limits noted).
 - ⬜ not started.
 
-Last update: 2026-12-16 (session 56: pinned and mirrored JBIG-KIT source for releases).
+Last update: 2026-12-16 (session 57: Earth tide for relative gravity readings).
 
 ## Phase 0–1 — Environment & architecture
 | Item | Status | Notes |
@@ -188,7 +188,8 @@ Last update: 2026-12-16 (session 56: pinned and mirrored JBIG-KIT source for rel
 | Gravity UI (registration, reduction, summary), demo (CBA grid + section profile) | ☑️ | E2E |
 | Spherical-cap Bouguer correction (slab + Bullard B, 166.735 km arc; exact integral of the shell segment) with the terrain correction measured from the sphere | ✅ | complete shell vs closed form (10⁻¹⁰); thin-layer limit S/2R; sign change between 4100 and 4200 m (Argast et al. 2009); table interpolation < 10⁻⁶ mGal; API test (Bullard B field, consistency of terms) |
 | Regional terrain correction to 166.735 km with the spherical cap (radial line masses on the sphere from a regional terrain model; edge and near cells subdivided; coverage check) | ✅ | line mass vs quadrature (10⁻¹⁰); uniform ring vs exact shell segment within 0.5 % (above/below, 5 or 20 km to 166.7 km); far layer below the horizon (negative); local prisms vs regional columns for a hill within 1 %; API test (sum of zones, one station recomputed, coverage warning) |
-| Bullard B for marine/airborne layers, Earth tides (Longman), indirect effect | ⬜ | |
+| Earth tide for relative readings (Moon and Sun as point masses, exact to all degrees, vertical component × gravimetric factor 1.16; astropy built-in ephemerides, offline; date/UTC offset for hour-of-day times) | ✅ | point-mass limits (10⁻¹²) and degree-2 limits; 2016 perigee 356 509 km within 5 km and 20 min; M2 at 12.42 h; synthetic survey with the tide added gives back the tide-free reduction (2 × 10⁻⁴ mGal); E2E |
+| Bullard B for marine/airborne layers, ocean loading, indirect effect | ⬜ | |
 | Engine selection and licence audit (SimPEG 0.26 MIT + discretize/pymatsolver/geoana MIT, libdlf BSD-3) | ✅ | pyGIMLi (Apache-2.0) evaluated, not used |
 | ERT import (unified format, A/B/M/N position tables), explicit georeferencing, elevations from file/DEM/flat, electrode map layer | ✅ | |
 | Geometric factor (Wenner, dipole–dipole, Schlumberger, pole arrays), Edwards median depth | ✅ | closed forms; Edwards table 0.519 / 0.416 / 0.867 |

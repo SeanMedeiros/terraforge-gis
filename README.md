@@ -140,7 +140,7 @@
   - Filtered copies written as new SEG-Y files with processing history.
 - **Gravity**:
   - Relative readings tied to a base, with linear drift between base occupations and the calibration factor; repeat-station statistics.
-  - WGS 84 normal gravity, second-order free-air, atmospheric, Bouguer slab or **spherical cap (Bullard B)** and **prism terrain correction** from a DEM (near zone re-gridded around each station, inner and outer zones, Earth curvature), plus a **regional zone to 166.7 km** with the cap.
+  - optional **Earth tide** removal for relative readings (Moon and Sun, offline ephemerides), WGS 84 normal gravity, second-order free-air, atmospheric, Bouguer slab or **spherical cap (Bullard B)** and **prism terrain correction** from a DEM (near zone re-gridded around each station, inner and outer zones, Earth curvature), plus a **regional zone to 166.7 km** with the cap.
   - Explicit height type (ellipsoidal/orthometric). Recovers the synthetic model to 0.026 mGal.
 - **Magnetics**:
   - Survey registration with explicit units, status, line and fiducial fields, survey information and field direction (typed in, or computed with IGRF-14).
@@ -209,7 +209,7 @@ Details: [docs/installation.md](docs/installation.md) · Development: [docs/deve
 
 | Suite | Command | Count |
 |---|---|---|
-| Backend (real PostGIS) | `cd backend && pytest` | 445 |
+| Backend (real PostGIS) | `cd backend && pytest` | 450 |
 | Frontend unit | `cd frontend && npm test` | 98 |
 | Browser end-to-end | `pytest e2e/` (server running; the multi-user test starts its own) | 24 workflows (GIS core, multiple map views, web services (OGC), geology, layouts, drillholes, downhole logs, drillhole editing, compositing, grade statistics, variography, block models, cross-sections, magnetics, magnetic levelling, micro-levelling and IGRF removal, gravity, resistivity/IP, radiometrics, seismic, electromagnetics, 3-D model, point clouds, raster tools, multi-user accounts and sharing); fails on any CSP violation |
 

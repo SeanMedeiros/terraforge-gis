@@ -31,7 +31,10 @@ Formulas
 * Instrument drift (relative meters): readings are scaled by the calibration factor and tied to a base
   station of known gravity by linear interpolation of the base readings in time:
   ``g(t) = g_base + c r(t) - c R_base(t)``. Readings outside the time span of the base occupations are
-  NOT extrapolated (reported). Earth tides are not modelled (most modern meters apply them).
+  NOT extrapolated (reported).
+* Earth tide (optional, relative readings): the Newtonian tidal acceleration of the Moon and the Sun at the station
+  (exact point-mass difference, all degrees), projected on the ellipsoidal vertical and multiplied by a gravimetric
+  factor (default 1.16 for an elastic Earth). Positions from astropy's built-in ephemerides (ERFA), offline.
 
 References
 ----------
@@ -450,6 +453,61 @@ def regional_terrain_correction(h_grid: np.ndarray, west: float, north: float, d
                  "columns_per_station": [min(counts), max(counts)] if counts else [0, 0]}
 
 
+# ------------------------------------------------------------------ earth tide
+GM_MOON = 4.9028000661e12  # m^3/s^2 (JPL DE430/440)
+GM_SUN = 1.32712440041e20  # m^3/s^2 (JPL DE430/440)
+GRAVIMETRIC_FACTOR = 1.16  # delta = 1 + h - 3k/2 for the degree-2 body tide (elastic Earth)
+
+
+def tidal_vertical(station: np.ndarray, body: np.ndarray, gm: float) -> np.ndarray:
+    """Vertical (up) component, m/s^2, of the tidal acceleration of a point mass ``gm`` at geocentric position
+    ``body`` (..., 3). ``station`` (..., 6) holds the station's geocentric position (columns 0-2) and its unit up
+    vector (columns 3-5). Tidal acceleration = attraction at the station minus attraction at the Earth's centre,
+    exact to all degrees."""
+    r, up = station[..., :3], station[..., 3:]
+    d = body - r
+    a = gm * (d / np.linalg.norm(d, axis=-1, keepdims=True) ** 3 - body / np.linalg.norm(body, axis=-1, keepdims=True) ** 3)
+    return np.sum(a * up, axis=-1)
+
+
+def _bodies_itrs(times_utc):
+    """Geocentric Earth-fixed (ITRS) positions (m) of the Moon and the Sun at the given UTC times, from astropy's
+    built-in ephemerides, without any network access (IERS tables bundled with astropy; UT1 degraded to UTC beyond
+    them, which moves the tide by far less than a microgal)."""
+    import warnings
+
+    from astropy.coordinates import ITRS, get_body
+    from astropy.time import Time
+    from astropy.utils import iers
+
+    iers.conf.auto_download = False
+    iers.conf.iers_degraded_accuracy = "warn"
+    t = Time(times_utc, scale="utc")
+    out = []
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        for name in ("moon", "sun"):
+            c = get_body(name, t).transform_to(ITRS(obstime=t))
+            out.append(np.stack([c.cartesian.x.to_value("m"), c.cartesian.y.to_value("m"), c.cartesian.z.to_value("m")], axis=-1))
+    return out
+
+
+def earth_tide(lat, lon, h, times_utc, factor: float = GRAVIMETRIC_FACTOR) -> np.ndarray:
+    """Tidal change of gravity (mGal; positive = gravity increased) at stations lat/lon (degrees, geodetic), h (m,
+    ellipsoidal or orthometric: the difference does not matter here) and UTC times (numpy datetime64 or strings).
+    Corrected gravity = observed - tide."""
+    from pyproj import Transformer
+
+    lat, lon, h = (np.asarray(v, dtype=float) for v in (lat, lon, h))
+    x, y, z = Transformer.from_crs("EPSG:4979", "EPSG:4978", always_xy=True).transform(lon, lat, h)
+    up = np.stack([np.cos(np.radians(lat)) * np.cos(np.radians(lon)), np.cos(np.radians(lat)) * np.sin(np.radians(lon)),
+                   np.sin(np.radians(lat))], axis=-1)
+    st = np.concatenate([np.stack([x, y, z], axis=-1), up], axis=-1)
+    moon, sun = _bodies_itrs(times_utc)
+    a_up = tidal_vertical(st, moon, GM_MOON) + tidal_vertical(st, sun, GM_SUN)
+    return -factor * a_up * SI_TO_MGAL  # an upward pull lowers gravity
+
+
 # ------------------------------------------------------------------ drift
 
 
@@ -476,5 +534,5 @@ def drift_correct(t: np.ndarray, reading: np.ndarray, is_base: np.ndarray, base_
                "outside_base_span": int(outside.sum()), "calibration_factor": calibration}
 
 
-__all__ = ["G", "GravityError", "normal_gravity", "height_correction", "atmospheric_correction", "bouguer_slab", "bouguer_cap", "bullard_b", "regional_terrain_correction", "shell_segment", "BOUGUER_FACTOR",
+__all__ = ["G", "GravityError", "normal_gravity", "height_correction", "atmospheric_correction", "bouguer_slab", "bouguer_cap", "bullard_b", "regional_terrain_correction", "shell_segment", "earth_tide", "BOUGUER_FACTOR",
            "prism_gz", "terrain_correction", "dem_at", "drift_correct"]

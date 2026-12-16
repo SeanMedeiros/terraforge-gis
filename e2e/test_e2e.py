@@ -992,6 +992,24 @@ def test_gravity_workflow(page: Page):
     both = df.merge(d2, on=["STATION", "TIME_H"], suffixes=("", "_cap"))
     assert len(both) == len(df)
     assert (both.cba_mgal - both.bullard_b_mgal - both.cba_mgal_cap).abs().max() < 1e-3
+
+    # Earth tide from the panel (the synthetic readings carry none: only the plumbing is checked here)
+    page.get_by_test_id("geo-dataset").select_option(next(d["id"] for d in ds if d["name"] == "Gravity stations (synthetic)"))
+    page.get_by_test_id("grav-bouguer").select_option("slab")
+    page.get_by_test_id("grav-tide").check()
+    page.get_by_test_id("grav-tide-date").fill("2026-03-10")
+    page.get_by_test_id("grav-tide-utc").fill("-3")
+    page.get_by_test_id("grav-reduce").click()
+    for _ in range(240):
+        ds3 = c.get(f"/api/projects/{pid}/datasets").json()
+        tid = [d for d in ds3 if d["kind"] == "vector" and "reduced" in d["name"] and d["id"] not in (red["id"], cap["id"])]
+        if tid:
+            break
+        time.sleep(0.5)
+    tmeta = c.get(f"/api/datasets/{tid[0]['id']}").json()["metadata"]["geophysics"]["reduction"]["tide"]
+    assert tmeta["survey_date"] == "2026-03-10" and tmeta["utc_offset_h"] == -3 and tmeta["gravimetric_factor"] == 1.16
+    tfe = c.get(f"/api/datasets/{tid[0]['id']}/features", params={"limit": 5}).json()["features"]
+    assert all(abs(f["properties"]["tide_mgal"]) < 0.35 for f in tfe)
     page.get_by_test_id("tb-save").click()
     expect(page.get_by_test_id("toast-success").last).to_contain_text("saved")
 
