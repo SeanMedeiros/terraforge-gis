@@ -384,6 +384,10 @@ the traverse lines: see [scientific/magnetics.md](scientific/magnetics.md).
    - for relative meter readings, tick **Remove Earth tide** unless the meter already applied one; give the survey
      date when the times are hours of the day, and the local time − UTC offset (e.g. −3 for Brasília). The tide is in
      `tide_mgal`;
+   - for relative meter readings, optionally choose an **ocean loading** BLQ file: the "gravity + tilt" coefficients of
+     your area, e.g. from the free Onsala ocean-loading service. Each station uses the nearest site in the file (a
+     warning counts stations more than 10 km away). The default sign follows Onsala and SPOTL (positive upwards = a
+     decrease of g); the units come from the file's SCF. The loading is in `ocean_load_mgal`;
    - choose the **Bouguer** geometry: infinite slab (default) or spherical cap (slab + Bullard B, Hinze et al.
      2005). With the cap, the output has a `bullard_b_mgal` field and the terrain correction is measured from the
      sphere through each station;

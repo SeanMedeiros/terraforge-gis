@@ -75,6 +75,34 @@ r' = r − T / c, with T the tidal change of gravity (positive when gravity rise
   near coasts), frequency-dependent Love numbers, polar motion and the tilt of the meter. A separate permanent-tide
   convention (zero-tide or mean-tide) is not applied, so the correction removes the permanent part too.
 
+### Ocean tide loading (option)
+
+The ocean tides load the crust and move water masses near the station: the gravity measured on land changes by a few
+µGal (tens of µGal near some coasts). The correction needs the station area's ocean-loading coefficients, which the
+user obtains, for example, from the free ocean-loading service of Onsala Space Observatory (Bos & Scherneck), choosing
+the "gravity + tilt" output in BLQ format.
+
+- **BLQ file:** per site, a name, a line with `GRAV` and `lon/lat`, the scale factors `SCF=` (relative to mGal; 1e4
+  means the values are nm/s²), then 3 amplitude rows (gravity, tilt E, tilt N) and 3 rows of Greenwich phase lags
+  (degrees, lags positive) for M2 S2 N2 K2 K1 O1 P1 Q1 Mf Mm Ssa. Only the gravity row is used.
+- **Synthesis** (method of the IERS program HARDISP, D. C. Agnew; IERS Conventions 2010, ch. 7): each constituent's
+  admittance is its amplitude and phase divided by its Cartwright–Tayler–Edden amplitude; within each species
+  (long-period, diurnal, semi-diurnal) the admittance is interpolated in frequency with a natural cubic spline to 342
+  tides; the signal is the sum of their harmonics. Doodson arguments come from ERFA (IERS 2003 fundamental arguments,
+  GMST IAU 2006), with UT1 = UTC. The 342 tides include the nodal satellites, so the 18.6-year nodal modulation is in
+  the result (M2's amplitude varies by about ±3.7 %).
+- **Sign:** the loading community gives gravity "positive upwards": a positive value is an upward acceleration, i.e. a
+  **decrease** of the measured g (SPOTL, Agnew 2012; the Onsala files state "Gravity is defined positive upwards").
+  The change of measured gravity is therefore minus the synthesised value. For files with the opposite convention,
+  choose "positive = increase of g".
+- **Stations:** each reading uses the nearest BLQ site; a warning counts readings more than 10 km away, the distance
+  beyond which the IERS recommends recomputing coefficients. A record without position is used for every station.
+- Times as for the Earth tide (date-times, or hours of the day + the survey date and UTC offset). The change is in
+  `ocean_load_mgal` and is removed from the readings before the drift correction.
+- This part of TerraForge is a derived work of HARDISP (IERS Conventions Software License): not IERS software,
+  re-implemented in Python with other routine names; see `backend/terraforge/geophysics/oceanload.py` and
+  `THIRD_PARTY_NOTICES.md`. Publications using results computed with it should acknowledge HARDISP.
+
 ## Reductions
 
 All values are in mGal; h in m; ρ in g/cm³; G = 6.67430 × 10⁻¹¹ m³ kg⁻¹ s⁻² (CODATA 2018).
@@ -267,6 +295,10 @@ earlier versions should be recomputed.
 | Layer attraction far above the cap | Point mass of the cap (0.2 %). |
 | Marine slab (API) | SBA − FAA = 2πG(ρ − ρw)d exactly; cap version as computed independently. |
 | Airborne cap (API) | Equal to the layer seen from the aircraft; its Bullard B differs from the ground value of the same terrain. |
+| Ocean-loading synthesis vs HARDISP's own test case (Onsala, 2009-06-25, 24 hourly up/south/west displacements) | Within 3.2 × 10⁻⁶ m (the reference is printed to 10⁻⁶ m; Orekit accepts 3.4–4.7 × 10⁻⁶ m). |
+| Ocean loading with M2 only, fitted at the M2 argument over 30 days | Amplitude and phase lag reproduced including the nodal satellite (0.5 %, 0.3°); spectral peak at 12.42 h. |
+| Gravity BLQ units and sign | SCF 1e4 → nm/s²; positive-upwards values become a decrease of g; the opposite option flips it. |
+| Survey with the ocean loading added to the readings (API) | Reduction with the BLQ gives back the result without it (2 × 10⁻⁴ mGal). |
 
 ## Limitations
 
@@ -279,8 +311,8 @@ earlier versions should be recomputed.
 - Relief finer than the DEM cell (a cliff, a road cut, a building next to the station) is not represented; the
   near zone interpolates the DEM, it does not add detail. Field inner-zone (Hammer zones A–B) estimates are not
   supported.
-- Earth tide: Moon and Sun with one gravimetric factor (see above); no ocean tide loading yet. Drift is linear
-  between base readings.
+- Earth tide: Moon and Sun with one gravimetric factor (see above). Ocean loading only from the BLQ coefficients the
+  user supplies (no ocean tide model is bundled). Drift is linear between base readings.
 - Without N (field, model or grid), orthometric heights give the classical anomalies (stated). EGM96 is a global
   model of degree 360 (about 55 km resolution): a national geoid grid is more accurate where one exists.
 - The terrain correction assumes the DEM and the station elevations share the same vertical datum, and the DEM
@@ -303,6 +335,12 @@ earlier versions should be recomputed.
 - Plouff, D. (1976). Gravity and magnetic fields of polygonal prisms and application to magnetic terrain
   corrections. *Geophysics* 41(4), 727–741.
 - Blakely, R.J. (1995). *Potential Theory in Gravity and Magnetic Applications*. Cambridge University Press, ch. 7, 9.
+- Agnew, D.C. (2012). *SPOTL: Some Programs for Ocean-Tide Loading*. SIO Technical Report, Scripps Institution of
+  Oceanography.
+- Petit, G. & Luzum, B. (eds.) (2010). *IERS Conventions (2010)*. IERS Technical Note 36, ch. 7 (HARDISP).
+- Cartwright, D.E. & Tayler, R.J. (1971). New computations of the tide-generating potential. *Geophys. J. R. astr.
+  Soc.* 23, 45–74; Cartwright, D.E. & Edden, A.C. (1973). Corrected tables of tidal harmonics. *Geophys. J. R. astr.
+  Soc.* 33, 253–264.
 - Li, X. & Götze, H.-J. (2001). Ellipsoid, geoid, gravity, geodesy, and geophysics. *Geophysics* 66(6), 1660–1668.
 - Lemoine, F.G. et al. (1998). *The Development of the Joint NASA GSFC and the National Imagery and Mapping Agency
   (NIMA) Geopotential Model EGM96*. NASA/TP-1998-206861.

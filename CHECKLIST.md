@@ -6,7 +6,7 @@ Legend:
 - 🟡 partial (limits noted).
 - ⬜ not started.
 
-Last update: 2026-12-16 (session 63: geoid model and indirect effect; marine and airborne Bouguer).
+Last update: 2026-12-16 (session 64: ocean tide loading).
 
 ## Phase 0–1 — Environment & architecture
 | Item | Status | Notes |
@@ -192,7 +192,8 @@ Last update: 2026-12-16 (session 63: geoid model and indirect effect; marine and
 | Earth tide for relative readings (Moon and Sun as point masses, exact to all degrees, vertical component × gravimetric factor 1.16; astropy built-in ephemerides, offline; date/UTC offset for hour-of-day times) | ✅ | point-mass limits (10⁻¹²) and degree-2 limits; 2016 perigee 356 509 km within 5 km and 20 min; M2 at 12.42 h; synthetic survey with the tide added gives back the tide-free reduction (2 × 10⁻⁴ mGal); E2E |
 | Geoid undulation from the built-in EGM96 grid or an imported geoid raster; ellipsoidal heights h = H + N and the indirect effect (classical − ellipsoidal) on FAA and SBA | ✅ | EGM96 = PROJ vgridshift (1e-9 m) at 3 000 points and across 180°; planar UTM grid exact; ie_FAA = −0.3086 N; E2E |
 | Survey type ground / marine / airborne (from the platform); marine Bouguer (water replaced by rock) and airborne Bouguer (terrain seen from the aircraft), slab and spherical cap | ✅ | cap → flat disc as 1/R; point-mass limit; marine slab exact; API |
-| Ocean tide loading; terrain correction for marine and airborne surveys | ⬜ | |
+| Ocean tide loading from BLQ coefficients (method of IERS HARDISP: admittance spline to 342 tides; ERFA Doodson arguments; nearest site per station; Onsala/SPOTL sign) | ✅ | HARDISP Onsala test case within 3.2 × 10⁻⁶ m; M2 amplitude/phase incl. nodal satellite (0.5 %, 0.3°); survey round trip 2 × 10⁻⁴ mGal; E2E |
+| Terrain correction for marine and airborne surveys | ⬜ | |
 | Engine selection and licence audit (SimPEG 0.26 MIT + discretize/pymatsolver/geoana MIT, libdlf BSD-3) | ✅ | pyGIMLi (Apache-2.0) evaluated, not used |
 | ERT import (unified format, A/B/M/N position tables), explicit georeferencing, elevations from file/DEM/flat, electrode map layer | ✅ | |
 | Geometric factor (Wenner, dipole–dipole, Schlumberger, pole arrays), Edwards median depth | ✅ | closed forms; Edwards table 0.519 / 0.416 / 0.867 |

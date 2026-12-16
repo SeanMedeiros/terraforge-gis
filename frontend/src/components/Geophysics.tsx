@@ -287,7 +287,7 @@ function GravityReduce({ ds }: { ds: Dataset }) {
   const st = useStore();
   const rasters = Object.values(st.datasets).filter((d) => d.kind === 'raster' && !d.metadata.geophysics && !/hillshade|slope|aspect/i.test(d.name));
   const [p, setP] = useState({ density: 2.67, atmospheric: true, dem: rasters.find((d) => /dem|elev|srtm|topo/i.test(d.name))?.id ?? '', r1: 1000, r2: 5000, geometry: 'slab', regional: '',
-    tide: false, tideDate: '', utcOffset: -3, geoid: 'none', waterDensity: 1.03 });
+    tide: false, tideDate: '', utcOffset: -3, geoid: 'none', waterDensity: 1.03, blq: '', blqName: '', blqSign: 'positive_up', blqUnits: 'scf' });
   const gmeta = (ds.metadata.geophysics as { gravity?: { survey_type?: string | null; height_type?: string; geoid_field?: string | null } } | undefined)?.gravity;
   const stype = gmeta?.survey_type ?? 'ground';
   const needsGeoid = gmeta?.height_type === 'orthometric' && !gmeta?.geoid_field;
@@ -302,7 +302,9 @@ function GravityReduce({ ds }: { ds: Dataset }) {
         tc_regional_dem_id: ground && p.geometry === 'spherical_cap' && p.dem && p.regional ? p.regional : null,
         ...(needsGeoid && p.geoid !== 'none' ? (p.geoid === 'egm96' ? { geoid_model: 'egm96' } : { geoid_dataset_id: p.geoid }) : {}),
         ...(stype === 'marine' ? { water_density: p.waterDensity } : {}),
-        ...(relative && p.tide ? { earth_tide: true, tide_date: p.tideDate || null, tide_utc_offset_h: p.utcOffset } : {}) };
+        ...(relative && p.tide ? { earth_tide: true } : {}),
+        ...(relative && (p.tide || p.blq) ? { tide_date: p.tideDate || null, tide_utc_offset_h: p.utcOffset } : {}),
+        ...(relative && p.blq ? { ocean_loading_blq: p.blq, ocean_loading_convention: p.blqSign, ocean_loading_units: p.blqUnits } : {}) };
       const v = await api.validateJob(st.project.id, 'gravity.reduce', { survey: ds.id }, params);
       if (!v.valid) { st.toast('error', v.errors.join('; ')); return; }
       for (const w of v.warnings) st.toast('warning', w);
@@ -331,9 +333,15 @@ function GravityReduce({ ds }: { ds: Dataset }) {
       <label className="check small"><input type="checkbox" checked={p.atmospheric} onChange={(e) => setP({ ...p, atmospheric: e.target.checked })} /> Atmospheric correction</label>
       {relative && <div className="row gap wrap">
         <label className="check small" title="Moon and Sun (astropy ephemerides, offline), gravimetric factor 1.16. Leave off if the meter already applied a tide correction."><input type="checkbox" checked={p.tide} onChange={(e) => setP({ ...p, tide: e.target.checked })} data-testid="grav-tide" /> Remove Earth tide</label>
-        {p.tide && <>
+        <Field label="Ocean loading (BLQ file)" hint="Gravity coefficients of the stations' area in BLQ format, e.g. from the Onsala ocean-loading service ('gravity + tilt'); each station uses the nearest site">
+          <input type="file" accept=".blq,.txt" onChange={async (e) => { const f = e.target.files?.[0]; setP({ ...p, blq: f ? await f.text() : '', blqName: f?.name ?? '' }); }} data-testid="grav-blq" /></Field>
+        {(p.tide || p.blq) && <>
           <Field label="Survey date" hint="Needed when the times are hours of the day"><input type="date" value={p.tideDate} onChange={(e) => setP({ ...p, tideDate: e.target.value })} data-testid="grav-tide-date" /></Field>
           <Field label="Local time − UTC (h)" hint="For times without a time zone, e.g. −3 for Brasília"><input type="number" step={0.5} value={p.utcOffset} onChange={(e) => setP({ ...p, utcOffset: +e.target.value })} style={{ width: 70 }} data-testid="grav-tide-utc" /></Field>
+        </>}
+        {p.blq && <>
+          <Field label="BLQ gravity sign" hint="Onsala and SPOTL give gravity positive upwards, i.e. a positive value is a decrease of the measured g"><select value={p.blqSign} onChange={(e) => setP({ ...p, blqSign: e.target.value })} data-testid="grav-blq-sign"><option value="positive_up">Positive upwards = decrease of g (Onsala, SPOTL)</option><option value="positive_increase">Positive = increase of g</option></select></Field>
+          <Field label="BLQ gravity units"><select value={p.blqUnits} onChange={(e) => setP({ ...p, blqUnits: e.target.value })} data-testid="grav-blq-units"><option value="scf">From the record (SCF)</option><option value="nm/s2">nm/s²</option><option value="ugal">µGal</option><option value="mgal">mGal</option></select></Field>
         </>}
       </div>}
       <button className="btn primary" onClick={run} disabled={busy} data-testid="grav-reduce"><Play size={13} /> Reduce</button>
@@ -351,6 +359,8 @@ function ReductionSummary({ m }: { m: GeoSurveyMeta }) {
       {r.drift_rates_per_time_unit && <div>Drift rates between base readings: {(r.drift_rates_per_time_unit as number[]).map((v) => fmtNum(v, 4)).join(', ')} (mGal per time unit); calibration {r.calibration_factor}</div>}
       {r.repeats && <div data-testid="grav-repeats">Repeated stations: {r.repeats.n_stations}, max range {fmtNum(r.repeats.max_range_mgal, 3)} mGal</div>}
       {t && <div>Terrain: {t.dem_name}, zones {t.inner_radius_m} m / {t.outer_radius_m} m ({t.inner_cell_m} / {t.outer_cell_m} m cells); station–DEM misfit median {fmtNum(t.station_dem_misfit_m?.median, 2)} m, max {fmtNum(t.station_dem_misfit_m?.max, 2)} m</div>}
+      {r.ocean_loading && <div data-testid="grav-ocean-loading">Ocean loading: {((r.ocean_loading as Record<string, unknown>).sites as { name: string }[]).map((x) => x.name).join(', ')}, {fmtNum(((r.ocean_loading as Record<string, number[]>).range_mgal)[0] * 1000, 2)} to {fmtNum(((r.ocean_loading as Record<string, number[]>).range_mgal)[1] * 1000, 2)} µGal{(r.ocean_loading as Record<string, number | null>).max_distance_km != null ? `; stations up to ${fmtNum((r.ocean_loading as Record<string, number>).max_distance_km, 1)} km from the site` : ''}</div>}
+      {r.tide && <div data-testid="grav-tide-summary">Earth tide: {fmtNum(((r.tide as Record<string, number[]>).range_mgal)[0], 3)} to {fmtNum(((r.tide as Record<string, number[]>).range_mgal)[1], 3)} mGal (factor {(r.tide as Record<string, number>).gravimetric_factor})</div>}
       {r.indirect_effect && <div data-testid="grav-indirect">Geoid: {String((r.indirect_effect as Record<string, unknown>).geoid)}, N {fmtNum((r.indirect_effect as Record<string, number>).n_min_m, 2)} to {fmtNum((r.indirect_effect as Record<string, number>).n_max_m, 2)} m; indirect effect (classical − ellipsoidal) on the Bouguer anomaly {((r.indirect_effect as Record<string, number[]>).sba_mgal_range).map((v) => fmtNum(v, 3)).join(' to ')} mGal</div>}
       {(r.notes as string[] | undefined)?.map((n, i) => <div key={i} className="muted">{n}</div>)}
     </div>

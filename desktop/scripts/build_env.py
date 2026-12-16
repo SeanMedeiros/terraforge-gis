@@ -643,7 +643,9 @@ def verify(out: Path) -> None:
             "b = d.find_pg_bin(None); d.check_postgis(b); print('PostgreSQL binaries:', b); "
             # the bundled EGM96 grid is package data: N at (0, 0) is 17.16 m
             "from terraforge.geophysics.geoid import undulation; n = float(undulation(0.0, 0.0)); "
-            "assert abs(n - 17.16) < 0.01, n; print('EGM96 geoid grid: OK')")
+            "assert abs(n - 17.16) < 0.01, n; print('EGM96 geoid grid: OK'); "
+            "from terraforge.geophysics.oceanload import tide_table; assert len(tide_table()[1]) == 342; "
+            "print('Ocean-loading tide table: OK')")
     run([py, "-c", code])
     run([py, "-m", "terraforge.desktop", "--help"], stdout=subprocess.DEVNULL)
     for name in ("LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md"):

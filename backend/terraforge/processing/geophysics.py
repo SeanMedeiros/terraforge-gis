@@ -515,6 +515,14 @@ class GravityReduceParams(BaseModel):
                                                                       "field: built-in EGM96 (15′ grid, NGA, public domain)")
     geoid_dataset_id: str | None = Field(None, description="Geoid grid imported as a raster (N in metres, e.g. EGM2008 or a national "
                                                            "model); takes precedence over geoid_model")
+    ocean_loading_blq: str | None = Field(None, max_length=500_000, description="Ocean tide loading: BLQ text with the gravity "
+                                                                           "('GRAV') coefficients of one or more sites (e.g. from the "
+                                                                           "Onsala ocean-loading service); each station uses the nearest site")
+    ocean_loading_convention: Literal["positive_up", "positive_increase"] = Field(
+        "positive_up", description="Sign of the BLQ gravity values: positive upwards = decrease of g (Onsala, SPOTL), or positive = "
+                                   "increase of g")
+    ocean_loading_units: Literal["scf", "nm/s2", "ugal", "mgal"] = Field("scf", description="Units of the BLQ gravity row; 'scf': "
+                                                                                           "from the record's SCF factor")
     water_density: float = Field(1.03, gt=0.9, lt=1.2, description="Sea-water density for the marine Bouguer correction, g/cm³")
     tc_regional_dem_id: str | None = Field(None, description="Regional terrain model for the terrain correction beyond the "
                                                              "outer radius (spherical cap only), e.g. a 30-arc-second DEM")
@@ -550,8 +558,10 @@ class GravityReduceOp(Operation):
          "radius the flat Bouguer slab stands."),
         ("Near the station the DEM is interpolated bilinearly between cell centres: relief finer than the DEM cell "
          "(a cliff, a road cut) is not seen; station elevations and DEM heights must agree (misfits are reported)."),
-        ("Earth tide (option) from the Moon and Sun with one gravimetric factor (no ocean loading, no frequency-dependent "
-         "Love numbers, no tidal tilt); drift is linear between base readings only, no extrapolation."),
+        ("Earth tide (option) from the Moon and Sun with one gravimetric factor (no frequency-dependent Love numbers, no "
+         "tidal tilt); drift is linear between base readings only, no extrapolation."),
+        ("Ocean tide loading (option) from BLQ coefficients that the user supplies (11 constituents, spline-interpolated "
+         "admittance to 342 tides); each station uses the nearest BLQ site."),
         ("With orthometric heights and no geoid undulation (field, model or grid) the anomalies are the classical (geoidal) "
          "ones; with N they use ellipsoidal heights h = H + N and the indirect effect (classical minus ellipsoidal) is reported."),
         ("Marine: the water layer below the sea surface is replaced by rock (marine Bouguer anomaly); the layer between the "
@@ -586,6 +596,10 @@ class GravityReduceOp(Operation):
                 raise OperationValidationError("The Earth tide is removed from relative meter readings (with their times)")
             w.append("Earth tide on: make sure the meter did not already apply a tide correction (CG-5/CG-6 can), or it "
                      "is removed twice.")
+        if params.ocean_loading_blq:
+            if g.get("channel_kind") != "relative_reading":
+                raise OperationValidationError("Ocean loading is removed from relative meter readings (with their times)")
+            w.append("Ocean loading on: make sure the meter or its software did not already remove it.")
         if params.tc_regional_dem_id:
             if params.bouguer_geometry != "spherical_cap":
                 raise OperationValidationError("A regional terrain zone goes with the spherical-cap Bouguer correction "
@@ -621,25 +635,74 @@ class GravityReduceOp(Operation):
             ctx.warnings.append(f"{bad} station(s) outside the geoid grid (or next to its NoData): their anomalies are blank.")
         return N, label
 
-    def _tide(self, ctx, params, gdf, traw, elev, info) -> np.ndarray:
-        """Earth tide (mGal) at every reading: UTC times from date-times (naive ones shifted by the UTC offset) or from
-        hours of the day + the survey date; longitudes/latitudes from the stations."""
+    @staticmethod
+    def _utc_times(params, traw, what: str):
+        """UTC times of the readings: date-times (naive ones shifted by the UTC offset) or hours of the day + the date."""
         import pandas as pd
-        from sqlalchemy import text as sqltext
-
-        from ..geophysics import gravity as gr
 
         hours = pd.to_numeric(traw, errors="coerce")
         if hours.notna().any() and hours.notna().mean() > 0.5:
             if not params.tide_date:
-                raise OperationValidationError("The times are hours of the day: give the survey date for the Earth tide")
-            t = pd.Timestamp(params.tide_date) + pd.to_timedelta(hours - params.tide_utc_offset_h, unit="h")
+                raise OperationValidationError(f"The times are hours of the day: give the survey date for the {what}")
+            return pd.Timestamp(params.tide_date) + pd.to_timedelta(hours - params.tide_utc_offset_h, unit="h")
+        dt = pd.to_datetime(traw, errors="coerce")
+        if getattr(dt.dt, "tz", None) is not None:
+            return dt.dt.tz_convert("UTC").dt.tz_localize(None)
+        return dt - pd.to_timedelta(params.tide_utc_offset_h, unit="h")
+
+    def _ocean_loading(self, ctx, params, gdf, traw, info) -> np.ndarray:
+        """Change of measured gravity (mGal) from ocean tide loading at every reading (nearest BLQ site)."""
+        from pyproj import Geod
+
+        from ..geophysics import oceanload as ol
+
+        try:
+            sites = [s for s in ol.parse_blq(params.ocean_loading_blq) if s.kind == "gravity"]
+        except ol.OceanLoadingError as exc:
+            raise OperationValidationError(str(exc)) from exc
+        if not sites:
+            raise OperationValidationError("The BLQ text has no gravity record (the site line must say GRAV, as in the "
+                                           "Onsala 'gravity + tilt' output)")
+        t = self._utc_times(params, traw, "ocean loading")
+        lon, lat = gdf["_lon"].to_numpy(), gdf["_lat"].to_numpy()
+        ok = t.notna().to_numpy() & np.isfinite(lon) & np.isfinite(lat)
+        if len(sites) == 1 and sites[0].lon is None:
+            idx, dist = np.zeros(len(gdf), int), np.full(len(gdf), np.nan)
+            ctx.warnings.append("The BLQ record gives no position: it is used for every station.")
         else:
-            dt = pd.to_datetime(traw, errors="coerce")
-            if getattr(dt.dt, "tz", None) is not None:
-                t = dt.dt.tz_convert("UTC").dt.tz_localize(None)
-            else:
-                t = dt - pd.to_timedelta(params.tide_utc_offset_h, unit="h")
+            if any(s.lon is None for s in sites):
+                raise OperationValidationError("With several BLQ sites, every record needs its lon/lat line")
+            g = Geod(ellps="WGS84")
+            d = np.array([g.inv(lon, lat, np.full(len(lon), s.lon), np.full(len(lat), s.lat))[2] for s in sites])
+            idx, dist = np.argmin(d, axis=0), np.min(d, axis=0)
+            far = int(np.sum(dist[ok] > 10_000))
+            if far:
+                ctx.warnings.append(f"{far} reading(s) more than 10 km from the nearest BLQ site: near the coast the loading "
+                                    "changes over short distances; compute coefficients for those stations.")
+        units = None if params.ocean_loading_units == "scf" else params.ocean_loading_units
+        out = np.full(len(gdf), np.nan)
+        try:
+            for k, s in enumerate(sites):
+                sel = ok & (idx == k)
+                if sel.any():
+                    out[sel] = ol.gravity_change(s, t[sel].to_numpy(dtype="datetime64[ns]"), params.ocean_loading_convention, units)
+        except ol.OceanLoadingError as exc:
+            raise OperationValidationError(str(exc)) from exc
+        info["ocean_loading"] = {"method": "BLQ admittances interpolated to 342 tides (method of IERS HARDISP, Agnew)",
+                                 "sites": [{"name": s.name, "lon": s.lon, "lat": s.lat, "scf": s.scale} for s in sites],
+                                 "convention": params.ocean_loading_convention, "units": params.ocean_loading_units,
+                                 "max_distance_km": None if np.all(np.isnan(dist)) else round(float(np.nanmax(dist[ok])) / 1000, 3),
+                                 "range_mgal": [float(np.nanmin(out)), float(np.nanmax(out))]}
+        return out
+
+    def _tide(self, ctx, params, gdf, traw, elev, info) -> np.ndarray:
+        """Earth tide (mGal) at every reading: UTC times from date-times (naive ones shifted by the UTC offset) or from
+        hours of the day + the survey date; longitudes/latitudes from the stations."""
+        from sqlalchemy import text as sqltext
+
+        from ..geophysics import gravity as gr
+
+        t = self._utc_times(params, traw, "Earth tide")
         ok = t.notna().to_numpy() & np.isfinite(elev)
         if not ok.any():
             raise OperationValidationError("No reading has a usable time for the Earth tide")
@@ -756,6 +819,7 @@ class GravityReduceOp(Operation):
         notes: list[str] = []
         info: dict = {}
         tide_vals = None
+        load_vals = None
         if g["channel_kind"] == "relative_reading":
             traw = gdf[gi["time_field"]]
             t = pd.to_numeric(traw, errors="coerce")
@@ -767,6 +831,9 @@ class GravityReduceOp(Operation):
             if params.earth_tide:
                 tide_vals = self._tide(ctx, params, gdf, traw, elev, info)
                 val = val - tide_vals / (gi.get("calibration_factor") or 1.0)
+            if params.ocean_loading_blq:
+                load_vals = self._ocean_loading(ctx, params, gdf, traw, info)
+                val = val - load_vals / (gi.get("calibration_factor") or 1.0)
             try:
                 gobs, dinfo = gr.drift_correct(t.to_numpy(dtype=float), val, base.to_numpy(), gi["base_gravity_mgal"], gi.get("calibration_factor") or 1.0)
             except gr.GravityError as exc:
@@ -873,6 +940,8 @@ class GravityReduceOp(Operation):
         out["g_obs_mgal"] = r3(gobs)
         if tide_vals is not None:
             out["tide_mgal"] = r3(tide_vals)
+        if load_vals is not None:
+            out["ocean_load_mgal"] = r3(load_vals)
         out["h_used_m"] = r3(h)
         if N is not None:
             out["geoid_n_m"] = r3(N)

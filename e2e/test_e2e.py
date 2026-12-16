@@ -1056,6 +1056,24 @@ def test_gravity_workflow(page: Page):
     page.get_by_test_id("grav-tide").check()
     page.get_by_test_id("grav-tide-date").fill("2026-03-10")
     page.get_by_test_id("grav-tide-utc").fill("-3")
+    # ocean loading from a BLQ file (SYNTHETIC gravity coefficients, Onsala layout) at the survey's centre
+    import pandas as _pd
+    from pyproj import Transformer as _Tr
+
+    _st = _pd.read_csv(SAMPLES / "synthetic_gravity_stations_utm23s.csv")
+    _lon, _lat = _Tr.from_crs("EPSG:31983", "EPSG:4326", always_xy=True).transform(_st.X.mean(), _st.Y.mean())
+    blq = OUT / "synthetic_ocean_loading.blq"
+    blq.write_text(
+        "  SYN-1\n$$ Ocean loading gravity+tilt. Gravity is defined positive upwards.\n"
+        f"$$ SYN-1, GRAV TILT lon/lat: {_lon:.4f} {_lat:.4f} 900.000\n$$ SYNTHETIC SCF=1.0E+04,1.0E+03,1.0E+03\n"
+        "  52.99 27.70 10.08  7.53 37.82 25.05 11.57  5.64  1.93  0.98  0.87\n"
+        "  30.99 17.62  5.76  5.09  6.24  4.44  2.06  1.32  0.82  0.35  0.62\n"
+        "  19.95 11.06  3.80  3.41  1.82  2.61  0.67  0.87  0.76  0.37  0.42\n"
+        " -140.2 -72.1 -171.1 -74.8 -10.4 -17.6 -12.9 -25.3 -168.0 -174.6 161.0\n"
+        "   95.6 145.4  82.6 139.8 -20.6 -21.0 -19.1 -52.4 -136.7 174.0 163.4\n"
+        "   42.1 101.9  15.5  99.6  80.7  57.3  91.2  35.4  13.6  19.3   7.0\n")
+    page.get_by_test_id("grav-blq").set_input_files(str(blq))
+    expect(page.get_by_test_id("grav-blq-sign")).to_have_value("positive_up")
     page.get_by_test_id("grav-reduce").click()
     for _ in range(240):
         ds3 = c.get(f"/api/projects/{pid}/datasets").json()
@@ -1067,6 +1085,9 @@ def test_gravity_workflow(page: Page):
     assert tmeta["survey_date"] == "2026-03-10" and tmeta["utc_offset_h"] == -3 and tmeta["gravimetric_factor"] == 1.16
     tfe = c.get(f"/api/datasets/{tid[0]['id']}/features", params={"limit": 5}).json()["features"]
     assert all(abs(f["properties"]["tide_mgal"]) < 0.35 for f in tfe)
+    oinfo = c.get(f"/api/datasets/{tid[0]['id']}").json()["metadata"]["geophysics"]["reduction"]["ocean_loading"]
+    assert oinfo["sites"][0]["name"] == "SYN-1" and oinfo["max_distance_km"] < 10
+    assert all(abs(f["properties"]["ocean_load_mgal"]) < 0.02 for f in tfe)  # a few µGal
 
     # Orthometric heights without N: the reduction panel offers a geoid model; EGM96 gives h = H + N and the
     # indirect effect (the same stations imported again, registered from the panel)

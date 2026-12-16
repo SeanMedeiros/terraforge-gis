@@ -36,3 +36,14 @@ longitudes -180 … 179.75, latitudes 90 … -90). Tide-free system.
   GSFC and the National Imagery and Mapping Agency (NIMA) Geopotential Model
   EGM96*. NASA/TP-1998-206861.
 
+## hardisp_tides.txt
+
+Doodson multipliers (τ s h p N′ ps) and Cartwright–Tayler–Edden amplitudes of the 342 tides used to interpolate
+ocean-loading admittances. These are the data of the IERS program HARDISP.F (D. C. Agnew; IERS Conventions Center,
+2008), taken from their reproduction in Orekit (`OceanLoading.java`, Apache-2.0,
+https://github.com/CS-SI/Orekit), extracted programmatically and unmodified in value.
+
+- Licence: IERS Conventions Software License (derived work; see the notice in `../oceanload.py` and
+  THIRD_PARTY_NOTICES.md). Publications using results obtained with it should acknowledge HARDISP.
+- References: Cartwright & Tayler (1971); Cartwright & Edden (1973); Petit & Luzum (2010), IERS Technical Note 36, ch. 7.
+
