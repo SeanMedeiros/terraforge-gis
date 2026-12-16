@@ -173,7 +173,9 @@ there and receives a DOI. Zenodo reads the record metadata from `.zenodo.json` (
 description) and takes the version from the tag. `CITATION.cff` is not used by Zenodo; it feeds GitHub's
 "Cite this repository" box, and its `version` must match the tag (checked as above). A Zenodo record cannot be
 deleted, so review `.zenodo.json` before the first archived release. Releases published before the integration was
-enabled are not archived.
+enabled are not archived: the first archived release is 0.41.0 (concept DOI 10.5281/zenodo.25308740, version DOI
+10.5281/zenodo.25308741). After each release, the version DOI can be added to the `identifiers` of `CITATION.cff`
+(DataCite, `https://api.datacite.org/dois/<doi>`, lists the version's concept DOI under `IsVersionOf`).
 
 ## Limitations
 

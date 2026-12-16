@@ -17,6 +17,14 @@ authors:
     affiliation: "Independent Researcher"
     orcid: "https://orcid.org/0009-0001-2853-1140"
 version: "0.41.0"
+doi: "10.5281/zenodo.25308740"
+identifiers:
+  - type: doi
+    value: "10.5281/zenodo.25308740"
+    description: "Concept DOI: all versions (resolves to the latest)"
+  - type: doi
+    value: "10.5281/zenodo.25308741"
+    description: "Version 0.41.0"
 license: Apache-2.0
 repository-code: "https://github.com/SeanMedeiros/terraforge-gis"
 keywords:

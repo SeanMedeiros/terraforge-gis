@@ -1,5 +1,7 @@
 # TerraForge GIS
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25308740.svg)](https://doi.org/10.5281/zenodo.25308740)
+
 **Open-source GIS for geology and geophysics.** A self-hosted web GIS (React + MapLibre, FastAPI + PostGIS + GDAL/PROJ) aimed at geological surveys, universities, consultancies and exploration teams.
 
 > Status: **v0.41 (latest release: [v0.41.0](https://github.com/SeanMedeiros/terraforge-gis/releases/tag/v0.41.0)) — GIS core (Phase 2), geological mapping, structural geology and map layouts (Phase 3), drillholes with downhole logs and editing, and geological cross-sections (Phase 4), magnetics with diurnal correction (including a distant base station), tie-line levelling, heading and lag corrections, micro-levelling, drape-to-level and level-to-drape continuation (equivalent sources) and IGRF-14, gravity (Earth tide, ocean loading, geoid model and indirect effect, marine and airborne Bouguer), resistivity/IP, radiometrics, 2-D seismic display and electromagnetics (Phase 5), 3-D implicit geological modelling (Phase 6), lidar point clouds and raster tools (Phase 7), and production readiness (Phase 8): multi-user accounts with private projects and roles, an audit log, verified Docker Compose deployment, and checksummed backup/restore.** See [CHECKLIST.md](CHECKLIST.md) for the honest, per-feature status.
@@ -228,9 +230,16 @@ The scientific tests check numbers, not just that code runs. Examples:
 
 ## Citing
 
-If you use TerraForge GIS in your work, please cite it. Citation metadata is in [CITATION.cff](CITATION.cff) (GitHub's
-"Cite this repository" button gives APA and BibTeX). Releases are being set up for archiving on Zenodo with a DOI;
-the DOI will be added here once the first archived release is published.
+If you use TerraForge GIS in your work, please cite it. Every release from 0.41.0 on is archived on Zenodo with its
+own DOI:
+- **all versions** (always resolves to the latest): [10.5281/zenodo.25308740](https://doi.org/10.5281/zenodo.25308740);
+- **version 0.41.0**: [10.5281/zenodo.25308741](https://doi.org/10.5281/zenodo.25308741). Cite the DOI of the version
+  you used; the Zenodo page of each record lists the DOIs of all versions.
+
+Citation metadata is in [CITATION.cff](CITATION.cff) (GitHub's "Cite this repository" button gives APA and BibTeX).
+
+> Medeiros Souza, S. C. TerraForge GIS (version 0.41.0) [Computer software]. Zenodo.
+> https://doi.org/10.5281/zenodo.25308741
 
 ## License
 
