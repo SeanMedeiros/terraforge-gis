@@ -128,8 +128,13 @@ WIN_BUNDLE_COMPONENTS: dict[str, dict] = {
                            "license": "LGPL-3.0-or-later OR GPL-2.0-or-later", "src": f"{_GNU}/libunistring/libunistring-1.2.tar.gz"},
     "libidn2-0.dll": {"name": "libidn2", "version": "2.3.7", "license": "LGPL-3.0-or-later OR GPL-2.0-or-later",
                       "src": f"{_GNU}/libidn/libidn2-2.3.7.tar.gz"},
+    # The upstream host has failed a release download (v0.32.0): the archive is pinned (same SHA-256 in the FreeBSD port
+    # and as Debian's jbigkit_2.1.orig.tar.gz) and mirrored by Debian and in this repository.
     "libjbig-0.dll": {"name": "jbigkit", "version": "2.1", "license": "GPL-2.0-or-later",
-                      "src": "https://www.cl.cam.ac.uk/~mgk25/jbigkit/download/jbigkit-2.1.tar.gz"},
+                      "src": "https://www.cl.cam.ac.uk/~mgk25/jbigkit/download/jbigkit-2.1.tar.gz",
+                      "sha256": "de7106b6bfaf495d6865c7dd7ac6ca1381bd12e0d81405ea81e7f2167263d932",
+                      "mirrors": ["https://deb.debian.org/debian/pool/main/j/jbigkit/jbigkit_2.1.orig.tar.gz",
+                                  "repo:desktop/third_party/sources/jbigkit-2.1.tar.gz"]},
     "libtiff-6.dll": {"name": "libtiff", "version": "4.7.2", "license": "libtiff"},
     "libjpeg-8.dll": {"name": "libjpeg-turbo", "version": "MSYS2 build", "license": "IJG AND BSD-3-Clause AND Zlib"},
     "libwebp-7.dll": {"name": "libwebp", "version": "MSYS2 build", "license": "BSD-3-Clause"},
@@ -249,7 +254,8 @@ def _component_row(dll: str, c: dict, data: bytes, channel: str, package_url: st
         if got != c["pe"]:
             raise SystemExit(f"{dll}: VERSIONINFO says {got!r}, component table says {c['pe']!r}; review WIN_*_COMPONENTS")
     return {"name": c["name"], "version": c["version"], "channel": channel, "license": c["license"], "files": [dll],
-            "package_url": package_url, "sources": [{"url": c["src"]}] if c.get("src") else [],
+            "package_url": package_url,
+            "sources": [{"url": c["src"], **{k: c[k] for k in ("sha256", "mirrors") if c.get(k)}}] if c.get("src") else [],
             **({"notes": c["notes"]} if c.get("notes") else {})}
 
 
@@ -532,6 +538,20 @@ def gnu_mirrors(urls: list[str]) -> list[str]:
 RETRY_PAUSE = 20.0  # seconds between attempts on one URL
 
 
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+def resolve_mirror(url: str) -> str:
+    """"repo:<path>" names a copy kept in this repository (resolved where the download runs, so a manifest written on
+    one runner works on another); other URLs pass through."""
+    if url.startswith("repo:"):
+        p = (REPO_ROOT / url[5:]).resolve()
+        if REPO_ROOT not in p.parents:
+            raise SystemExit(f"{url}: outside the repository")
+        return p.as_uri()
+    return url
+
+
 def _fetch_verified(urls: list[str], sha256: str | None, target: Path, retries: int = 3, pause: float | None = None) -> None:
     """Download the first of `urls` (mirrors of one archive) whose content matches `sha256`. Without a checksum, the
     first download that is neither empty nor an HTML page (some project sites answer automated downloads with one) is
@@ -542,7 +562,7 @@ def _fetch_verified(urls: list[str], sha256: str | None, target: Path, retries: 
 
     tmp = target.with_name(target.name + ".part")
     problems = []
-    for url in gnu_mirrors(urls):
+    for url in gnu_mirrors([resolve_mirror(u) for u in urls]):
         for attempt in range(retries):
             if attempt:
                 time.sleep(RETRY_PAUSE if pause is None else pause)

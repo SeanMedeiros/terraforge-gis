@@ -264,3 +264,26 @@ def test_fetch_retries_an_empty_response(tmp_path, monkeypatch):
 @pytest.fixture(autouse=True)
 def _no_retry_pause(monkeypatch):
     monkeypatch.setattr(B, "RETRY_PAUSE", 0)
+
+
+def test_jbigkit_falls_back_to_the_copy_in_the_repository(tmp_path, monkeypatch):
+    """The upstream host and Debian unreachable: the pinned archive kept in the repository is used (real download()
+    through a file:// URL), and its checksum must match the pin."""
+    import hashlib
+
+    c = B.WIN_BUNDLE_COMPONENTS["libjbig-0.dll"]
+    real = B.download
+
+    def offline(url, target, timeout=60):
+        if url.startswith("http"):
+            raise OSError("Network is unreachable")
+        return real(url, target, timeout)
+
+    monkeypatch.setattr(B, "download", offline)
+    target = tmp_path / "jbigkit-2.1.tar.gz"
+    B._fetch_verified([c["src"], *c["mirrors"]], c["sha256"], target, retries=1, pause=0)
+    assert hashlib.sha256(target.read_bytes()).hexdigest() == c["sha256"]
+    row = B._component_row("libjbig-0.dll", c, b"", "OSGeo", "https://example/bundle.zip")
+    assert row["sources"] == [{"url": c["src"], "sha256": c["sha256"], "mirrors": c["mirrors"]}]
+    with pytest.raises(SystemExit, match="outside the repository"):
+        B.resolve_mirror("repo:../../etc/passwd")

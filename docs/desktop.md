@@ -146,8 +146,10 @@ Pushing a tag `vX.Y.Z` runs the Desktop workflow in release mode:
 3. The `release` job (Linux) runs `release_assets.py sources`. For each platform manifest it downloads the source
    archive of every copyleft component, verifies it against the recipe checksum, and fetches archives shared between
    platforms only once. It tries the recipe's mirrors and GNU mirrors, and uses an upstream repository tag for
-   wheel-only PyPI packages. Doing this in one job keeps network failures from discarding the builds: only this job
-   needs to be re-run.
+   wheel-only PyPI packages. An archive whose only upstream host has proved unreliable (JBIG-KIT, for the Windows
+   bundle) is pinned by SHA-256 and also kept in `desktop/third_party/sources/` as a last-resort mirror. Doing this in
+   one job keeps network failures from discarding the builds: only this job needs to be re-run
+   (`rerun-failed-jobs`). The same applies when a build job is not picked up by a hosted runner.
 4. It then runs `release_assets.py assemble`. This gives the five installers uniform names,
    merges the sources of all platforms (identical archives once; the same name with different content is an error),
    and **refuses to publish if any copyleft component lacks its source**. It then packs the sources into

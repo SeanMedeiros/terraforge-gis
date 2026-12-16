@@ -6,7 +6,7 @@ Legend:
 - 🟡 partial (limits noted).
 - ⬜ not started.
 
-Last update: 2026-12-15 (session 54: WMTS GetFeatureInfo in Identify).
+Last update: 2026-12-16 (session 56: pinned and mirrored JBIG-KIT source for releases).
 
 ## Phase 0–1 — Environment & architecture
 | Item | Status | Notes |
