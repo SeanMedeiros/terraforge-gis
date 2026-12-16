@@ -16,7 +16,7 @@ authors:
     family-names: "Medeiros Souza"
     affiliation: "Independent Researcher"
     orcid: "https://orcid.org/0009-0001-2853-1140"
-version: "0.40.0"
+version: "0.41.0"
 license: Apache-2.0
 repository-code: "https://github.com/SeanMedeiros/terraforge-gis"
 keywords:

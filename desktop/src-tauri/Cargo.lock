@@ -3248,7 +3248,7 @@ dependencies = [
 
 [[package]]
 name = "terraforge-desktop"
-version = "0.40.0"
+version = "0.41.0"
 dependencies = [
  "getrandom 0.2.17",
  "serde",
