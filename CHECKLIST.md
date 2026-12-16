@@ -6,7 +6,7 @@ Legend:
 - 🟡 partial (limits noted).
 - ⬜ not started.
 
-Last update: 2026-12-16 (session 61: histogram matching and viewshed).
+Last update: 2026-12-16 (session 62: release 0.39.0 — raster tools: focal statistics, polygonise, mosaic, histogram matching, viewshed).
 
 ## Phase 0–1 — Environment & architecture
 | Item | Status | Notes |
