@@ -6,7 +6,7 @@ Legend:
 - 🟡 partial (limits noted).
 - ⬜ not started.
 
-Last update: 2026-12-16 (session 57: Earth tide for relative gravity readings).
+Last update: 2026-12-16 (session 58: release 0.37.0 — Earth tide for relative gravity readings).
 
 ## Phase 0–1 — Environment & architecture
 | Item | Status | Notes |
