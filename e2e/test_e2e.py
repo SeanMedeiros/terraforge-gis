@@ -1564,6 +1564,46 @@ def test_raster_tools_workflow(page: Page):
     assert mos["metadata"]["mosaic"]["inputs"] == {"A": "DEM 25 m (synthetic)", "B": "Elevation classes (100 m)"}
     assert (mos["metadata"]["width"], mos["metadata"]["height"]) == (dem_meta["width"], dem_meta["height"])
     shot(page, "r3_focal_polygonise_mosaic")
+
+    # Histogram matching and viewshed (two observers given as a GeoJSON point layer)
+    page.get_by_test_id("menu-processing").click()
+    page.get_by_test_id("menu-op-histmatch").click()
+    page.get_by_test_id("input-raster").select_option(classes_id)
+    page.get_by_test_id("input-reference").select_option(dem_id)
+    expect(page.locator(".warn-box", has_text="reference's distribution")).to_be_visible(timeout=10000)
+    page.get_by_test_id("run-op").click()
+    expect(page.get_by_test_id("layer-tree")).to_contain_text("matched to DEM 25 m", timeout=60000)
+    tr = dem_meta["transform"]
+    cx, cy = tr[2] + tr[0] * dem_meta["width"] / 2, tr[5] + tr[4] * dem_meta["height"] / 2
+    import json as _json
+
+    gj = {"type": "FeatureCollection", "crs": {"type": "name", "properties": {"name": "urn:ogc:def:crs:EPSG::31983"}},
+          "features": [{"type": "Feature", "properties": {"name": n}, "geometry": {"type": "Point", "coordinates": [cx + dx, cy]}}
+                       for n, dx in (("P1", -1000.0), ("P2", 1000.0))]}
+    u = c.post("/api/uploads", files=[("files", ("observers.geojson", _json.dumps(gj).encode()))]).raise_for_status().json()
+    obs_id = c.post(f"/api/projects/{pid}/datasets/import", params={"upload_id": u["upload_id"]},
+                    json={"path": u["items"][0]["path"], "name": "Observers"}).raise_for_status().json()["id"]
+    page.get_by_test_id("tb-save").click()
+    expect(page.get_by_test_id("toast-success").last).to_contain_text("saved")
+    page.goto(URL)
+    page.locator(".project-open", has_text=name).click()
+    expect(page.get_by_test_id("project-title")).to_contain_text(name)
+    page.wait_for_timeout(1500)
+    if page.get_by_role("button", name="Discard").count():
+        page.get_by_role("button", name="Discard").click()
+    page.get_by_test_id("menu-processing").click()
+    page.get_by_test_id("menu-op-viewshed").click()
+    page.get_by_test_id("input-dem").select_option(dem_id)
+    page.get_by_test_id("input-observers").select_option(obs_id)
+    page.get_by_test_id("param-max_distance").fill("3000")
+    page.get_by_test_id("run-op").click()
+    expect(page.get_by_test_id("layer-tree")).to_contain_text("viewshed (2 observers)", timeout=120000)
+    vs = next(d for d in c.get(f"/api/projects/{pid}/datasets").json() if "viewshed" in d["name"])
+    obs_meta = vs["metadata"]["viewshed"]["observers"]
+    assert len(obs_meta) == 2 and all(o["visible_cells"] > 0 for o in obs_meta)
+    st_ = vs["metadata"]["stats"][0]
+    assert st_["min"] == 0 and st_["max"] == 2  # hidden, seen by one, seen by both
+    shot(page, "r4_viewshed")
     page.get_by_test_id("tb-save").click()
     expect(page.get_by_test_id("toast-success").last).to_contain_text("saved")
 

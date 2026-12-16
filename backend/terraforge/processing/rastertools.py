@@ -1,4 +1,4 @@
-"""Raster tools: focal (neighbourhood) statistics, polygonise and mosaic.
+"""Raster tools: focal (neighbourhood) statistics, polygonise, mosaic, viewshed and histogram matching.
 
 * Focal statistics: each output cell is a statistic of the input cells in a window (square or circle of radius r
   cells) centred on it. NoData cells inside the window are ignored; cells outside the raster count as NoData, so
@@ -436,4 +436,243 @@ class MosaicOp(Operation):
                                                                                "resampling": params.resampling}})]
 
 
-RASTER_TOOL_OPS = [FocalStatsOp, PolygoniseOp, MosaicOp]
+# ------------------------------------------------------------------ viewshed
+
+EARTH_RADIUS_M = 6_371_008.8  # mean Earth radius (IUGG)
+MAX_VIEW_RADIUS_CELLS = 600
+MAX_OBSERVERS = 50
+TARGET_CHUNK = 400_000
+
+
+def line_of_sight(dem: np.ndarray, orow: int, ocol: int, eye_z: float, targets: np.ndarray, rx: float, ry: float,
+                  target_h: float = 0.0, curv: float = 0.0) -> np.ndarray:
+    """Visibility of target cells (array of (row, col)) from an observer at the centre of cell (orow, ocol).
+
+    Exact line of sight in the manner of Franklin & Ray's R3: along the line from the observer to each target the
+    terrain is sampled at every column (or row) crossing of the major axis, interpolating linearly between the two
+    cells of the minor axis. A target is visible when no sample rises above the straight line from the eye to it.
+    ``curv`` = (1 - k) / (2 R): elevations are lowered by curv * d^2 (Earth curvature with refraction coefficient k).
+    NoData samples do not block; a NoData target is not visible.
+    """
+    H, W = dem.shape
+    di = targets[:, 0] - orow
+    dj = targets[:, 1] - ocol
+    K = np.maximum(np.abs(di), np.abs(dj))
+    D = np.hypot(dj * rx, di * ry)
+    zt = dem[targets[:, 0], targets[:, 1]]
+    with np.errstate(invalid="ignore", divide="ignore"):
+        t_slope = (zt + target_h - curv * D * D - eye_z) / D
+    order = np.argsort(-K, kind="stable")
+    Ks, dis, djs, Ds = K[order], di[order], dj[order], D[order]
+    best = np.full(len(order), -np.inf)
+    for k in range(1, int(Ks[0]) if len(Ks) else 0):
+        m = int(np.searchsorted(-Ks, -k, side="left"))  # targets with K > k form a prefix
+        if m == 0:
+            break
+        f = k / Ks[:m]
+        r = orow + f * dis[:m]
+        c = ocol + f * djs[:m]
+        r0 = np.floor(r).astype(int)
+        c0 = np.floor(c).astype(int)
+        fr, fc = r - r0, c - c0
+        r1 = np.minimum(r0 + 1, H - 1)
+        c1 = np.minimum(c0 + 1, W - 1)
+        # one of fr, fc is 0 (major-axis coordinate at a cell centre): this is linear interpolation on the minor axis
+        z = (dem[r0, c0] * (1 - fr) * (1 - fc) + dem[r1, c0] * fr * (1 - fc) + dem[r0, c1] * (1 - fr) * fc + dem[r1, c1] * fr * fc)
+        d = f * Ds[:m]
+        with np.errstate(invalid="ignore"):
+            best[:m] = np.fmax(best[:m], (z - curv * d * d - eye_z) / d)
+    vis = np.empty(len(order), bool)
+    with np.errstate(invalid="ignore"):
+        vis[order] = t_slope[order] >= best - 1e-12
+    vis[~np.isfinite(zt)] = False
+    vis[K == 0] = np.isfinite(zt[K == 0])
+    return vis
+
+
+class ViewshedParams(BaseModel):
+    observer_height: float = Field(1.7, ge=0, le=10_000, description="Eye height above the ground at each observer (m)")
+    target_height: float = Field(0.0, ge=0, le=10_000, description="Height above the ground of what must be seen (m); 0 = the ground")
+    max_distance: float = Field(5000.0, gt=0, description="Radius analysed around each observer (m)")
+    curvature: bool = Field(True, description="Correct for Earth curvature and atmospheric refraction")
+    refraction: float = Field(0.13, ge=0, lt=1, description="Refraction coefficient k (0.13 is the usual value for visible light)")
+    output_name: str | None = None
+
+
+class ViewshedOp(Operation):
+    id = "raster.viewshed"
+    title = "Viewshed"
+    category = "Raster / Analysis"
+    description = ("Cells of a DEM visible from one or more observer points (exact line of sight). The output counts, for each cell, "
+                   "the observers that see it: 0 = analysed but hidden; NoData = beyond the radius of every observer.")
+    inputs = [InputSpec("dem", "raster", "DEM (projected CRS, metres)"), InputSpec("observers", "vector", "Observer points", ["Point", "MultiPoint"])]
+    Params = ViewshedParams
+    output_kind = "raster"
+    references = ["Franklin, W.R. & Ray, C.K. (1994). Higher isn't necessarily better: visibility algorithms and experiments. "
+                  "6th Int. Symposium on Spatial Data Handling, 751-770 (R3 line of sight).",
+                  "Curvature and refraction: elevations lowered by d²(1 − k)/(2R), R = 6 371 008.8 m (as in common GIS viewshed tools)."]
+    limitations = [f"Radius up to {MAX_VIEW_RADIUS_CELLS} cells around each observer; up to {MAX_OBSERVERS} observers.",
+                   "Observers are placed at the centre of the cell that contains them; their eye is the DEM there plus the observer height.",
+                   "Vegetation and buildings are seen only if they are in the DEM (use a surface model, not a bare-earth one, for that).",
+                   "NoData cells along a line of sight do not block it."]
+
+    def validate(self, inputs, params) -> list[str]:
+        dem = inputs["dem"]
+        crs = CRS.from_wkt(dem.crs_wkt)
+        if crs.is_geographic:
+            raise OperationValidationError("The DEM must be in a projected CRS (metres); reproject it first")
+        t = _meta(dem).get("transform", [1, 0, 0, 0, -1, 0])
+        if t[1] or t[3]:
+            raise OperationValidationError("The DEM must be north-up (no rotation)")
+        rad = params.max_distance / min(abs(t[0]), abs(t[4]))
+        if rad > MAX_VIEW_RADIUS_CELLS:
+            raise OperationValidationError(f"{params.max_distance:g} m is {rad:.0f} cells: the radius is limited to {MAX_VIEW_RADIUS_CELLS} cells. "
+                                           "Reduce the distance or resample the DEM to larger cells.")
+        w = []
+        if not params.curvature and params.max_distance > 3000:
+            w.append("Without the curvature correction, distant cells appear more visible than they are "
+                     f"(the Earth drops {params.max_distance ** 2 / (2 * EARTH_RADIUS_M):.1f} m at {params.max_distance:g} m).")
+        return w
+
+    def execute(self, ctx: ExecContext, params: ViewshedParams) -> list[Dataset]:
+        from ..services.export import dataset_gdf
+
+        dem_ds, obs_ds = ctx.inputs["dem"], ctx.inputs["observers"]
+        crs = CRS.from_wkt(dem_ds.crs_wkt)
+        gdf = dataset_gdf(ctx.db, obs_ds, crs)
+        pts = [p for g in gdf.geometry if g is not None and not g.is_empty for p in getattr(g, "geoms", [g])]
+        if not pts:
+            raise OperationValidationError("The observer layer has no points")
+        if len(pts) > MAX_OBSERVERS:
+            raise OperationValidationError(f"{len(pts)} observers: at most {MAX_OBSERVERS}")
+        with rasterio.open(abs_from_data(dem_ds.storage_path)) as src:
+            dem = src.read(1, masked=True).astype("float64").filled(np.nan)
+            tr = src.transform
+            prof = _write_float(src.profile, None, src.width, src.height, tr, src.crs)
+        H, W = dem.shape
+        rx, ry = abs(tr.a), abs(tr.e)
+        curv = (1 - params.refraction) / (2 * EARTH_RADIUS_M) if params.curvature else 0.0
+        count = np.zeros((H, W), dtype="float64")
+        analysed = np.zeros((H, W), dtype=bool)
+        rad_r, rad_c = int(params.max_distance // ry), int(params.max_distance // rx)
+        used = []
+        for n, p in enumerate(pts):
+            col, row = ~tr * (p.x, p.y)
+            orow, ocol = int(math.floor(row)), int(math.floor(col))
+            if not (0 <= orow < H and 0 <= ocol < W) or not np.isfinite(dem[orow, ocol]):
+                ctx.warnings.append(f"Observer {n + 1} ({p.x:.1f}, {p.y:.1f}) is outside the DEM or on NoData: skipped.")
+                continue
+            eye = dem[orow, ocol] + params.observer_height
+            r0, r1 = max(0, orow - rad_r), min(H, orow + rad_r + 1)
+            c0, c1 = max(0, ocol - rad_c), min(W, ocol + rad_c + 1)
+            ii, jj = np.mgrid[r0:r1, c0:c1]
+            inside = np.hypot((jj - ocol) * rx, (ii - orow) * ry) <= params.max_distance
+            tg = np.column_stack([ii[inside], jj[inside]])
+            vis = np.zeros(len(tg), bool)
+            for a in range(0, len(tg), TARGET_CHUNK):
+                vis[a:a + TARGET_CHUNK] = line_of_sight(dem, orow, ocol, eye, tg[a:a + TARGET_CHUNK], rx, ry, params.target_height, curv)
+            count[tg[:, 0], tg[:, 1]] += vis
+            analysed[tg[:, 0], tg[:, 1]] = True
+            used.append({"x": round(p.x, 3), "y": round(p.y, 3), "ground": round(float(dem[orow, ocol]), 3), "visible_cells": int(vis.sum())})
+            ctx.progress(0.9 * (n + 1) / len(pts), f"Observer {n + 1}/{len(pts)}")
+        if not used:
+            raise OperationValidationError("No observer lies on valid DEM cells")
+        out = np.where(analysed & np.isfinite(dem), count, np.nan).astype("float32")
+        out_id = uuid.uuid4()
+        d = _dataset_dir(out_id)
+        tmp = d / "work.tif"
+        with rasterio.open(tmp, "w", **prof) as dst:
+            dst.write(out, 1)
+            dst.set_band_description(1, "number of observers that see the cell")
+        cog = d / "data.tif"
+        write_cog(tmp, cog)
+        tmp.unlink()
+        return [_new_raster(ctx, out_id, cog, params.output_name or f"{dem_ds.name} — viewshed ({len(used)} observer{'s' if len(used) > 1 else ''})",
+                            self, params, [str(dem_ds.id), str(obs_ds.id)],
+                            {"viewshed": {"observers": used, "observer_height": params.observer_height, "target_height": params.target_height,
+                                          "max_distance": params.max_distance, "curvature": params.curvature,
+                                          "refraction": params.refraction if params.curvature else None,
+                                          "values": "number of observers that see the cell; NoData = not analysed"}})]
+
+
+# ------------------------------------------------------------------ histogram matching
+
+
+def match_histogram(src: np.ndarray, ref: np.ndarray) -> np.ndarray:
+    """Map the valid values of ``src`` so that their distribution matches the valid values of ``ref`` (NaN = NoData).
+
+    Each source value goes to the reference value at the same cumulative frequency (empirical CDFs, linear
+    interpolation between the reference's distinct values), as in scikit-image's ``match_histograms``.
+    The mapping is monotonic: the order of the source values is kept.
+    """
+    out = np.full(src.shape, np.nan)
+    sv = np.isfinite(src)
+    rv = ref[np.isfinite(ref)]
+    if not sv.any() or not rv.size:
+        raise ValueError("No valid values to match")
+    s_vals, s_idx, s_cnt = np.unique(src[sv], return_inverse=True, return_counts=True)
+    r_vals, r_cnt = np.unique(rv, return_counts=True)
+    s_q = np.cumsum(s_cnt) / s_cnt.sum()
+    r_q = np.cumsum(r_cnt) / r_cnt.sum()
+    out[sv] = np.interp(s_q, r_q, r_vals)[s_idx]
+    return out
+
+
+class HistMatchParams(BaseModel):
+    band: int = Field(1, ge=1, description="Band of the raster to adjust")
+    reference_band: int = Field(1, ge=1, description="Band of the reference raster")
+    output_name: str | None = None
+
+
+class HistogramMatchOp(Operation):
+    id = "raster.histogram_match"
+    title = "Histogram matching"
+    category = "Raster / Analysis"
+    description = ("Adjusts the values of a raster so that their distribution matches that of a reference raster (each value is mapped "
+                   "to the reference value at the same cumulative frequency). Order is kept; NoData is ignored.")
+    inputs = [InputSpec("raster", "raster", "Raster to adjust"), InputSpec("reference", "raster", "Reference raster")]
+    Params = HistMatchParams
+    output_kind = "raster"
+    references = ["Gonzalez, R.C. & Woods, R.E. (2018). Digital Image Processing, 4th ed., §3.3 (histogram specification).",
+                  "scikit-image exposure.match_histograms (same mapping; used as the test reference)."]
+    limitations = ["The output values are reference values: their units become the reference's units. This is meant for images "
+                   "(e.g. before a mosaic), not for changing the physical meaning of measurements.",
+                   "The whole band is matched at once: local differences (trends, seams) are not removed.",
+                   f"Both bands are processed in memory (up to {MAX_CELLS_IN_MEMORY:,} cells each)."]
+
+    def validate(self, inputs, params) -> list[str]:
+        for key, b in (("raster", params.band), ("reference", params.reference_band)):
+            m = _meta(inputs[key])
+            if b > m.get("count", 1):
+                raise OperationValidationError(f"{key}: band {b} does not exist")
+            if m.get("width", 0) * m.get("height", 0) > MAX_CELLS_IN_MEMORY:
+                raise OperationValidationError(f"{key} is too large to match in memory; resample it first")
+        return ["The adjusted values take the reference's distribution and units: use this for images or before a mosaic, "
+                "not to convert measurements."]
+
+    def execute(self, ctx: ExecContext, params: HistMatchParams) -> list[Dataset]:
+        r, ref = ctx.inputs["raster"], ctx.inputs["reference"]
+        with rasterio.open(abs_from_data(ref.storage_path)) as s:
+            rv = s.read(params.reference_band, masked=True).astype("float64").filled(np.nan)
+        with rasterio.open(abs_from_data(r.storage_path)) as src:
+            a = src.read(params.band, masked=True).astype("float64").filled(np.nan)
+            prof = _write_float(src.profile, None, src.width, src.height, src.transform, src.crs)
+        try:
+            out = match_histogram(a, rv)
+        except ValueError as exc:
+            raise OperationValidationError(str(exc)) from exc
+        out_id = uuid.uuid4()
+        d = _dataset_dir(out_id)
+        tmp = d / "work.tif"
+        with rasterio.open(tmp, "w", **prof) as dst:
+            dst.write(out.astype("float32"), 1)
+            dst.set_band_description(1, f"histogram matched to {ref.name}")
+        cog = d / "data.tif"
+        write_cog(tmp, cog)
+        tmp.unlink()
+        return [_new_raster(ctx, out_id, cog, params.output_name or f"{r.name} — matched to {ref.name}", self, params, [str(r.id), str(ref.id)],
+                            {"histogram_match": {"reference": ref.name, "reference_id": str(ref.id), "band": params.band,
+                                                 "reference_band": params.reference_band}})]
+
+
+RASTER_TOOL_OPS = [FocalStatsOp, PolygoniseOp, MosaicOp, ViewshedOp, HistogramMatchOp]

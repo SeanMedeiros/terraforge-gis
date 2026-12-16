@@ -172,3 +172,135 @@ def test_mosaic_api(client, project, tmp_path):
     assert any("another CRS" in w for w in j.get("warnings", [])), j
     out, _ = _read(j["output_dataset_ids"][0])
     assert np.nanmax(out) == 3.0  # D (EPSG:32723 ~ SIRGAS UTM 23S) lands on A's cells
+
+
+# ------------------------------------------------------------------ viewshed
+
+
+def _all_targets(H, W):
+    ii, jj = np.mgrid[0:H, 0:W]
+    return np.column_stack([ii.ravel(), jj.ravel()])
+
+
+def test_viewshed_flat_wall_and_bowl():
+    from terraforge.processing.rastertools import line_of_sight
+
+    H, W = 41, 81
+    flat = np.zeros((H, W))
+    tg = _all_targets(H, W)
+    assert line_of_sight(flat, 20, 0, 2.0, tg, 10.0, 10.0).all()  # flat ground, eye above it: everything visible
+    # a wall one cell thick at column a, height Hw < eye: on the observer's row a ground cell at distance d (cells)
+    # is hidden exactly when d < a * h / (h - Hw)
+    a, h, hw = 10, 5.0, 3.0
+    wall = flat.copy()
+    wall[:, a] = hw
+    vis = line_of_sight(wall, 20, 0, h, tg, 10.0, 10.0).reshape(H, W)
+    edge = a * h / (h - hw)  # 25 cells
+    row = vis[20]
+    assert row[:a + 1].all()  # up to and including the wall top
+    assert not row[a + 1:int(np.ceil(edge))].any() and row[int(np.ceil(edge)):].all()
+    # a wall above the eye hides the whole ground behind it on that row
+    wall[:, a] = 8.0
+    assert not line_of_sight(wall, 20, 0, h, tg, 10.0, 10.0).reshape(H, W)[20, a + 1:].any()
+    # a bowl seen from its centre: all visible
+    ii, jj = np.mgrid[0:H, 0:H]
+    bowl = 0.01 * ((ii - 20) ** 2 + (jj - 20) ** 2)
+    assert line_of_sight(bowl, 20, 20, bowl[20, 20] + 1.0, _all_targets(H, H), 10.0, 10.0).all()
+
+
+def test_viewshed_curvature_horizon():
+    """On a flat DEM with curvature and refraction the ground horizon is at sqrt(2 R h / (1 - k))."""
+    from terraforge.processing.rastertools import EARTH_RADIUS_M, line_of_sight
+
+    res, h, k = 100.0, 30.0, 0.13
+    horizon = np.sqrt(2 * EARTH_RADIUS_M * h / (1 - k))  # ~21 km
+    n = int(1.5 * horizon / res)
+    dem = np.zeros((1, n))
+    tg = np.column_stack([np.zeros(n - 1, int), np.arange(1, n)])
+    vis = line_of_sight(dem, 0, 0, h, tg, res, res, curv=(1 - k) / (2 * EARTH_RADIUS_M))
+    d = np.arange(1, n) * res
+    assert vis[d < horizon - res].all() and not vis[d > horizon + res].any()
+    # a target 50 m tall is seen up to sqrt(2R'h) + sqrt(2R'ht)
+    vis50 = line_of_sight(dem, 0, 0, h, tg, res, res, target_h=50.0, curv=(1 - k) / (2 * EARTH_RADIUS_M))
+    far = horizon + np.sqrt(2 * EARTH_RADIUS_M * 50.0 / (1 - k))
+    assert vis50[d < far - 2 * res].all() and not vis50[d > far + 2 * res].any()
+
+
+def test_viewshed_agrees_with_dense_sampling():
+    """Independent check: line of sight sampled 20 times per cell with bilinear interpolation, on a smooth random DEM."""
+    from scipy.interpolate import RegularGridInterpolator
+    from scipy.ndimage import gaussian_filter
+
+    from terraforge.processing.rastertools import line_of_sight
+
+    rng = np.random.default_rng(5)
+    H = W = 45
+    dem = gaussian_filter(rng.normal(0, 40, (H, W)), 3)
+    o = (22, 22)
+    eye = dem[o] + 2.0
+    tg = _all_targets(H, W)
+    fast = line_of_sight(dem, *o, eye, tg, 10.0, 10.0)
+    f = RegularGridInterpolator((np.arange(H), np.arange(W)), dem)
+    ref = np.zeros(len(tg), bool)
+    for n, (i, j) in enumerate(tg):
+        L = max(abs(i - o[0]), abs(j - o[1]))
+        if L == 0:
+            ref[n] = True
+            continue
+        t = np.linspace(0, 1, 20 * L + 1)[1:-1]
+        z = f(np.column_stack([o[0] + t * (i - o[0]), o[1] + t * (j - o[1])]))
+        ref[n] = np.all(eye + t * (dem[i, j] - eye) >= z - 1e-9)
+    agree = (fast == ref).mean()
+    assert agree > 0.97, agree  # differences only where a line grazes the terrain
+    assert 0.2 < ref.mean() < 0.9  # the DEM does hide part of the area
+
+
+def test_viewshed_api(client, project, tmp_path):
+    import json
+
+    res = 10.0
+    dem = np.zeros((30, 60), dtype="float32")
+    dem[:, 30] = 20.0  # a 20 m wall across the middle
+    D = _imp(client, project, _tif(tmp_path / "wall.tif", dem, res))
+    obs = tmp_path / "observers.geojson"
+    obs.write_text(json.dumps({"type": "FeatureCollection", "crs": {"type": "name", "properties": {"name": "urn:ogc:def:crs:EPSG::31983"}},
+                               "features": [{"type": "Feature", "properties": {"name": n}, "geometry": {"type": "Point", "coordinates": [X0 + (c + 0.5) * res, Y1 - 15.5 * res]}}
+                                            for n, c in (("west", 5), ("east", 55))]}))
+    O = _imp(client, project, obs)
+    j = _run(client, project, "raster.viewshed", {"dem": D["id"], "observers": O["id"]}, {"max_distance": 250, "curvature": False})
+    out, _ = _read(j["output_dataset_ids"][0])
+    # observers' row: west of the wall only the west observer (within 25 cells), east of it only the east one, both
+    # see the wall top; each side is beyond the other observer's radius or hidden by the wall
+    np.testing.assert_array_equal(out[15], [1] * 30 + [2] + [1] * 29)
+    assert np.isnan(out[0, 30])  # 29 cells from both observers: beyond the 250 m radius, not analysed
+    assert out[0, 5] == 1 and out[29, 55] == 1
+    meta = client.get(f"/api/datasets/{j['output_dataset_ids'][0]}").json()["metadata"]["viewshed"]
+    assert [o["visible_cells"] > 0 for o in meta["observers"]] == [True, True] and meta["curvature"] is False
+    r = client.post(f"/api/projects/{project['id']}/jobs/validate", json={"operation": "raster.viewshed", "inputs": {"dem": D["id"], "observers": O["id"]},
+                                                                          "parameters": {"max_distance": 50_000}})
+    assert r.json()["valid"] is False and "limited" in r.json()["errors"][0]
+
+
+# ------------------------------------------------------------------ histogram matching
+
+
+def test_histogram_matching_matches_scikit_image_and_keeps_order():
+    from skimage.exposure import match_histograms
+
+    from terraforge.processing.rastertools import match_histogram
+
+    rng = np.random.default_rng(2)
+    src = rng.gamma(2.0, 3.0, (40, 50))
+    ref = rng.normal(500, 40, (30, 35))
+    got = match_histogram(src, ref)
+    np.testing.assert_allclose(got, match_histograms(src, ref), rtol=1e-12)
+    o = np.argsort(src.ravel())
+    assert np.all(np.diff(got.ravel()[o]) >= -1e-12)  # monotonic
+    np.testing.assert_allclose(np.quantile(got, [0.1, 0.5, 0.9]), np.quantile(ref, [0.1, 0.5, 0.9]), rtol=0.01)
+    # NoData on both sides is ignored and kept
+    s2, r2 = src.copy(), ref.copy()
+    s2[:5] = np.nan
+    r2[:, :3] = np.nan
+    g2 = match_histogram(s2, r2)
+    assert np.isnan(g2[:5]).all() and np.isfinite(g2[5:]).all()
+    np.testing.assert_allclose(g2[5:], match_histograms(src[5:], ref[:, 3:]), rtol=1e-12)

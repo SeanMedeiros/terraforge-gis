@@ -118,6 +118,8 @@ export function MenuBar() {
       { label: 'Focal (neighbourhood) statistics…', action: () => st.openOperation('raster.focal_stats'), testId: 'menu-op-focal' },
       { label: 'Polygonise (raster to polygons)…', action: () => st.openOperation('raster.polygonise'), testId: 'menu-op-polygonise' },
       { label: 'Mosaic rasters…', action: () => st.openOperation('raster.mosaic'), testId: 'menu-op-mosaic' },
+      { label: 'Histogram matching…', action: () => st.openOperation('raster.histogram_match'), testId: 'menu-op-histmatch' },
+      { label: 'Viewshed…', action: () => st.openOperation('raster.viewshed'), testId: 'menu-op-viewshed' },
     ],
     Help: [
       { label: 'About TerraForge GIS', action: () => st.openDialog('about') },

@@ -529,6 +529,11 @@ From **Processing**:
 - **Mosaic rasters**: combines rasters A–F on the grid of A, over all their extents. Choose what happens where they
   overlap: first, last, minimum, maximum or mean. Inputs on another grid or CRS are resampled onto A's grid, and a
   warning tells you which.
+- **Histogram matching**: makes a raster's values follow the distribution of a reference raster (for example to make
+  two images look alike before a mosaic). The values take the reference's units.
+- **Viewshed**: choose a DEM in a projected CRS and a point layer with the observers (up to 50). Set the eye height,
+  the height of what must be seen (0 = the ground), the radius, and whether to correct for Earth curvature and
+  refraction. Each cell of the result is the number of observers that see it; NoData means it was beyond the radius.
 
 See [scientific/raster-tools.md](scientific/raster-tools.md).
 

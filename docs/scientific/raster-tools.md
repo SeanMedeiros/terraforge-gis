@@ -1,6 +1,6 @@
-# Raster tools: calculator, clip, resample, contours, zonal and focal statistics, polygonise, mosaic
+# Raster tools: calculator, clip, resample, contours, zonal and focal statistics, polygonise, mosaic, histogram matching, viewshed
 
-Implementation: `backend/terraforge/processing/rasterops.py` and `rastertools.py` (focal statistics, polygonise, mosaic). The operations are available from the **Processing** menu and the toolbox.
+Implementation: `backend/terraforge/processing/rasterops.py` and `rastertools.py` (focal statistics, polygonise, mosaic, histogram matching, viewshed). The operations are available from the **Processing** menu and the toolbox.
 
 Tests:
 - `tests/test_rasterops.py` and `tests/test_raster_tools.py`;
@@ -105,6 +105,36 @@ Two to six rasters (A–F) are combined on the grid of A.
   remains visible at the seam; level the inputs first if that matters.
 - Output is float32 with NaN NoData; all inputs must have the same number of bands.
 
+## Histogram matching (`raster.histogram_match`)
+
+Each valid value of the raster is replaced by the reference value at the same cumulative frequency: the empirical
+cumulative distributions of both bands are computed, and the reference's is interpolated linearly between its
+distinct values. This is the mapping of scikit-image's `match_histograms`, with NoData ignored on both sides.
+
+- The mapping is monotonic: the order of the values is kept.
+- The output takes the reference's distribution **and units**. Use it for images, or to make two rasters look alike
+  before a mosaic; it is not a conversion of measurements.
+- The whole band is matched at once: a trend or a seam inside the raster is not removed.
+
+## Viewshed (`raster.viewshed`)
+
+Cells of a DEM visible from one or more observer points. The output counts, for each cell, the observers that see it:
+0 = analysed but hidden; NoData = beyond the radius of every observer (or NoData in the DEM).
+
+- **Line of sight** (Franklin & Ray's R3): for each target cell, the terrain is sampled where the line from the eye
+  to the target crosses each column (or row) of the major axis, by linear interpolation between the two cells of the
+  minor axis. The target is visible when no sample rises above the straight line from the eye to the target.
+  Every cell gets its own line, so the result does not depend on the order of processing.
+- **Heights:** the eye is the DEM at the observer's cell plus the observer height; the target is the DEM plus the
+  target height (0 = the ground). Observers are placed at the centre of the cell that contains them.
+- **Earth curvature and refraction** (on by default): all elevations are lowered by d²(1 − k)/(2R) relative to the
+  observer, with R = 6 371 008.8 m and refraction coefficient k = 0.13. Over a flat DEM this puts the ground horizon at
+  √(2Rh/(1 − k)) (21.1 km for a 30 m eye), as tested.
+- **Limits:** a radius of up to 600 cells around each observer and up to 50 observers. At the maximum radius, about
+  1.1 million cells are analysed in roughly 15 s per observer.
+- Vegetation and buildings block the view only if they are in the DEM: use a surface model (DSM) for that.
+- NoData cells along a line of sight do not block it.
+
 ## Validation
 
 | Case | Result |
@@ -124,3 +154,10 @@ Two to six rasters (A–F) are combined on the grid of A.
 | Polygonise of a class raster | 4- vs 8-connectivity at a corner contact gives 2 polygons vs 1; areas = cells × cell area; every valid cell in exactly one polygon; a continuous raster is refused. |
 | Mosaic of two overlapping aligned rasters | Outside the overlap each input is copied; in it first/last/min/max/mean give 1, 2, 1, 2, 1.5; NoData of B shows A; cells outside both inputs are NoData. |
 | Mosaic with an input in another CRS (EPSG:32723 vs 31983) | Reprojected onto A's grid with a warning. |
+| Histogram matching | Equal to scikit-image `match_histograms` (1e-12), also with NoData removed from both sides; monotonic; quantiles of the output equal the reference's (1 %). |
+| Viewshed on flat ground | Every cell visible. |
+| Viewshed behind a wall lower than the eye | Hidden exactly up to the analytic shadow edge a·h/(h − H) on the observer's row; a wall above the eye hides the whole row behind it. |
+| Viewshed from the centre of a bowl | Every cell visible. |
+| Viewshed with curvature on a flat DEM | Ground horizon at √(2Rh/(1 − k)) within one cell; a 50 m target seen up to the sum of both horizon distances. |
+| Viewshed vs an independent line of sight sampled 20 times per cell (smooth random DEM) | 97 % or more of the cells agree; the rest are lines that graze the terrain. |
+| Viewshed with two observers on either side of a wall (API) | Each side seen by its own observer only, the wall top by both; cells beyond both radii are NoData. |
