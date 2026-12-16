@@ -171,6 +171,9 @@ export function StructuralPanel() {
   const [incF, setIncF] = useState('');
   const [typeF, setTypeF] = useState('');
   const [typeVals, setTypeVals] = useState<{ value: string; on: boolean }[]>([]);
+  // The type list loads after the field names: plotting before it arrives would send an empty type filter and plot
+  // nothing, so Plot waits for it.
+  const [typesReady, setTypesReady] = useState(true);
   const [proj, setProj] = useState<Projection>('equal_area');
   const [gc, setGc] = useState(false);
   const [dens, setDens] = useState<'none' | 'kamb' | 'exponential_kamb'>('none');
@@ -199,18 +202,22 @@ export function StructuralPanel() {
   }, [ds?.id]);
 
   useEffect(() => {
-    if (!ds || !typeF) { setTypeVals([]); return; }
+    if (!ds || !typeF) { setTypeVals([]); setTypesReady(true); return; }
+    let live = true;
+    setTypesReady(false);
     api.uniqueValues(ds.id, typeF).then((vals) => {
+      if (!live) return;
       const linear = conv === 'trend/plunge';
       setTypeVals(vals.filter((v) => v.value !== null).map((v) => ({ value: String(v.value), on: SHAPE_FOR_TYPE[String(v.value)] ? isLinearType(String(v.value)) === linear : true })));
-    }).catch(() => setTypeVals([]));
+    }).catch(() => { if (live) setTypeVals([]); }).finally(() => { if (live) setTypesReady(true); });
+    return () => { live = false; };
   }, [ds?.id, typeF, conv]);
 
   const selected = new Set(st.selection && st.selection.layerId === layer?.id ? st.selection.ids : []);
   const colors = Object.fromEntries(typeVals.map((t, i) => [t.value, PALETTE[i % PALETTE.length]]));
 
   const run = async () => {
-    if (!ds || !azF || !incF) return;
+    if (!ds || !azF || !incF || !typesReady) return;
     setBusy(true);
     try {
       const r = await api.stereonet(ds.id, {
@@ -280,7 +287,7 @@ export function StructuralPanel() {
               <label className="check"><input type="checkbox" checked={selOnly} onChange={(e) => setSelOnly(e.target.checked)} /> only features selected on the map ({selected.size})</label>
               {hasDecl && <label className="check"><input type="checkbox" checked={decl} onChange={(e) => setDecl(e.target.checked)} /> apply declination to magnetic-north azimuths</label>}
             </div>
-            <button className="btn primary" disabled={!azF || !incF || busy} onClick={run} data-testid="st-run">{busy && <Loader2 size={14} className="spin" />} Plot</button>
+            <button className="btn primary" disabled={!azF || !incF || !typesReady || busy} onClick={run} data-testid="st-run">{busy && <Loader2 size={14} className="spin" />} Plot</button>
           </>
         )}
         {res && (
