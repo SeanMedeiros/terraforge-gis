@@ -6,7 +6,7 @@ Legend:
 - 🟡 partial (limits noted).
 - ⬜ not started.
 
-Last update: 2026-12-16 (session 59: sections compared side by side, ties and mis-ties).
+Last update: 2026-12-16 (session 60: release 0.38.0 — cross-sections compared side by side, ties and mis-ties).
 
 ## Phase 0–1 — Environment & architecture
 | Item | Status | Notes |
