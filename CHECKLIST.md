@@ -6,7 +6,7 @@ Legend:
 - 🟡 partial (limits noted).
 - ⬜ not started.
 
-Last update: 2026-12-16 (session 65: release 0.40.0 — gravity block complete).
+Last update: 2026-12-16 (session 65: release 0.40.0; Bingham statistics).
 
 ## Phase 0–1 — Environment & architecture
 | Item | Status | Notes |
@@ -93,7 +93,7 @@ Last update: 2026-12-16 (session 65: release 0.40.0 — gravity block complete).
 | Lithological pattern fills (10 patterns) | ☑️ | |
 | Scale-dependent visibility | ☑️ | |
 | Density contouring: Kamb counting cone and exponential Kamb (Vollmer), σ or MUD units, contours continuous across the rim, banded fill + legend in SVG export, small-sample warning | ✅ | calibration 3σ ± 1σ on random data, Fisher reference count, contour vertices on level; E2E |
-| Bingham statistics, eigenvector confidence regions | ⬜ | |
+| Bingham statistics (ML concentrations), 95 % confidence regions of the eigenvectors, drawn for the fabric axis | ✅ | Mardia & Zemroch table (8 nodes, 3 decimals); Monte Carlo coverage 94.75 % / 95.0 %; E2E |
 | Map layout composer: page sizes, templates, print scale, title/texts | ✅ | E2E |
 | Coordinate grid in any CRS computed with PROJ, labels on all sides | ✅ | grid lines verified to 1 mm; 40.0 mm spacing at 1:25 000 checked in exported SVG |
 | Automatic legend (geological symbols, patterns, line classes, ramps, filters) | ☑️ | verified visually in SVG/PDF |

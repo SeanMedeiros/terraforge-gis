@@ -60,7 +60,7 @@
 - **Map views**: up to three additional map views beside the main one, each with its own layers, linked, sharing the centre or independent.
 - **Structural geology**:
   - Explicit conventions with conversions (RHR strike, quadrant notation, dip direction, rake, plane intersections).
-  - Equal-area and equal-angle stereonets with Fisher mean/α95, eigen analysis (Woodcock K/C, π-axis), **Kamb and exponential-Kamb density contours** (statistically calibrated: random data give 3σ ± 1σ) and rose diagrams, linked to the map selection. SVG export.
+  - Equal-area and equal-angle stereonets with Fisher mean/α95, eigen analysis (Woodcock K/C, π-axis), **Bingham fit with 95 % confidence regions of the eigenvectors**, **Kamb and exponential-Kamb density contours** (statistically calibrated: random data give 3σ ± 1σ) and rose diagrams, linked to the map selection. SVG export.
 - **Map layouts**:
   - Print-scale map frame and a coordinate grid computed with PROJ (meridian convergence and scale factor printed).
   - Automatic legend that includes geological symbols and patterns; scale bar, north arrow, data sources, synthetic-data notice.
@@ -210,7 +210,7 @@ Details: [docs/installation.md](docs/installation.md) · Development: [docs/deve
 
 | Suite | Command | Count |
 |---|---|---|
-| Backend (real PostGIS) | `cd backend && pytest` | 479 |
+| Backend (real PostGIS) | `cd backend && pytest` | 492 |
 | Frontend unit | `cd frontend && npm test` | 101 |
 | Browser end-to-end | `pytest e2e/` (server running; the multi-user test starts its own) | 24 workflows (GIS core, multiple map views, web services (OGC), geology, layouts, drillholes, downhole logs, drillhole editing, compositing, grade statistics, variography, block models, cross-sections, magnetics, magnetic levelling, micro-levelling and IGRF removal, gravity, resistivity/IP, radiometrics, seismic, electromagnetics, 3-D model, point clouds, raster tools, multi-user accounts and sharing); fails on any CSP violation |
 

@@ -447,6 +447,30 @@ def stereonet(body: StereonetIn, ds: Dataset = Depends(get_dataset), db: Session
             ed["pi_axis"] = {"trend": t3, "plunge": p3}
             ed["girdle"] = {"dip_direction": gdd, "dip": gdip, "xy": np.round(ori.project(gc[:, 0], gc[:, 1], body.projection), 5).tolist()}
         stats["eigen"] = ed
+    if len(items) >= 3:
+        try:
+            b = ori.bingham_stats(vecs)
+        except ori.OrientationError:
+            b = None
+        if b is not None:
+            bd = b.to_dict()
+            bd["xy"] = [ori.project([t], [p], body.projection)[0].round(6).tolist() for t, p in b.axes]
+            for i, el in enumerate(bd["ellipses"]):
+                if el["semi_angles_deg"] is None:
+                    continue
+                others = [j for j in range(3) if j != i]
+                tr_, pl_ = ori.confidence_ellipse(b.axes[i], (b.axes[others[0]], b.axes[others[1]]), tuple(el["semi_angles_deg"]))
+                xy = ori.project(tr_, pl_, body.projection)
+                # split where the boundary crosses the primitive circle (the point is reflected to the lower hemisphere)
+                segs, cur = [], [xy[0].round(6).tolist()]
+                for a_, b_ in zip(xy[:-1], xy[1:]):
+                    if float(np.hypot(*(b_ - a_))) > 0.5:
+                        segs.append(cur)
+                        cur = []
+                    cur.append(b_.round(6).tolist())
+                segs.append(cur)
+                el["segments"] = [sg for sg in segs if len(sg) > 1]
+            stats["bingham"] = bd
     if body.contours != "none":
         stats["density"] = _density(vecs, body)
         if len(items) < MIN_CONTOUR_N:

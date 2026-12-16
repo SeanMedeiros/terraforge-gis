@@ -404,6 +404,8 @@ export interface StereonetResult {
     fisher: { n: number; mean_trend: number; mean_plunge: number; resultant_length: number; mean_resultant_length: number; kappa: number | null; alpha95: number | null; xy: [number, number]; cone?: [number, number][]; mean_plane?: { dip_direction: number; dip: number } };
     eigen?: { eigenvalues: number[]; eigenvectors: [number, number][]; K: number | null; C: number | null; xy: [number, number][]; pi_axis?: { trend: number; plunge: number }; girdle?: { dip_direction: number; dip: number; xy: [number, number][] } };
     density?: StereoDensity;
+    bingham?: { n: number; eigenvalues: number[]; axes: [number, number][]; k: number[]; confidence: number; xy: [number, number][];
+      ellipses: { axis: string; toward: string[]; semi_angles_deg: [number, number] | null; segments?: [number, number][][] }[] };
   };
   rose: null | { edges: number[]; counts: number[]; bin_size: number; quantity: string; n: number };
   rose_dip_direction?: { edges: number[]; counts: number[]; bin_size: number; n: number };

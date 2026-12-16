@@ -159,6 +159,8 @@ The equal-area or equal-angle stereonet shows:
 - the Fisher mean with its α95 cone;
 - the best-fit girdle and π-axis;
 - the eigenvalues, Woodcock K and C;
+- the **Bingham** fit (k1, k2) and the 95 % confidence regions of the three eigenvectors. The net draws the region of
+  the axis that defines the fabric: the mean axis of a cluster, or the π-axis (girdle pole) of a girdle;
 - a rose diagram;
 - optional **density contours**: *Kamb (counting cone)* or the smoother *exponential Kamb*, in σ (random data average
   3σ; contours every 2σ) or in multiples of uniform density. The legend under the net states the method, the uniform

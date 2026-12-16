@@ -99,6 +99,32 @@ The significance multiplier (3) can be changed, and custom levels can be given.
 - **Contours**: densities recomputed at the contour vertices equal the level within 5 % (grid interpolation only).
 - **Rim continuity**: antipodal points on the rim have identical densities.
 
+## Bingham statistics and eigenvector confidence regions
+
+The Bingham distribution, with density proportional to exp(k1 x1² + k2 x2²) in the frame of its axes (k1 ≤ k2 ≤
+k3 = 0), describes axial data from clusters to girdles (Bingham 1974).
+
+- **Fit:** the axes are the eigenvectors of the orientation tensor; the concentrations are the maximum-likelihood
+  solution of E[x1²] = τ1, E[x2²] = τ2 (τ = normalised eigenvalues, ascending). The normalising constant and the
+  moments are computed with the angular integral in closed form (modified Bessel functions I0, I1) and Gauss–Legendre
+  quadrature over the colatitude; the convex negative log-likelihood is minimised.
+- **Confidence regions:** for eigenvector i, the angular standard deviation toward eigenvector j is
+  √(1 / (2n (k_i − k_j)(τ_i − τ_j))); the 95 % region is the ellipse with these semi-axes times √χ²₂(0.95) = 2.448
+  (Bingham 1974; Fisher, Lewis & Embleton 1987, §6.3). For the principal axis this is the formula PmagPy's
+  `dobingham` uses. A region wider than 90° is reported as undefined: the axes spanning a perfect girdle, or the
+  minor axes of a symmetric cluster, are not determined.
+- **On the stereonet** only the region of the axis that defines the fabric is drawn (Woodcock K > 1: the cluster's
+  principal axis; K < 1: the girdle pole, i.e. the π-axis of folded layers). The table lists all three.
+- **Validation:**
+  - the concentrations equal the Mardia & Zemroch (1977) table (as reproduced in PmagPy) at 8 nodes, to the 3
+    decimals of the table;
+  - in a Monte Carlo test (400 samples of 60 orientations drawn by rejection from Bingham distributions of known
+    axes), the 95 % region contains the true axis 94.75 % (cluster, principal axis) and 95.0 % (girdle pole) of the
+    time;
+  - concentrations are recovered within 10 % from 2000 orientations; the ellipse boundary is at the stated
+    semi-angles.
+- **Limitation:** large-sample theory: with few orientations (n < 20) the regions are approximate.
+
 ## Projections (lower hemisphere)
 
 | Net | Radius of a line with plunge p (primitive radius R) |
@@ -121,13 +147,16 @@ A test checks the equal-area property statistically: 200 000 uniformly distribut
 ## Limitations
 
 - Schmidt 1 %-area counting is not offered: its fixed area ignores sample size, which Kamb's method accounts for.
-- Bingham statistics and confidence regions for the eigenvectors are not yet implemented.
 - Overturned bedding has its own map symbol (from the facing attribute); "overturned more than 180°" and "top known from local features" variants of the FGDC standard are not distinguished.
 
 ## References
 
 - Allmendinger, R.W., Cardozo, N., Fisher, D.M. (2012). *Structural Geology Algorithms: Vectors and Tensors*. CUP.
+- Bingham, C. (1974). An antipodally symmetric distribution on the sphere. *Annals of Statistics* 2(6), 1201–1225.
+- Fisher, N.I., Lewis, T., Embleton, B.J.J. (1987). *Statistical Analysis of Spherical Data*. CUP.
 - Fisher, R.A. (1953). Dispersion on a sphere. *Proc. R. Soc. A* 217, 295–305.
+- Mardia, K.V. & Zemroch, P.J. (1977). Table of maximum likelihood estimates for the Bingham distribution.
+  *J. Statist. Comput. Simul.* 6, 29–34.
 - Fisher, N.I., Lewis, T., Embleton, B.J.J. (1987). *Statistical Analysis of Spherical Data*. CUP.
 - Kamb, W.B. (1959). Ice petrofabric observations from Blue Glacier, Washington, in relation to theory and experiment. *J. Geophys. Res.* 64, 1891–1909.
 - Ragan, D.M. (2009). *Structural Geology: An Introduction to Geometrical Techniques*, 4th ed. CUP.

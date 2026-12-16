@@ -64,9 +64,17 @@ function DensityLayer({ d }: { d: StereoDensity }) {
   );
 }
 
-export function Stereonet({ res, selected, onPick, net, colors, svgRef }: {
+/** The eigenvector that defines the fabric: the principal axis (largest eigenvalue) of a cluster, the pole of a girdle
+ * (smallest eigenvalue), by Woodcock's K. Only its confidence region is drawn; the others are long, thin regions
+ * along the girdle or across the cluster and are listed in the table. */
+function fabricAxis(st: NonNullable<StereonetResult['stats']>): number {
+  const K = st.eigen?.K;
+  return K === null || K === undefined || K > 1 ? 2 : 0;
+}
+
+export function Stereonet({ res, selected, onPick, net, colors, svgRef, showBingham = false }: {
   res: StereonetResult; selected: Set<number>; onPick: (id: number, add: boolean) => void; net: boolean; colors: Record<string, string>;
-  svgRef?: React.Ref<SVGSVGElement>;
+  svgRef?: React.Ref<SVGSVGElement>; showBingham?: boolean;
 }) {
   const kind = res.projection as Projection;
   const grid = useMemo(() => {
@@ -91,6 +99,10 @@ export function Stereonet({ res, selected, onPick, net, colors, svgRef }: {
       {res.items.map((it) => it.great_circle && <path key={`g${it.id}`} d={path(it.great_circle)} fill="none" stroke={selected.has(it.id) ? '#e8a400' : '#8a98a3'} strokeWidth={selected.has(it.id) ? 1.4 : 0.6} />)}
       {st?.eigen?.girdle && <path d={path(st.eigen.girdle.xy)} fill="none" stroke="#2f6f8f" strokeWidth={1.4} strokeDasharray="5 3" opacity={st.eigen.K === null || st.eigen.K > 1 ? 0.35 : 1}><title>Best-fit great circle of the poles{st.eigen.K === null || st.eigen.K > 1 ? ' — cluster fabric (K>1): girdle and π-axis are poorly constrained' : ''}</title></path>}
       {st?.fisher.cone && <path d={path(st.fisher.cone) + 'Z'} fill="rgba(201,42,42,.12)" stroke="#c92a2a" strokeWidth={1} />}
+      {showBingham && st?.bingham?.ellipses.map((el, i) => i === fabricAxis(st) && el.segments?.map((sg, k) => (
+        <path key={`bg${i}-${k}`} d={path(sg)} fill="none" stroke="#7048e8" strokeWidth={1.3} data-testid={`stereo-bingham-${i}`}>
+          <title>{`Bingham ${Math.round(st.bingham!.confidence * 100)} % region of ${el.axis}: ${fmtNum(el.semi_angles_deg![0], 1)}° × ${fmtNum(el.semi_angles_deg![1], 1)}°`}</title>
+        </path>)))}
       {res.items.map((it) => {
         const [x, y] = px(it.xy);
         const sel = selected.has(it.id);
@@ -183,6 +195,7 @@ export function StructuralPanel() {
   const [decl, setDecl] = useState(false);
   const [bin, setBin] = useState(10);
   const [roseQ, setRoseQ] = useState<'strike' | 'dip_direction'>('strike');
+  const [bing, setBing] = useState(true);
   const [res, setRes] = useState<StereonetResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [hasDecl, setHasDecl] = useState(false);
@@ -294,10 +307,11 @@ export function StructuralPanel() {
           <div className="stereo-out">
             {res.n_plotted === 0 ? <div className="warn-box small">No valid orientations to plot.</div> : (
               <>
-                <Stereonet res={res} selected={selected} onPick={pick} net={net} colors={colors} svgRef={stereoRef} />
+                <Stereonet res={res} selected={selected} onPick={pick} net={net} colors={colors} svgRef={stereoRef} showBingham={bing} />
                 <div className="legend-inline small">
                   <span><i className="lg-sq" /> Fisher mean{f?.alpha95 ? ` + α95 cone` : ''}</span>
                   {e?.pi_axis && <span><i className="lg-tri" /> π-axis / best-fit girdle (dashed)</span>}
+                  {res.stats?.bingham && <label className="check"><input type="checkbox" checked={bing} onChange={(ev) => setBing(ev.target.checked)} data-testid="st-bingham" /> <i className="lg-line" style={{ borderColor: '#7048e8' }} /> Bingham 95 % region ({e?.K === null || (e?.K ?? 2) > 1 ? 'mean axis' : 'girdle pole / π-axis'})</label>}
                 </div>
                 <table className="kv small" data-testid="st-stats"><tbody>
                   <tr><th>N plotted / records</th><td>{res.n_plotted} / {res.n_records}{res.skipped.length ? ` (${res.skipped.length} skipped)` : ''}</td></tr>
@@ -315,6 +329,16 @@ export function StructuralPanel() {
                   })()}
                   {e && <tr><th>Woodcock K · C</th><td className="mono">{e.K === null ? '∞' : fmtNum(e.K, 2)} · {e.C === null ? '∞' : fmtNum(e.C, 2)} <span className="muted">({e.K === null || e.K > 1 ? 'cluster' : 'girdle'})</span></td></tr>}
                   {e?.pi_axis && <tr><th>π-axis (trend→plunge)</th><td className="mono">{fmtNum(e.pi_axis.trend, 1)} → {fmtNum(e.pi_axis.plunge, 1)}</td></tr>}
+                  {res.stats?.bingham && (() => {
+                    const b = res.stats.bingham;
+                    return (<>
+                      <tr><th>Bingham k1 · k2 (k3 = 0)</th><td className="mono" data-testid="st-bingham-k">{fmtNum(b.k[0], 2)} · {fmtNum(b.k[1], 2)}</td></tr>
+                      {b.ellipses.map((el, i) => (
+                        <tr key={i}><th>{`${Math.round(b.confidence * 100)} % region, ${el.axis} ${fmtNum(b.axes[i][0], 1)}→${fmtNum(b.axes[i][1], 1)}`}</th>
+                          <td className="mono">{el.semi_angles_deg ? `${fmtNum(el.semi_angles_deg[0], 1)}° × ${fmtNum(el.semi_angles_deg[1], 1)}°` : <span className="muted">undefined (eigenvalues too close)</span>}</td></tr>
+                      ))}
+                    </>);
+                  })()}
                 </tbody></table>
                 <div className="row gap">
                   <button className="btn small" onClick={() => downloadSvg(stereoRef.current, 'stereonet.svg')}><Download size={13} /> Stereonet SVG</button>

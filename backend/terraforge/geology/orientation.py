@@ -362,6 +362,126 @@ def orientation_tensor(v: np.ndarray) -> EigenStats:
     return EigenStats(n, [float(x) for x in w], vecs, K, C)
 
 
+# ---------------------------------------------------------------- Bingham distribution
+
+
+_GL_U, _GL_W = np.polynomial.legendre.leggauss(160)  # nodes on [-1, 1] for the integral over the cosine of colatitude
+
+
+def bingham_moments(k1: float, k2: float) -> tuple[float, float, float]:
+    """Normalising constant c(k1, k2) of the Bingham density exp(k1 x1² + k2 x2²) on the unit sphere (k3 = 0), and the
+    moments E[x1²], E[x2²].
+
+    With x3 = u and the azimuth phi in the x1-x2 plane, the integral over phi has a closed form in modified Bessel
+    functions: with a = (1 - u²) k1, b = (1 - u²) k2, d = (a - b) / 2,
+    int exp(a cos² + b sin²) dphi = 2 pi e^{(a+b)/2} I0(d), int cos² … = pi e^{(a+b)/2} (I0(d) + I1(d)),
+    int sin² … = pi e^{(a+b)/2} (I0(d) - I1(d)). The remaining integral over u uses Gauss-Legendre quadrature.
+    Exponentially scaled Bessel functions keep it finite for large |k|.
+    """
+    from scipy.special import ive
+
+    u, w = _GL_U, _GL_W
+    s2 = 1.0 - u * u
+    a, b = s2 * k1, s2 * k2
+    d = (a - b) / 2.0
+    scale = np.exp((a + b) / 2.0 + np.abs(d))  # e^{(a+b)/2} times the scaling of ive
+    i0, i1 = ive(0, d), ive(1, d)
+    c = float(np.sum(w * 2 * math.pi * scale * i0))
+    m1 = float(np.sum(w * math.pi * scale * (i0 + i1) * s2)) / c
+    m2 = float(np.sum(w * math.pi * scale * (i0 - i1) * s2)) / c
+    return c, m1, m2
+
+
+def bingham_fit(tau1: float, tau2: float) -> tuple[float, float]:
+    """Maximum-likelihood Bingham concentrations (k1 <= k2 <= 0, k3 = 0) for the two smallest normalised eigenvalues
+    tau1 <= tau2 of the orientation tensor (Bingham 1974): the solution of E[x1²] = tau1, E[x2²] = tau2, found by
+    minimising the convex negative log-likelihood ln c(k) - k1 tau1 - k2 tau2."""
+    from scipy.optimize import minimize
+
+    if not (0 < tau1 <= tau2 <= 1.0 / 2.0 + 1e-12 and tau1 + tau2 < 1):
+        raise OrientationError("Eigenvalues outside the range of a Bingham fit")
+
+    def f(k):
+        c, m1, m2 = bingham_moments(k[0], k[1])
+        return math.log(c) - k[0] * tau1 - k[1] * tau2, np.array([m1 - tau1, m2 - tau2])
+
+    r = minimize(f, x0=np.array([-1.0, -0.5]), jac=True, method="L-BFGS-B", bounds=[(-5000.0, 0.0), (-5000.0, 0.0)],
+                 options={"ftol": 1e-15, "gtol": 1e-12, "maxiter": 500})
+    k1, k2 = float(r.x[0]), float(r.x[1])
+    return (k1, k2) if k1 <= k2 else (k2, k1)
+
+
+@dataclass
+class BinghamStats:
+    n: int
+    eigenvalues: list[float]  # tau, ascending: tau1 <= tau2 <= tau3
+    axes: list[tuple[float, float]]  # (trend, plunge) of the eigenvectors in the same order
+    k: list[float]  # concentrations k1 <= k2 <= k3 = 0
+    confidence: float
+    ellipses: list[dict]  # per axis: semi-angles (deg) toward the other two axes, or None when undefined
+
+    def to_dict(self) -> dict:
+        return self.__dict__.copy()
+
+
+def bingham_stats(v: np.ndarray, p: float = 0.05) -> BinghamStats:
+    """Bingham fit and large-sample confidence regions of the three eigenvectors (Bingham 1974; Fisher, Lewis &
+    Embleton 1987, §6.3).
+
+    The angular standard deviation of eigenvector i toward eigenvector j is sqrt(1 / (2 n (k_i - k_j)(tau_i - tau_j)));
+    the (1 - p) region is the ellipse whose semi-axes are these times sqrt(chi²_2(1 - p)) (2.448 for 95 %). An axis
+    whose region is wider than 90° is reported as undefined (e.g. the two axes spanning a girdle)."""
+    from scipy.stats import chi2
+
+    v = np.asarray(v, dtype=float)
+    n = len(v)
+    if n < 3:
+        raise OrientationError("At least 3 orientations are required for a Bingham fit")
+    v = v / np.linalg.norm(v, axis=1)[:, None]
+    t = (v.T @ v) / n
+    w, e = np.linalg.eigh(t)  # ascending
+    w = np.clip(w, 1e-12, None)
+    w = w / w.sum()
+    k1, k2 = bingham_fit(float(w[0]), float(w[1]))
+    ks = [k1, k2, 0.0]
+    q = math.sqrt(chi2.ppf(1 - p, 2))
+    names = ["e1 (minimum)", "e2 (intermediate)", "e3 (maximum)"]
+    ellipses: list[dict] = []
+    for i in range(3):
+        semi = {}
+        for j in range(3):
+            if j == i:
+                continue
+            den = 2 * n * (ks[i] - ks[j]) * (w[i] - w[j])
+            semi[j] = math.degrees(q / math.sqrt(den)) if den > 1e-12 else math.inf
+        a, b = [j for j in range(3) if j != i]
+        ok = all(math.isfinite(x) and x < 90.0 for x in semi.values())
+        ellipses.append({"axis": names[i], "toward": [names[a], names[b]],
+                         "semi_angles_deg": [semi[a], semi[b]] if ok else None})
+    axes = [vector_to_line(e[:, i]) for i in range(3)]
+    return BinghamStats(n, [float(x) for x in w], axes, ks, 1 - p, ellipses)
+
+
+def confidence_ellipse(center: tuple[float, float], toward: tuple[tuple[float, float], tuple[float, float]],
+                       semi_deg: tuple[float, float], npts: int = 73) -> tuple[np.ndarray, np.ndarray]:
+    """Boundary (trend, plunge) of a confidence ellipse on the sphere around the line ``center`` with semi-angles toward
+    the two lines ``toward`` (orthogonal to it): the boundary points lie at angle theta(t) from the centre in the
+    direction cos t A + sin t B, with 1/theta² = cos² t / a² + sin² t / b²."""
+    c = lines_to_vectors(np.array([center[0]]), np.array([center[1]]))[0]
+    A = lines_to_vectors(np.array([toward[0][0]]), np.array([toward[0][1]]))[0]
+    B = lines_to_vectors(np.array([toward[1][0]]), np.array([toward[1][1]]))[0]
+    A = A - (A @ c) * c
+    A /= np.linalg.norm(A)
+    B = np.cross(c, A) * (1 if np.cross(c, A) @ B >= 0 else -1)
+    a, b = (math.radians(x) for x in semi_deg)
+    tt = np.linspace(0, 2 * math.pi, npts)
+    th = 1.0 / np.sqrt((np.cos(tt) / a) ** 2 + (np.sin(tt) / b) ** 2)
+    d = np.cos(tt)[:, None] * A + np.sin(tt)[:, None] * B
+    pts = np.cos(th)[:, None] * c + np.sin(th)[:, None] * d
+    tr, pl = zip(*[vector_to_line(x) for x in pts])
+    return np.array(tr), np.array(pl)
+
+
 # ---------------------------------------------------------------- rose diagrams
 
 

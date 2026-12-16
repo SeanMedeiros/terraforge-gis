@@ -284,6 +284,13 @@ def test_geology_workflow(page: Page):
     assert "48 / 60" in stats and "Mean plane" in stats
     assert page.get_by_test_id("stereo-point").count() == 48
     expect(page.get_by_test_id("rose")).to_be_visible()
+    # Bingham fit and the 95 % region of the principal axis (cluster of poles), drawn by default and toggled off
+    expect(page.get_by_test_id("st-bingham-k")).to_contain_text("·")
+    assert page.get_by_test_id("stereo-bingham-2").count() >= 1  # the cluster's principal axis only
+    assert page.get_by_test_id("stereo-bingham-0").count() == 0
+    page.get_by_test_id("st-bingham").uncheck()
+    expect(page.get_by_test_id("stereo-bingham-2")).to_have_count(0)
+    page.get_by_test_id("st-bingham").check()
     # click a pole -> feature selected on the map
     page.get_by_test_id("stereo-point").first.click()
     page.wait_for_timeout(300)
