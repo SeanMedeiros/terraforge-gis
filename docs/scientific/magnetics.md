@@ -63,6 +63,7 @@ The profile viewer shows the channel and its fourth difference along each line, 
 | `linear` | Piecewise-linear interpolation on the Delaunay triangulation (Qhull) |
 | `cubic` | Clough–Tocher C¹ piecewise cubic on the same triangulation |
 | `minimum_curvature` | Minimum curvature (Briggs 1974) with tension (Smith & Wessel 1990); see below |
+| `ordinary_kriging` | Ordinary kriging with a moving neighbourhood, plus a kriging standard-deviation grid; see below |
 
 - Grid nodes are cell centres, aligned to multiples of the cell size.
 - Exactly repeated positions are averaged.
@@ -129,8 +130,35 @@ Measured cost (2 CPU cores, line surveys of 4-cell line spacing):
 | 1 000 000 | — | 8 min (1 024 iterations, no gap), 1.6 GB |
 
 The direct solver's memory depends on the data layout, hence the lower switch-over point. The iterative solver's
-time grows faster than the number of nodes (about n^1.6) and with data gaps. Grids above 1 000 000 nodes need a
-larger cell, or gridding in parts.
+time grows faster than the number of nodes (about n^1.6) and with data gaps, and its memory grows linearly (about
+1.4 KB per node: 1.5 GB at 1.1 million nodes).
+
+**Above 1 000 000 nodes: overlapping tiles** (up to 16 000 000 nodes, e.g. 4000 × 4000). To keep memory under 1 GB,
+the grid is cut into tiles of 200 × 200 nodes, each extended by 48 nodes on every side that borders another tile:
+- the block means are computed once for the whole grid; each tile is solved **exactly** (sparse LU) with the block means
+  whose interpolation square lies inside its window;
+- tiles are blended with weights that are 0 over the outer half of the overlap (the part of a tile solution least
+  like the global one), then rise linearly to 1, reaching ½ at the core boundary, so the weights of neighbouring tiles
+  add up to 1;
+- a tile with too few data is solved again with twice, then four times the overlap; if it still has too few it is
+  left empty and counted in a warning.
+
+This is an **approximation** of the global solution, and it is reported as such. Per node, the largest difference
+between the tiles that cover it is computed as a self-check; its maximum inside the gridded area is recorded in the
+grid metadata (`tiling.max_tile_spread`), with a warning above 0.1 % of the data range.
+
+Accuracy against the exact solution (synthetic line surveys, lines every 4 cells, tension 0.25):
+
+| Case | Largest difference (fraction of the data range) | Tile spread | Time, memory |
+|---|---|---|---|
+| 1100 × 1000 nodes, 40 × 40-node gap, default tiles | 6 × 10⁻⁶ (99th percentile 10⁻⁸) | 4 × 10⁻⁶ | 125 s, 0.8 GB (exact iterative: 63 s, 1.5 GB) |
+| 420 × 360 nodes, tiles 100 + 2 × 48, 100 × 80-node gap | 1.2 × 10⁻⁴ outside the gap, 2.5 × 10⁻³ in it | 1.3 × 10⁻² | — |
+| same, overlap 32 | 1.1 × 10⁻³ outside the gap, 2.6 × 10⁻² in it | 1.3 × 10⁻¹ | — |
+
+Differences concentrate in data gaps wider than the overlap, which are usually blanked. In the measured cases the tile
+spread was 0.7 to 12 times the true largest difference: it shows where and roughly how much the tiles approximate,
+but it is not a bound. Tile cost: about 4–5 s per tile (2 CPU cores), about 2 min per million nodes as measured
+above; 16 million nodes (400 tiles) are estimated at 30–35 min from that per-tile time (not measured).
 
 **Masking.** Minimum curvature fills the whole rectangle. The result is then masked like the Delaunay methods: to the
 convex hull of the samples and, if given, to the blanking distance.
@@ -155,7 +183,73 @@ convex hull of the samples and, if given, to the blanking distance.
   - Clough–Tocher on the same data: 3.0 % and 0.11 %;
   - with lines this far apart, across-line sampling limits every method.
 
-Kriging (geostatistical) gridding of survey data is **not implemented**.
+- **Tiles above the exact-solver limit** (`test_mincurv.py`, limit lowered for the test): planes reproduced exactly
+  (T = 0); against the exact solution with a 30 × 25-node gap, below 2 × 10⁻³ of the range outside the gap and
+  10⁻² inside it, with the tile spread within a factor 30 of the true difference; a tile inside a large gap is solved
+  with a wider window instead of being left empty. Through the API: the tiling and the spread are recorded and the
+  grid agrees with the exact one to 10⁻³ of the amplitude.
+
+### Ordinary kriging
+
+Code: `backend/terraforge/geophysics/krige2d.py`.
+
+**System.** For each node x₀ and its neighbours x₁…xₙ (unknown, locally constant mean):
+
+    [C 1; 1ᵀ 0] [λ; μ] = [c₀; 1],   estimate Σλᵢzᵢ,   variance σ² = C(0) − λᵀc₀ − μ
+
+(Journel & Huijbregts 1978, ch. V; Isaaks & Srivastava 1989, ch. 12). C(h) = C(0) − γ(h), with the variogram models of
+the drillhole variography module (spherical, exponential, Gaussian; nugget; anisotropy by the azimuth of the major
+axis and the ranges along and across it). Nodes are solved in batches with LAPACK; nodes with fewer neighbours than
+requested get decoupled dummy rows with weight 0, so each batch has one system size.
+
+**Output.** Two grids: the estimate and the **kriging standard deviation** σ (same units; log10 units with the
+log10 transform). Both are masked to the convex hull and the blanking distance. The model, its source (entered or
+fitted), the fit and the neighbourhood are recorded in the grid metadata.
+
+**Data and neighbourhood.**
+- Samples are averaged per grid square first (as for minimum curvature). This bounds the number of samples on dense
+  lines and avoids coincident samples, which would make the system singular without a nugget.
+- The `neighbours` nearest samples (default 24) by anisotropic distance, optionally within a search radius.
+- **Quadrant search** (default on): at most a quarter of the neighbours per quadrant of the anisotropy axes, so that a
+  node next to a line also takes samples from the next line. When a quadrant is short of samples, the candidate pool
+  grows (×4, up to 4096) for that node only.
+
+**Variogram.** Entered by hand (type, nugget, sill, ranges, azimuth) or fitted: the panel's *Fit variogram* shows the
+omnidirectional experimental variogram (block means, at most 20 000 in a reproducible random subset) with the
+spherical, exponential and Gaussian fits (weighted least squares, weights = pairs), and *Use* copies a fit into the
+form. Without a model the operation fits one itself and keeps the type with the smallest weighted residual. The lag
+defaults to the **cell size**: kriging uses neighbours within a few line spacings, so the variogram must be right at
+short distances. On the dipole survey below, a lag spread over the whole survey (1/60 of its side) put 80 % of the sill
+in the nugget and roughly tripled the error at the anomaly (17 % against 5 % of the amplitude).
+
+**Numerical safeguards.**
+- A node whose weights add up, in absolute value, to more than 10 is numerically unstable: it is left empty and
+  counted in a warning. On the dipole survey a Gaussian model without nugget gave a median sum of 8 400 and errors of
+  4 600 nT; stable models give 1.1–1.9.
+- A fitted Gaussian model gets a nugget of at least 10⁻⁴ of the sill (with a note): that removed the instability
+  (largest sum 2.8) on the same survey. A Gaussian model entered without nugget triggers a validation warning.
+
+**Validation** (`backend/tests/test_krige2d.py`, synthetic data):
+- equals an independent formulation (generalised-least-squares mean plus simple kriging of the residuals, with the
+  variance term of the estimated mean) to 10⁻⁹, isotropic and anisotropic, nested structures;
+- equals the node-by-node kriging of `terraforge.geology.kriging` with the same neighbours to 10⁻⁹;
+- nodes with fewer neighbours within the search radius equal kriging with only those neighbours;
+- exact at the data without nugget (variance 0);
+- **calibration** on 12 Gaussian random fields simulated with the model (Cholesky): standardised errors at withheld
+  points have mean within ±0.1, mean square within 0.85–1.15, and 92–98 % fall within ±1.96 σ;
+- the fit recovers a simulated spherical model (range within 20 %, sill within 25 %, mean of 4 fields);
+- through the API, analytic dipole (lines 200 m apart, source 500 m deep): maximum error below 6 % and RMS below
+  0.4 % of the amplitude (measured 5.1 % and 0.25 %; minimum curvature 3.1 % and 0.13 %); σ smaller 25 m from a line
+  than 75 m from it.
+
+**Limitations.**
+- No drift model: the mean is constant within each neighbourhood. Regional trends are handled only locally.
+- σ measures the data configuration under the chosen variogram, not whether the variogram is right.
+- A fitted variogram is omnidirectional (isotropic); anisotropy is entered by hand.
+- With the log10 transform the back-transformed estimate is 10^(kriged log10), a median-type estimate (lower than
+  the mean), and σ is in log10 units.
+- On line surveys with lines far apart, a stationary model does not sharpen anomalies between lines as minimum
+  curvature does (dipole above: 5.1 % against 3.1 % maximum error).
 
 ## Wavenumber-domain operators
 
@@ -562,6 +656,10 @@ not a source of local anomalies. Entering heights above sea level instead of abo
 
 - Briggs, I.C. (1974). Machine contouring using minimum curvature. *Geophysics* 39(1), 39–48.
 - Smith, W.H.F., Wessel, P. (1990). Gridding with continuous curvature splines in tension. *Geophysics* 55(3), 293–305.
+- Journel, A.G., Huijbregts, C.J. (1978). *Mining Geostatistics*. Academic Press.
+- Isaaks, E.H., Srivastava, R.M. (1989). *An Introduction to Applied Geostatistics*. Oxford University Press.
+- Deutsch, C.V., Journel, A.G. (1998). *GSLIB: Geostatistical Software Library and User's Guide*, 2nd ed. Oxford
+  University Press.
 
 - Blakely, R.J. (1995). *Potential Theory in Gravity and Magnetic Applications*. Cambridge University Press, ch. 12.
 - Baranov, V. (1957). A new method for interpretation of aeromagnetic maps: pseudo-gravimetric anomalies.

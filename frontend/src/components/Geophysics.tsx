@@ -1,7 +1,8 @@
 import { Activity, Grid3x3, Loader2, Play, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api/client';
-import type { Dataset, GeoProfile, GeoSurveyMeta } from '../api/types';
+import type { Dataset, GeoProfile, GeoSurveyMeta, SurveyVariogram } from '../api/types';
+import { KRIGE_DEFAULTS, krigeParams, type KrigeForm } from '../utils/krige';
 import { EmFields, EmProducts, emChannelFields, emInfoDefaults } from './EM';
 import { flattenLayers, useStore } from '../store/store';
 import { niceStep, ticks } from '../utils/sectionGeom';
@@ -374,6 +375,76 @@ function radioChannels(m: GeoSurveyMeta, ds?: Dataset): string[] {
   return [...new Set([m.channel, ...base, ...extra])];
 }
 
+type GridMethod = 'cubic' | 'linear' | 'minimum_curvature' | 'ordinary_kriging';
+function VariogramPlot({ v }: { v: SurveyVariogram }) {
+  const W = 300, H = 170, L = 46, B = 26, T = 8, R = 8;
+  const hmax = Math.max(...v.curves.flatMap((c) => c.h), ...v.experimental.map((e) => e.h)) || 1;
+  const gmax = Math.max(v.data_variance, ...v.experimental.map((e) => e.gamma), ...v.curves.flatMap((c) => c.gamma)) * 1.08 || 1;
+  const sx = (h: number) => L + (h / hmax) * (W - L - R);
+  const sy = (g: number) => H - B - (g / gmax) * (H - B - T);
+  const pmax = Math.max(...v.experimental.map((e) => e.pairs));
+  const colours: Record<string, string> = { spherical: '#2f6fb3', exponential: '#c9741d', gaussian: '#3f8f5a' };
+  return (
+    <svg width={W} height={H} data-testid="kv-plot" style={{ background: '#fff', border: '1px solid var(--line)', borderRadius: 4 }}>
+      {ticks(0, gmax, 4).map((t) => <g key={`g${t}`}><line x1={L} x2={W - R} y1={sy(t)} y2={sy(t)} stroke="var(--line-2)" /><text x={L - 4} y={sy(t) + 3} fontSize={9} textAnchor="end" fill="var(--muted)">{fmtNum(t)}</text></g>)}
+      {ticks(0, hmax, 5).map((t) => <text key={`h${t}`} x={sx(t)} y={H - B + 12} fontSize={9} textAnchor="middle" fill="var(--muted)">{fmtNum(t)}</text>)}
+      <text x={(L + W) / 2} y={H - 2} fontSize={9} textAnchor="middle" fill="var(--muted)">distance (m)</text>
+      <line x1={sx(0)} x2={W - R} y1={sy(v.data_variance)} y2={sy(v.data_variance)} stroke="var(--muted)" strokeDasharray="3 3" />
+      {v.curves.map((c) => <polyline key={c.type} fill="none" stroke={colours[c.type]} strokeWidth={c.type === v.chosen.type ? 2 : 1} opacity={c.type === v.chosen.type ? 1 : 0.55}
+        points={c.h.map((h, i) => `${sx(h)},${sy(c.gamma[i])}`).join(' ')} data-testid={`kv-curve-${c.type}`} />)}
+      {v.experimental.map((e) => <circle key={e.lag} cx={sx(e.h)} cy={sy(e.gamma)} r={1.5 + 2.5 * Math.sqrt(e.pairs / pmax)} fill="var(--ink)" data-testid="kv-point"><title>{`${fmtNum(e.h)} m: γ = ${fmtNum(e.gamma)} (${e.pairs} pairs)`}</title></circle>)}
+    </svg>
+  );
+}
+
+function KrigingOptions({ ds, kv, setKv, body, units }: { ds: Dataset; kv: KrigeForm; setKv: (k: KrigeForm) => void; body: () => Record<string, unknown>; units?: string | null }) {
+  const st = useStore();
+  const [vg, setVg] = useState<SurveyVariogram | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => setVg(null), [ds.id]);
+  const fitIt = async () => {
+    setBusy(true);
+    try {
+      const r = await api.surveyVariogram(ds.id, { ...body(), ...(kv.type === 'auto' ? {} : { variogram_type: kv.type }) });
+      setVg(r);
+      for (const n of r.notes) st.toast('info', n);
+    } catch (e) { st.toast('error', (e as Error).message); } finally { setBusy(false); }
+  };
+  // 4 significant digits; a fitted nugget below 1e-9 of the sill is zero (the optimiser's bound, not an estimate)
+  const sig = (x: number | undefined, sill = 1) => (x === undefined || Math.abs(x) < 1e-9 * Math.abs(sill) ? '0' : String(Number(x.toPrecision(4))));
+  const useFit = (f: SurveyVariogram['chosen']) => setKv({ ...kv, type: f.type, nugget: sig(f.nugget, f.sill), sill: sig(f.sill), range: sig(f.range), rangeMinor: '', azimuth: '0' });
+  const u2 = units ? (units === 'log10' ? ' (log10 units²)' : ` (${units}²)`) : '';
+  return (
+    <div className="kv-box" data-testid="kv-options">
+      <div className="row gap wrap">
+        <Field label="Variogram"><select data-testid="kv-type" value={kv.type} onChange={(e) => setKv({ ...kv, type: e.target.value as KrigeForm['type'] })}>
+          <option value="auto">Fitted to the data (best type)</option><option value="spherical">Spherical</option><option value="exponential">Exponential</option><option value="gaussian">Gaussian</option></select></Field>
+        <Field label="Neighbours"><input type="number" min={4} max={64} value={kv.neighbours} onChange={(e) => setKv({ ...kv, neighbours: Math.max(1, Math.min(64, Math.round(+e.target.value) || 24)) })} style={{ width: 56 }} data-testid="kv-neighbours" /></Field>
+      </div>
+      {kv.type !== 'auto' && <div className="row gap wrap">
+        <Field label={`Nugget${u2}`}><input value={kv.nugget} onChange={(e) => setKv({ ...kv, nugget: e.target.value })} style={{ width: 64 }} placeholder="0" data-testid="kv-nugget" /></Field>
+        <Field label={`Sill${u2}`}><input value={kv.sill} onChange={(e) => setKv({ ...kv, sill: e.target.value })} style={{ width: 64 }} placeholder="fit" data-testid="kv-sill" /></Field>
+        <Field label="Range (m)"><input value={kv.range} onChange={(e) => setKv({ ...kv, range: e.target.value })} style={{ width: 64 }} placeholder="fit" data-testid="kv-range" /></Field>
+        <Field label="Across (m)" hint="Range across the major axis; empty = isotropic"><input value={kv.rangeMinor} onChange={(e) => setKv({ ...kv, rangeMinor: e.target.value })} style={{ width: 64 }} data-testid="kv-range-minor" /></Field>
+        <Field label="Azimuth (°)" hint="Major axis, clockwise from north"><input value={kv.azimuth} onChange={(e) => setKv({ ...kv, azimuth: e.target.value })} style={{ width: 48 }} data-testid="kv-azimuth" /></Field>
+      </div>}
+      {kv.type !== 'auto' && (kv.sill === '' || kv.range === '') && <p className="small muted">Sill and range empty: the {kv.type} model is fitted to the data when gridding.</p>}
+      <label className="check small"><input type="checkbox" checked={kv.quadrant} onChange={(e) => setKv({ ...kv, quadrant: e.target.checked })} data-testid="kv-quadrant" /> Quadrant search (neighbours from both sides of the lines)</label>
+      <button className="btn" onClick={fitIt} disabled={busy} data-testid="kv-fit">{busy ? <Loader2 size={13} className="spin" /> : <Activity size={13} />} Fit variogram</button>
+      {vg && <div data-testid="kv-result">
+        <VariogramPlot v={vg} />
+        <p className="small muted">Omnidirectional, lag {fmtNum(vg.lag)} m, {vg.block_means} block means{vg.subset ? ` (random subset of ${vg.subset.points})` : ''}; dashed: data variance.</p>
+        <table className="grid small"><thead><tr><th>Model</th><th>Nugget</th><th>Sill</th><th>Range (m)</th><th></th></tr></thead><tbody>
+          {vg.fits.map((f) => <tr key={f.type} data-testid={`kv-fit-${f.type}`}><td>{f.type}{f.type === vg.chosen.type ? ' ★' : ''}</td>
+            {f.error ? <td colSpan={4} className="muted">{f.error}</td> : <><td>{sig(f.nugget, f.sill)}</td><td>{sig(f.sill)}</td><td>{sig(f.range)}</td>
+            <td><button className="btn small" onClick={() => useFit(f)} data-testid={`kv-use-${f.type}`}>Use</button></td></>}</tr>)}
+        </tbody></table>
+        {vg.chosen.warnings?.map((w) => <p key={w} className="warn-text small">{w}</p>)}
+      </div>}
+    </div>
+  );
+}
+
 function RadioProducts({ ds, meta }: { ds: Dataset; meta: GeoSurveyMeta }) {
   const st = useStore();
   const grids = Object.values(st.datasets).filter((d) => d.kind === 'raster' && (d.metadata.geophysics as GeoSurveyMeta | undefined)?.method === 'radiometrics' && (d.metadata.geophysics as any)?.channel);
@@ -424,7 +495,9 @@ export function GeophysicsPanel() {
   const [gridChannel, setGridChannel] = useState<string | null>(null);
   useEffect(() => { setQcChannel(null); setGridChannel(null); }, [ds?.id]);
   const spacing = meta?.survey.line_spacing_m ?? null;
-  const [grid, setGrid] = useState<{ cell: number; method: 'cubic' | 'linear' | 'minimum_curvature'; tension: number; blank: string; exclude: boolean; log: boolean }>({ cell: spacing ? spacing / 4 : 25, method: 'cubic', tension: 0.25, blank: spacing ? String(spacing * 1.25) : '', exclude: true, log: false });
+  const [grid, setGrid] = useState<{ cell: number; method: GridMethod; tension: number; blank: string; exclude: boolean; log: boolean }>({ cell: spacing ? spacing / 4 : 25, method: 'cubic', tension: 0.25, blank: spacing ? String(spacing * 1.25) : '', exclude: true, log: false });
+  const [kv, setKv] = useState<KrigeForm>(KRIGE_DEFAULTS);
+  useEffect(() => setKv(KRIGE_DEFAULTS), [ds?.id]);
   useEffect(() => {
     // "exclude" stays on by default: it only takes effect once a QC run exists for the channel (see the checkbox).
     if (spacing) setGrid((g) => ({ ...g, cell: spacing / 4, blank: String(spacing * 1.25), exclude: true }));
@@ -452,12 +525,13 @@ export function GeophysicsPanel() {
     if (!layer) { st.toast('info', 'Add the survey layer to the map to see the flagged records'); return; }
     st.setSelection(qc.flagged_ids.length ? { layerId: layer.id, ids: qc.flagged_ids.slice(0, 5000) } : null);
   };
+  const gridExclude = () => grid.exclude && (meta?.qc_by_channel ? !!meta.qc_by_channel[gridChannel ?? meta?.channel ?? ''] : !!qc);
   const runGrid = async () => {
     if (!ds || !st.project) return;
     setBusy(true);
     try {
-      const params: Record<string, unknown> = { cell_size: grid.cell, method: grid.method, ...(grid.method === 'minimum_curvature' ? { tension: grid.tension } : {}), exclude_flagged: grid.exclude && (meta?.qc_by_channel ? !!meta.qc_by_channel[gridChannel ?? meta.channel] : !!qc), channel: gridChannel ?? undefined,
-        transform: grid.log ? 'log10' : 'none' };
+      const params: Record<string, unknown> = { cell_size: grid.cell, method: grid.method, ...(grid.method === 'minimum_curvature' ? { tension: grid.tension } : {}), exclude_flagged: gridExclude(), channel: gridChannel ?? undefined,
+        transform: grid.log ? 'log10' : 'none', ...(grid.method === 'ordinary_kriging' ? krigeParams(kv) : {}) };
       if (grid.blank !== '') params.blank_distance = Number(grid.blank);
       const v = await api.validateJob(st.project.id, 'geophysics.grid', { survey: ds.id }, params);
       if (!v.valid) { st.toast('error', v.errors.join('; ')); return; }
@@ -535,12 +609,13 @@ export function GeophysicsPanel() {
                 {(meta.method === 'radiometrics' || meta.method === 'electromagnetics') && <Field label="Channel"><select value={gridChannel ?? meta.channel} onChange={(e) => setGridChannel(e.target.value)} data-testid="geo-grid-channel">{(meta.method === 'radiometrics' ? radioChannels(meta, ds) : emChannelFields(meta)).map((c) => <option key={c}>{c}</option>)}</select></Field>}
                 <div className="row gap wrap">
                   <Field label="Cell (m)"><input type="number" value={grid.cell} onChange={(e) => setGrid({ ...grid, cell: +e.target.value })} style={{ width: 70 }} data-testid="geo-cell" /></Field>
-                  <Field label="Method"><select data-testid="grid-method" value={grid.method} onChange={(e) => setGrid({ ...grid, method: e.target.value as 'cubic' | 'linear' | 'minimum_curvature' })}><option value="cubic">Clough-Tocher cubic</option><option value="linear">Delaunay linear</option><option value="minimum_curvature">Minimum curvature (with tension)</option></select></Field>
+                  <Field label="Method"><select data-testid="grid-method" value={grid.method} onChange={(e) => setGrid({ ...grid, method: e.target.value as GridMethod })}><option value="cubic">Clough-Tocher cubic</option><option value="linear">Delaunay linear</option><option value="minimum_curvature">Minimum curvature (with tension)</option><option value="ordinary_kriging">Ordinary kriging (+ standard deviation)</option></select></Field>
                   {grid.method === 'minimum_curvature' && (
                     <Field label="Tension (0–1)" hint="0 = minimum curvature (smoothest, may overshoot); 1 = harmonic. 0.25 is usual for potential fields, 0.75 for topography."><input data-testid="grid-tension" type="number" min={0} max={1} step={0.05} value={grid.tension} onChange={(e) => setGrid({ ...grid, tension: Math.min(1, Math.max(0, Number(e.target.value) || 0)) })} /></Field>
                   )}
                   <Field label="Blank beyond (m)"><input type="number" value={grid.blank} onChange={(e) => setGrid({ ...grid, blank: e.target.value })} style={{ width: 70 }} /></Field>
                 </div>
+                {grid.method === 'ordinary_kriging' && <KrigingOptions ds={ds} kv={kv} setKv={setKv} body={() => ({ cell_size: grid.cell, channel: gridChannel ?? undefined, exclude_flagged: gridExclude(), transform: grid.log ? 'log10' : 'none' })} units={grid.log ? 'log10' : meta.units} />}
                 <label className="check small"><input type="checkbox" checked={grid.log} onChange={(e) => setGrid({ ...grid, log: e.target.checked })} data-testid="geo-grid-log" /> Interpolate log10(value) (positive quantities spanning decades)</label>
                 {(() => {
                   const ch = gridChannel ?? meta.channel;

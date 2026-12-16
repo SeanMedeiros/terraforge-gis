@@ -982,6 +982,43 @@ def test_magnetics_workflow(page: Page):
         assert 23300 < band(st_)["min"] and band(st_)["max"] < 23700  # synthetic TMI around 23 500 nT
     assert abs(band(a)["mean"] - band(b)["mean"]) < 2  # nT: both grids describe the same field
     shot(page, "g3_mincurv_grid")
+
+    # ordinary kriging: fit the variogram in the panel, use the best model, grid with a standard-deviation layer
+    page.get_by_test_id("grid-method").select_option("ordinary_kriging")
+    expect(page.get_by_test_id("kv-options")).to_be_visible()
+    page.get_by_test_id("kv-fit").click()
+    expect(page.get_by_test_id("kv-plot")).to_be_visible(timeout=60000)
+    assert page.get_by_test_id("kv-point").count() >= 5
+    chosen = page.locator("[data-testid^='kv-fit-']", has_text="★")
+    expect(chosen).to_have_count(1)
+    chosen_type = chosen.get_attribute("data-testid").removeprefix("kv-fit-")
+    page.get_by_test_id(f"kv-use-{chosen_type}").click()
+    expect(page.get_by_test_id("kv-type")).to_have_value(chosen_type)
+    sill = float(page.get_by_test_id("kv-sill").input_value())
+    assert sill > 0 and float(page.get_by_test_id("kv-range").input_value()) > 0
+    page.get_by_test_id("kv-plot").scroll_into_view_if_needed()
+    shot(page, "g3b_kriging_variogram")
+    page.get_by_test_id("geo-grid").click()
+
+    def kr_grids():
+        return [d for d in c.get(f"/api/projects/{pid}/datasets").json()
+                if (d["metadata"].get("geophysics") or {}).get("gridding", {}).get("method") == "ordinary_kriging"]
+
+    deadline = time.time() + 120
+    while len(kg := kr_grids()) < 2 and time.time() < deadline:
+        page.wait_for_timeout(1000)
+    assert len(kg) == 2, "kriging estimate and standard-deviation grids not both created"
+    est = next(d for d in kg if d["metadata"]["geophysics"].get("channel_kind") != "kriging_std")
+    sd = next(d for d in kg if d["metadata"]["geophysics"].get("channel_kind") == "kriging_std")
+    kinfo = est["metadata"]["geophysics"]["gridding"]["kriging"]
+    assert kinfo["model_source"] == "entered" and kinfo["model"]["structures"][0]["type"] == chosen_type
+    assert abs(kinfo["model"]["structures"][0]["sill"] - sill) <= 1e-3 * sill + 1e-6  # the value shown in the panel
+    assert sd["metadata"]["geophysics"]["kriging_estimate"] == est["id"]
+    e_st = band(c.get(f"/api/datasets/{est['id']}/stats").json())
+    assert 23300 < e_st["min"] and e_st["max"] < 23700 and abs(e_st["mean"] - band(b)["mean"]) < 2
+    assert band(c.get(f"/api/datasets/{sd['id']}/stats").json())["min"] >= 0
+    expect(page.get_by_test_id("layer-tree")).to_contain_text("kriging std", timeout=30000)
+    shot(page, "g3c_kriging_std")
     page.get_by_test_id("tb-save").click()
     expect(page.get_by_test_id("toast-success").last).to_contain_text("saved")
 

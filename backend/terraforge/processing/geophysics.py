@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 from pyproj import CRS
 from rasterio.transform import from_origin
 
+from ..geophysics import krige2d as k2
 from ..geophysics import mincurv as mcv
 from ..geophysics import potential_field as pf
 from ..geophysics import survey as sv
@@ -73,9 +74,9 @@ def _qc_for_channel(g: dict, channel: str | None) -> dict | None:
 
 class GridParams(BaseModel):
     cell_size: float = Field(..., gt=0, description="Grid cell size (m). Rule of thumb: 1/4 to 1/5 of the line spacing")
-    method: Literal["linear", "cubic", "minimum_curvature"] = Field(
-        "cubic", description="Delaunay linear, Clough-Tocher cubic, or minimum curvature (Briggs 1974; with tension, Smith & "
-                             "Wessel 1990)")
+    method: Literal["linear", "cubic", "minimum_curvature", "ordinary_kriging"] = Field(
+        "cubic", description="Delaunay linear, Clough-Tocher cubic, minimum curvature (Briggs 1974; with tension, Smith & "
+                             "Wessel 1990), or ordinary kriging (with a kriging standard-deviation grid)")
     tension: float = Field(0.25, ge=0.0, le=1.0, description="Minimum curvature only: 0 = pure minimum curvature (smoothest, "
                            "may overshoot), 1 = harmonic (practically no overshoot). Smith & Wessel suggest 0.25 for potential-field data")
     blank_distance: float | None = Field(None, gt=0, description="NoData beyond this distance from the nearest sample (m); default: none (convex hull only)")
@@ -83,7 +84,64 @@ class GridParams(BaseModel):
     exclude_flagged: bool = Field(True, description="Leave out records flagged by the last QC run")
     transform: Literal["none", "log10"] = Field("none", description="log10: interpolate log10(value) and back-transform (positive "
                                                                      "quantities spanning decades: resistivity, conductivity, EM decays)")
+    # ordinary kriging
+    variogram_type: Literal["spherical", "exponential", "gaussian"] | None = Field(
+        None, description="Kriging: structure type. With sill and range_major given, the model is used as entered; otherwise "
+                          "it is fitted to the data (all three types are tried when the type is not given)")
+    nugget: float = Field(0.0, ge=0, description="Kriging: nugget (data units squared; log10 units with transform = log10)")
+    sill: float | None = Field(None, gt=0, description="Kriging: sill of the structure (excluding the nugget)")
+    range_major: float | None = Field(None, gt=0, description="Kriging: practical range along the major axis (m)")
+    range_minor: float | None = Field(None, gt=0, description="Kriging: practical range across the major axis (m); default = range_major")
+    azimuth: float = Field(0.0, ge=0, lt=180, description="Kriging: azimuth of the major axis, degrees clockwise from north")
+    neighbours: int = Field(24, ge=1, le=k2.MAX_NEIGHBOURS, description="Kriging: neighbours per node")
+    min_neighbours: int = Field(4, ge=1, le=k2.MAX_NEIGHBOURS, description="Kriging: nodes with fewer neighbours are left empty")
+    search_radius: float | None = Field(None, gt=0, description="Kriging: search radius along the major axis (m); default: none")
+    quadrant_search: bool = Field(True, description="Kriging: at most a quarter of the neighbours per quadrant (line surveys)")
+    variogram_lag: float | None = Field(None, gt=0, description="Kriging (fitted model): lag (m); default: the cell size. Kriging "
+                                        "depends on the variogram at short distances, within a few line spacings")
+    variogram_lags: int = Field(20, ge=5, le=60, description="Kriging (fitted model): number of lags")
     output_name: str | None = None
+
+    def relevant(self) -> dict:
+        """Parameters that apply to the chosen method (recorded in provenance and grid metadata)."""
+        d = self.model_dump()
+        krig = {"variogram_type", "nugget", "sill", "range_major", "range_minor", "azimuth", "neighbours",
+                "min_neighbours", "search_radius", "quadrant_search", "variogram_lag", "variogram_lags"}
+        drop = (set() if self.method == "ordinary_kriging" else krig) | (set() if self.method == "minimum_curvature" else {"tension"})
+        return {k: v for k, v in d.items() if k not in drop}
+
+
+def survey_samples(db, ds: Dataset, channel: str | None, exclude_flagged: bool, transform: str,
+                   warnings: list[str]) -> dict:
+    """Samples of one channel ready for gridding: finite, QC-flagged records left out (if asked), log10 applied (if
+    asked). Returns x, y, v (transformed), channel, meta, n_flagged_excluded and the QC record."""
+    try:
+        a = survey_arrays(db, ds, channel)
+    except GeophysicsError as exc:
+        raise OperationValidationError(str(exc)) from exc
+    keep = np.isfinite(a["v"]) & np.isfinite(a["x"]) & np.isfinite(a["y"])
+    vals = a["v"]
+    if transform == "log10":
+        n_np = int(np.sum(keep & ~(vals > 0)))
+        if n_np:
+            warnings.append(f"log10 gridding: {n_np} non-positive value(s) left out.")
+        keep &= vals > 0
+        vals = np.log10(np.where(vals > 0, vals, np.nan))
+    n_flag, qrec = 0, {}
+    if exclude_flagged:
+        qrec = _qc_for_channel(a["meta"], a["channel"]) or {}
+        flagged = np.isin(a["ids"], np.array(qrec.get("flagged_ids", []), dtype=np.int64))
+        n_flag = int((keep & flagged).sum())
+        keep &= ~flagged
+    return {"x": a["x"][keep], "y": a["y"][keep], "v": vals[keep], "channel": a["channel"], "meta": a["meta"],
+            "n_flagged": n_flag, "qc": qrec}
+
+
+def default_lag(x: np.ndarray, y: np.ndarray, cell: float, n_lags: int) -> float:
+    """The cell size: kriging uses neighbours within a few line spacings, so the variogram must be right at short
+    distances. A lag spread over the whole survey fits the regional variance instead (on a synthetic dipole survey a
+    lag of 1/60 of the survey put 80 % of the sill in the nugget and tripled the error at the anomaly)."""
+    return float(cell)
 
 
 def _channel_units(g: dict, channel: str, default):
@@ -110,23 +168,36 @@ class GridOp(Operation):
     id = "geophysics.grid"
     title = "Grid survey data"
     category = "Geophysics"
-    description = ("Interpolate a registered survey channel onto a regular grid: Delaunay linear, Clough-Tocher cubic, or "
-                   "minimum curvature with tension; with blanking.")
+    description = ("Interpolate a registered survey channel onto a regular grid: Delaunay linear, Clough-Tocher cubic, "
+                   "minimum curvature with tension, or ordinary kriging (with its standard deviation); with blanking.")
     inputs = [InputSpec("survey", "vector", "Registered geophysical survey (points)", ["Point"])]
     Params = GridParams
     output_kind = "raster"
     references = [REF_QHULL, "Alfeld, P. (1984). A trivariate Clough-Tocher scheme for tetrahedral data. CAGD 1(2), 169-181.",
-                  REF_BRIGGS, REF_SMITH_WESSEL, *mcv.REFERENCES]
+                  REF_BRIGGS, REF_SMITH_WESSEL, *mcv.REFERENCES, *k2.REFERENCES]
     limitations = [
         "No extrapolation outside the convex hull of the data (minimum curvature computes the whole rectangle and is then "
         "masked to the hull, or to the blanking distance).",
         "Line-direction aliasing: anomalies narrower than the line spacing are not resolved by any gridding method.",
         f"Minimum curvature is solved directly (sparse LU, up to about 3 GB of memory) up to {mcv.MAX_DIRECT_NODES:,} grid "
         f"nodes and iteratively (AMG-preconditioned MINRES, relative residual 1e-12) up to {mcv.MAX_NODES:,}: several "
-        "minutes and under 2 GB (360 000 nodes: 3.6 min; 1 000 000 nodes: 8 min or more). Larger grids need a larger cell size or gridding in parts. Edge conditions are the natural ones of the curvature "
+        "minutes and under 2 GB (360 000 nodes: 3.6 min; 1 000 000 nodes: 8 min or more). Edge conditions are the natural ones of the curvature "
         "energy, not those of GMT surface; results agree away from the grid edges.",
+        f"Above {mcv.MAX_NODES:,} nodes (up to {mcv.MAX_TILED_NODES:,}) minimum curvature is solved in overlapping tiles of "
+        f"{mcv.TILE_CORE} x {mcv.TILE_CORE} nodes plus {mcv.TILE_OVERLAP} on each side, each exactly, blended across the "
+        "overlap: an approximation of the global solution, used above that size to keep memory under 1 GB. Measured "
+        "against the exact solution on line surveys: 1.1 million nodes, 6e-6 of the data range at most (125 s); on "
+        "denser tilings, about 1e-4 away from data gaps and up to a few % inside gaps much wider than the overlap. The "
+        "largest difference between overlapping tiles inside the gridded area is reported (in the measured cases 0.7 to "
+        "12 times the true largest difference: an indicator, not a bound) and a warning is given above 0.1 % of the "
+        "data range.",
         "Minimum curvature honours the block means of the samples in each grid square exactly; it does not smooth noise.",
-        "Kriging (geostatistical) gridding of survey data is not implemented.",
+        "Ordinary kriging uses a moving neighbourhood and a locally constant mean (no drift model); its standard "
+        "deviation reflects the data configuration under the chosen variogram, not the adequacy of the variogram. A "
+        "fitted variogram is omnidirectional (isotropic); anisotropy is set by hand. With transform = log10 the "
+        "back-transformed estimate is 10^(kriged log10), a median-type estimate (lower than the mean), and the standard "
+        "deviation grid is in log10 units.",
+        f"Kriging is limited to {k2.MAX_NODES:,} grid nodes; the samples are averaged per grid square first.",
     ]
 
     def validate(self, inputs, params) -> list[str]:
@@ -153,64 +224,128 @@ class GridOp(Operation):
             w.append("No blanking distance: interpolation spans every gap inside the convex hull of the data.")
         if params.method != "minimum_curvature" and params.tension != 0.25:
             w.append("Tension applies to minimum curvature only; it is ignored for this method.")
+        if params.method == "ordinary_kriging":
+            if params.min_neighbours > params.neighbours:
+                raise OperationValidationError("min_neighbours cannot exceed neighbours")
+            manual = params.sill is not None or params.range_major is not None
+            if manual and not (params.sill is not None and params.range_major is not None and params.variogram_type):
+                raise OperationValidationError("A variogram entered by hand needs variogram_type, sill and range_major")
+            if not manual:
+                w.append("The variogram will be fitted to the data (omnidirectional, isotropic); check it with Fit variogram.")
+            if manual and params.variogram_type == "gaussian" and params.nugget == 0:
+                w.append("A Gaussian variogram without nugget makes kriging systems nearly singular; add a small nugget.")
         return w
 
     def execute(self, ctx: ExecContext, params) -> list[Dataset]:
         ds = ctx.inputs["survey"]
+        smp = survey_samples(ctx.db, ds, params.channel, params.exclude_flagged, params.transform, ctx.warnings)
+        x, y, vals, g, channel = smp["x"], smp["y"], smp["v"], smp["meta"], smp["channel"]
+        ctx.progress(0.1, f"Gridding {len(vals)} samples")
+        std = None
         try:
-            a = survey_arrays(ctx.db, ds, params.channel)
-        except GeophysicsError as exc:
-            raise OperationValidationError(str(exc)) from exc
-        keep = np.isfinite(a["v"]) & np.isfinite(a["x"]) & np.isfinite(a["y"])
-        g = a["meta"]
-        vals = a["v"]
-        if params.transform == "log10":
-            n_np = int(np.sum(keep & ~(vals > 0)))
-            if n_np:
-                ctx.warnings.append(f"log10 gridding: {n_np} non-positive value(s) left out.")
-            keep &= vals > 0
-            vals = np.log10(np.where(vals > 0, vals, np.nan))
-        n_flag = 0
-        if params.exclude_flagged:
-            qrec = _qc_for_channel(g, a["channel"]) or {}
-            flagged = np.isin(a["ids"], np.array(qrec.get("flagged_ids", []), dtype=np.int64))
-            n_flag = int((keep & flagged).sum())
-            keep &= ~flagged
-        ctx.progress(0.1, f"Gridding {int(keep.sum())} samples")
-        try:
-            spec = sv.grid_spec(a["x"][keep], a["y"][keep], params.cell_size)
-            mc_info = None
+            spec = sv.grid_spec(x, y, params.cell_size)
+            mc_info = kr_info = None
             if params.method == "minimum_curvature":
                 n_nodes = spec.nx * spec.ny
-                iterative = n_nodes > mcv.MAX_DIRECT_NODES
+                mode = "tiled solver" if n_nodes > mcv.MAX_NODES else "iterative solver" if n_nodes > mcv.MAX_DIRECT_NODES else ""
                 ctx.progress(0.15, f"Minimum curvature on {spec.nx} x {spec.ny} nodes (tension {params.tension:g})"
-                             + (", iterative solver" if iterative else ""))
-                res = mcv.min_curvature(a["x"][keep], a["y"][keep], vals[keep], spec, params.tension,
+                             + (f", {mode}" if mode else ""))
+                res = mcv.min_curvature(x, y, vals, spec, params.tension,
                                         progress=lambda it: ctx.progress(0.15 + 0.6 * min(it / 3000, 1.0),
-                                                                         f"Minimum curvature: {it} iterations"))
-                z = sv.mask_grid(a["x"][keep], a["y"][keep], res.z, spec, params.blank_distance)
+                                                                         f"Minimum curvature: {it} iterations"),
+                                        tile_progress=lambda d, t: ctx.progress(0.15 + 0.6 * d / t,
+                                                                                f"Minimum curvature: tile {d} of {t}"))
+                z = sv.mask_grid(x, y, res.z, spec, params.blank_distance)
                 mc_info = {"tension": params.tension, "constraints": res.n_constraints, "max_misfit": res.max_misfit,
                            "nodes": n_nodes,
                            "solver": "sparse LU of the KKT system (exact)" if res.solver == "direct" else
                            f"MINRES on the augmented KKT system, AMG preconditioner, relative residual {mcv.RTOL:g} "
-                           f"({res.iterations} iterations)"}
+                           f"({res.iterations} iterations)" if res.solver == "iterative" else
+                           "overlapping tiles, each by sparse LU of its KKT system, blended across the overlap (approximation)"}
+                if res.solver == "tiled":
+                    data_range = max(float(np.ptp(vals)), 1e-300)
+                    sp_in = np.where(np.isfinite(z), res.spread, np.nan)
+                    max_sp = float(np.nanmax(sp_in)) if np.isfinite(sp_in).any() else 0.0
+                    mc_info["tiling"] = res.tiling | {"max_tile_spread": max_sp, "max_tile_spread_relative": max_sp / data_range}
+                    if max_sp / data_range > 1e-3:
+                        ctx.warnings.append(
+                            f"Tiled minimum curvature: overlapping tiles differ by up to {max_sp:.4g} ({100 * max_sp / data_range:.2g} % "
+                            "of the data range) inside the gridded area, typically in data gaps wider than the tile overlap. "
+                            "Blank the gaps or use a larger cell size (exact solution up to "
+                            f"{mcv.MAX_NODES:,} nodes).")
+                    if res.tiling.get("empty"):
+                        ctx.warnings.append(f"{res.tiling['empty']} tile(s) held too few data even with four times the "
+                                            "overlap and are left empty.")
+            elif params.method == "ordinary_kriging":
+                z, std, kr_info = self._krige(ctx, params, x, y, vals, spec)
             else:
-                z = sv.grid_points(a["x"][keep], a["y"][keep], vals[keep], spec, params.method, params.blank_distance)
+                z = sv.grid_points(x, y, vals, spec, params.method, params.blank_distance)
             if params.transform == "log10":
                 z = np.power(10.0, z)
         except sv.SurveyError as exc:
             raise OperationValidationError(str(exc)) from exc
-        if n_flag:
-            ctx.warnings.append(f"{n_flag} QC-flagged sample(s) excluded (QC run {qrec.get('run_id')} on {a['channel']}).")
-        ctx.progress(0.8, "Writing grid")
-        units = _channel_units(g, a["channel"], g.get("units"))
+        if smp["n_flagged"]:
+            ctx.warnings.append(f"{smp['n_flagged']} QC-flagged sample(s) excluded (QC run {smp['qc'].get('run_id')} on {channel}).")
+        ctx.progress(0.85, "Writing grid")
+        units = _channel_units(g, channel, g.get("units"))
         meta = {k: g.get(k) for k in ("method", "channel_kind", "field", "survey", "radiometrics")} | {"units": units,
-            "channel": a["channel"], "quantity": a["channel"], "gridding": params.model_dump() | {"n_samples": int(keep.sum())}
-            | ({"minimum_curvature": mc_info} if mc_info else {})}
-        out = _write_grid(ctx, z, from_origin(spec.x0, spec.y1, spec.dx, spec.dx), ds.crs_wkt,
-                          params.output_name or f"{ds.name} — {a['channel']} grid {params.cell_size:g} m",
-                          f"{a['channel']} ({units})", self.id, params.model_dump(), [str(ds.id)], meta)
-        return [out]
+            "channel": channel, "quantity": channel, "gridding": params.relevant() | {"n_samples": int(len(vals))}
+            | ({"minimum_curvature": mc_info} if mc_info else {}) | ({"kriging": kr_info} if kr_info else {})}
+        tf = from_origin(spec.x0, spec.y1, spec.dx, spec.dx)
+        label = {"ordinary_kriging": "kriged"}.get(params.method, "grid")
+        out = _write_grid(ctx, z, tf, ds.crs_wkt,
+                          params.output_name or f"{ds.name} — {channel} {label} {params.cell_size:g} m",
+                          f"{channel} ({units})", self.id, params.relevant(), [str(ds.id)], meta)
+        if std is None:
+            return [out]
+        s_units = "log10 units" if params.transform == "log10" else units
+        s_meta = meta | {"units": s_units, "quantity": f"kriging standard deviation of {channel}",
+                         "channel_kind": "kriging_std", "kriging_estimate": str(out.id)}
+        s_out = _write_grid(ctx, std, tf, ds.crs_wkt,
+                            (params.output_name or f"{ds.name} — {channel} kriged {params.cell_size:g} m") + " — kriging std",
+                            f"kriging standard deviation ({s_units})", self.id, params.relevant(), [str(ds.id)], s_meta)
+        return [out, s_out]
+
+    @staticmethod
+    def _krige(ctx: ExecContext, params, x, y, vals, spec):
+        fitted = None
+        if params.sill is not None and params.range_major is not None and params.variogram_type:
+            model = k2.model_2d(params.nugget, [(params.variogram_type, params.sill, params.range_major,
+                                                 params.range_minor or params.range_major)], params.azimuth)
+        else:
+            col, row, vm, _ = mcv.block_mean(x, y, vals, spec)
+            bx, by = spec.x0 + (col + 0.5) * spec.dx, spec.y1 - (row + 0.5) * spec.dx
+            lag = params.variogram_lag or default_lag(bx, by, params.cell_size, params.variogram_lags)
+            ctx.progress(0.12, "Fitting the variogram")
+            fitted = k2.fit_survey_variogram(bx, by, vm, lag, params.variogram_lags,
+                                             (params.variogram_type,) if params.variogram_type else k2.TYPES)
+            c = fitted["chosen"]
+            model = k2.model_2d(c["nugget"], [(c["type"], c["sill"], c["range"], c["range"])])
+            for w_ in c.get("warnings", []):
+                ctx.warnings.append(f"Variogram fit ({c['type']}): {w_}")
+            ctx.warnings.append(f"Fitted variogram: {c['type']}, nugget {c['nugget']:.4g}, sill {c['sill']:.4g}, "
+                                f"range {c['range']:.4g} m (omnidirectional).")
+        ctx.progress(0.2, f"Ordinary kriging on {spec.nx} x {spec.ny} nodes")
+        r = k2.krige_grid(x, y, vals, spec, model, params.neighbours, params.min_neighbours, params.search_radius,
+                          params.quadrant_search, progress=lambda f: ctx.progress(0.2 + 0.6 * f, "Kriging"))
+        z = sv.mask_grid(x, y, r.estimate, spec, params.blank_distance)
+        std = np.where(np.isfinite(z), r.std, np.nan)
+        if r.failed:
+            ctx.warnings.append(f"{r.failed} node(s) had a singular or numerically unstable kriging system (sum of |weights| "
+                                f"above {k2.UNSTABLE_WEIGHT_SUM:g}) and are left empty: add a nugget.")
+        n_short = int(np.sum(np.isnan(r.estimate) & np.isfinite(sv.mask_grid(x, y, np.zeros_like(r.estimate), spec,
+                                                                                params.blank_distance))))
+        if n_short:
+            ctx.warnings.append(f"{n_short} node(s) inside the gridded area have fewer than {params.min_neighbours} "
+                                "neighbours within the search radius and are left empty.")
+        info = {"model": model.to_dict(), "model_source": "fitted" if fitted else "entered",
+                "samples_after_block_mean": r.n_samples, "neighbours": params.neighbours,
+                "min_neighbours": params.min_neighbours, "search_radius": params.search_radius,
+                "quadrant_search": params.quadrant_search, "singular": r.failed,
+                "std_range": [float(np.nanmin(std)), float(np.nanmax(std))] if np.isfinite(std).any() else None}
+        if fitted:
+            info["variogram_fit"] = {k_: fitted[k_] for k_ in ("lag", "n_lags", "data_variance", "subset", "fits", "chosen")}
+        return z, std, info
 
 
 # ------------------------------------------------------------------ grid filters

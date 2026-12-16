@@ -134,7 +134,8 @@ weights are N(h), or N(h)/γ(h)² (Cressie 1985, three iterations).
   tolerance is wide.
 - Sparse data (as in the synthetic project, with few holes per domain) cannot constrain 3-D anisotropy: the fit says
   so but cannot fix it.
-- Kriging with the saved models is the next step and is not implemented yet.
+- The saved models are used by block-model kriging ([kriging.md](kriging.md)); survey data are kriged in 2-D by the
+  gridding operation ([magnetics.md](magnetics.md#ordinary-kriging)).
 
 ## References
 

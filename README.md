@@ -148,7 +148,7 @@
   - **IGRF-14** main field and secular variation (IAGA coefficients, CC BY 4.0), validated against the IAGA/BGS reference Fortran program to < 0.01 nT; IGRF removal (TMI − F) with per-record dates and ellipsoidal heights.
   - Line QC (dummies, range, fourth-difference spikes with a single-spike signature, gaps, coordinates); profile viewer.
   - Diurnal correction from a base station; tie-line levelling (robust joint adjustment of line constants and drifts, crossings layer, statistics before/after); micro-levelling of grids (directional decorrugation, Minty 1991) with the correction grid kept, and applied back to the line data.
-  - gridding: Delaunay linear, Clough–Tocher and minimum curvature with tension (Briggs; Smith & Wessel; exact direct solve up to 250 000 nodes, AMG-preconditioned iterative solve up to 1 000 000), with blanking; QC flags excluded.
+  - gridding: Delaunay linear, Clough–Tocher, minimum curvature with tension (Briggs; Smith & Wessel; exact direct solve up to 250 000 nodes, AMG-preconditioned iterative solve up to 1 000 000, overlapping exact tiles with a recorded self-check up to 16 000 000) and ordinary kriging with a kriging standard-deviation grid (variogram entered or fitted in the panel; quadrant search), with blanking; QC flags excluded.
   - Upward/downward continuation, vertical and horizontal derivatives, analytic signal, RTP/RTE (with remanence), regional–residual. All are validated against analytic sphere fields to < 0.2 %.
   - Grid profiles drawn above cross-sections.
 - **Web services**: OGC WMS, WMTS, WFS, OGC API (Features, Tiles, Maps) and STAC. A browser lists the layers from the capabilities. Layers can be added to the map; features and STAC assets can be imported with provenance. Plain XYZ tiles are also supported. All of this is optional; the application works fully offline ([docs/web-services.md](docs/web-services.md)).
@@ -210,8 +210,8 @@ Details: [docs/installation.md](docs/installation.md) · Development: [docs/deve
 
 | Suite | Command | Count |
 |---|---|---|
-| Backend (real PostGIS) | `cd backend && pytest` | 492 |
-| Frontend unit | `cd frontend && npm test` | 101 |
+| Backend (real PostGIS) | `cd backend && pytest` | 508 |
+| Frontend unit | `cd frontend && npm test` | 104 |
 | Browser end-to-end | `pytest e2e/` (server running; the multi-user test starts its own) | 24 workflows (GIS core, multiple map views, web services (OGC), geology, layouts, drillholes, downhole logs, drillhole editing, compositing, grade statistics, variography, block models, cross-sections, magnetics, magnetic levelling, micro-levelling and IGRF removal, gravity, resistivity/IP, radiometrics, seismic, electromagnetics, 3-D model, point clouds, raster tools, multi-user accounts and sharing); fails on any CSP violation |
 
 The scientific tests check numbers, not just that code runs. Examples:

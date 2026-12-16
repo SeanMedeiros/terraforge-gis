@@ -322,7 +322,10 @@ See [scientific/cross-sections.md](scientific/cross-sections.md).
 3. **Run QC**. The checks are missing/dummy values, range, spikes (fourth difference with the single-spike signature), gaps, bad and repeated coordinates. Values are never changed.
    - Click a line to see its **profile** with the fourth difference and the flags.
    - *Select on map* selects the flagged records.
-4. **Grid** the channel: cell size (default ¼ of the line spacing), Clough–Tocher cubic or Delaunay linear, blanking distance. QC-flagged records are excluded by default.
+4. **Grid** the channel: cell size (default ¼ of the line spacing), method, blanking distance. QC-flagged records are excluded by default.
+   - Methods: Clough–Tocher cubic, Delaunay linear, minimum curvature with tension, or **ordinary kriging**.
+   - Minimum curvature is exact up to 1 million nodes. Larger grids (up to 16 million) are solved in overlapping tiles: an approximation whose self-check (largest difference between tiles) is recorded in the grid metadata, with a warning when it exceeds 0.1 % of the data range.
+   - Ordinary kriging writes two layers: the estimate and the **kriging standard deviation** (uncertainty under the chosen variogram). Choose *Fitted to the data*, or a type and enter nugget, sill, range (and, for anisotropy, the range across and the azimuth of the major axis). **Fit variogram** draws the experimental variogram with the three fitted models; **Use** copies one into the form. Keep *Quadrant search* on for line surveys.
 5. *Processing ▸ Toolbox ▸ Geophysics / Magnetics ▸ IGRF removal*: anomaly = TMI − F(IGRF-14) at each record, with one date or a date/date-time column, and a constant height above the ellipsoid or a height column. The new layer is registered as an anomaly with the IGRF field direction at the survey centre.
 6. *Processing ▸ Toolbox ▸ Geophysics*: upward/downward continuation, vertical and horizontal derivatives, analytic signal, reduction to the pole or equator, regional–residual.
    - Each grid inherits the units and field direction and records the chain of operations.

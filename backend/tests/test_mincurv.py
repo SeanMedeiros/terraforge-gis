@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from scipy.interpolate import CloughTocher2DInterpolator, RBFInterpolator
 
-from terraforge.geophysics.mincurv import MAX_NODES, block_mean, min_curvature
+from terraforge.geophysics.mincurv import MAX_TILED_NODES, block_mean, min_curvature
 from terraforge.geophysics.survey import GridSpec, SurveyError, grid_spec, mask_grid
 
 
@@ -115,7 +115,7 @@ def test_errors():
         min_curvature(np.array([5.0, 6.0]), np.array([5.0, 6.0]), np.arange(2.0), spec)
     with pytest.raises(SurveyError, match="Tension"):
         min_curvature(np.array([5.0, 50.0, 90.0]), np.array([5.0, 90.0, 20.0]), np.arange(3.0), spec, 1.5)
-    big = GridSpec(0.0, 1e5, 10.0, 1000, int(MAX_NODES / 1000) + 1)
+    big = GridSpec(0.0, 1e5, 10.0, 1000, int(MAX_TILED_NODES / 1000) + 1)
     with pytest.raises(SurveyError, match="exceeds the limit"):
         min_curvature(np.array([5.0, 50.0, 90.0]), np.array([5.0, 90.0, 20.0]), np.arange(3.0), big)
 
@@ -151,3 +151,63 @@ def test_iterative_solver_matches_direct(monkeypatch, tension):
     assert it.solver == "iterative" and it.iterations > 0 and calls == list(range(50, it.iterations + 1, 50))
     assert it.max_misfit < 1e-7 * np.ptp(V)
     assert np.abs(it.z - direct.z).max() < 1e-6 * np.ptp(direct.z)
+
+
+def _tiled(monkeypatch, core, overlap):
+    import terraforge.geophysics.mincurv as mcv
+
+    monkeypatch.setattr(mcv, "MAX_NODES", 1000)
+    monkeypatch.setattr(mcv, "TILE_CORE", core)
+    monkeypatch.setattr(mcv, "TILE_OVERLAP", overlap)
+    return mcv
+
+
+def test_tiled_solver_reproduces_planes_exactly(monkeypatch):
+    """With T = 0 a plane has zero energy, so every tile reproduces it exactly; the blending weights add up to 1."""
+    mcv = _tiled(monkeypatch, 30, 8)
+    spec = GridSpec(0.0, 900.0, 10.0, 100, 90)
+    rng = np.random.default_rng(0)
+    x, y = rng.uniform(0, 1000, 4000), rng.uniform(0, 900, 4000)
+    r = mcv.min_curvature(x, y, 3.0 + 0.02 * x - 0.05 * y, spec, 0.0)
+    gx, gy = _nodes(spec)
+    assert r.solver == "tiled" and r.tiling["tiles"] == 4 * 3
+    assert np.abs(r.z - (3.0 + 0.02 * gx - 0.05 * gy)).max() < 1e-9
+    assert np.nanmax(r.spread) < 1e-9
+
+
+@pytest.mark.parametrize("tension", [0.0, 0.25])
+def test_tiled_solver_matches_exact_solution(monkeypatch, tension):
+    """Line survey with a 30 x 25-node gap: tiles of 60 + 2 x 24 nodes against the exact solution."""
+    import terraforge.geophysics.mincurv as mcv
+
+    nx, ny, dx = 180, 150, 25.0
+    spec = GridSpec(0.0, ny * dx, dx, nx, ny)
+    rng = np.random.default_rng(3)
+    X, Y = (a.ravel() for a in np.meshgrid(np.arange(0.0, nx * dx, 10.0), np.arange(dx, ny * dx, 4 * dx)))
+    Y = Y + rng.normal(0, 3, X.size)
+    gap = (X > 2000) & (X < 2750) & (Y > 1500) & (Y < 2125)
+    X, Y = X[~gap], Y[~gap]
+    V = np.sin(X / 3000) + np.cos(Y / 2000) + 0.3 * np.sin(X / 700) * np.cos(Y / 900)
+    exact = mcv.min_curvature(X, Y, V, spec, tension)
+    assert exact.solver == "direct"
+    _tiled(monkeypatch, 60, 24)
+    t = mcv.min_curvature(X, Y, V, spec, tension, tile_progress=lambda d, n: None)
+    assert t.solver == "tiled" and t.tiling["tiles"] == 9 and t.max_misfit < 1e-9
+    err = np.abs(t.z - exact.z) / np.ptp(exact.z)
+    gx, gy = _nodes(spec)
+    in_gap = (gx > 2000) & (gx < 2750) & (gy > 1500) & (gy < 2125)
+    assert err[~in_gap].max() < 2e-3 and err.max() < 1e-2
+    # the self-check flags the approximation: same order of magnitude as the true difference
+    assert 0.3 * err.max() < np.nanmax(t.spread) / np.ptp(exact.z) < 30 * err.max()
+
+
+def test_tiled_solver_widens_tiles_inside_large_gaps(monkeypatch):
+    """A tile whose window holds no data is solved again with a wider overlap instead of being left empty."""
+    mcv = _tiled(monkeypatch, 20, 4)
+    spec = GridSpec(0.0, 600.0, 10.0, 60, 60)
+    X, Y = (a.ravel() for a in np.meshgrid(np.arange(5.0, 600, 10.0), np.arange(5.0, 600, 10.0)))
+    hole = (X > 150) & (X < 450) & (Y > 150) & (Y < 450)  # a central tile and its 4-node margin hold no data
+    r = mcv.min_curvature(X[~hole], Y[~hole], (X + Y)[~hole], spec, 0.0)
+    assert r.tiling["widened"] >= 1 and r.tiling["empty"] == 0 and np.isfinite(r.z).all()
+    gx, gy = _nodes(spec)
+    assert np.abs(r.z - (gx + gy)).max() < 1e-8  # a plane, even across the hole
