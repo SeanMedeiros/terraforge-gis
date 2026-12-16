@@ -380,7 +380,9 @@ the traverse lines: see [scientific/magnetics.md](scientific/magnetics.md).
      h = H + N, and the output adds `geoid_n_m` and the **indirect effect** (`ie_faa_mgal`, `ie_sba_mgal`: classical
      minus ellipsoidal anomaly);
    - for a marine survey, set the sea-water density (1.03 g/cm³); the water layer is replaced by rock. For an airborne
-     survey, the terrain below the aircraft is the Bouguer layer. The prism terrain correction is for ground surveys;
+     survey, the terrain below the aircraft is the Bouguer layer. A DEM (for marine surveys, a bathymetry with negative
+     heights below sea level) gives their terrain correction, which replaces that uniform layer by the real sea floor or
+     terrain and can be negative;
    - for relative meter readings, tick **Remove Earth tide** unless the meter already applied one; give the survey
      date when the times are hours of the day, and the local time − UTC offset (e.g. −3 for Brasília). The tide is in
      `tide_mgal`;

@@ -262,6 +262,37 @@ def _columns(X1, X2, Y1, Y2, H, pz, density, curvature, sphere=False):
     return float(np.sum(np.abs(gz)))
 
 
+def _layer_columns(X1, X2, Y1, Y2, H, pz, s0, density, water_density, curvature, sphere=False):
+    """Terrain correction of marine and airborne surveys over vertical prisms (signed, mGal).
+
+    The Bouguer layer at a column is the mass between sea level (0) and the surface s: rock of ``density`` where
+    s >= 0, water replaced by rock (density water - rock) where s < 0. The simple Bouguer correction assumed the layer
+    with the station's surface s0 everywhere (the terrain below the aircraft, or minus the water depth); the real
+    surface is the DEM height H. The correction is the attraction of the assumed layer minus that of the real one, at
+    the sensor (height pz). On land with s0 = pz it equals the ground terrain correction. Curvature as in ``_columns``.
+    """
+    drop = 0.0
+    if curvature or sphere:
+        d2 = ((X1 + X2) / 2) ** 2 + ((Y1 + Y2) / 2) ** 2
+        drop = d2 / (2 * EARTH_RADIUS)
+    base = (-drop if sphere else np.zeros_like(H)) - pz  # sea level, relative to the sensor (up)
+
+    def layer(surface, rho):
+        top = surface - pz
+        keep = np.abs(top - base) >= 1e-9
+        if not keep.any():
+            return 0.0
+        lo, hi = np.minimum(top, base)[keep], np.maximum(top, base)[keep]
+        gz = prism_gz(X1[keep], X2[keep], Y1[keep], Y2[keep], -hi, -lo, 1.0)  # positive for mass below the sensor
+        return float(np.sum(gz * rho[keep]))
+
+    actual = H - drop
+    assumed = np.full_like(H, s0) - (drop if sphere else 0.0)
+    rho_a = np.where(H >= 0, density, water_density - density)
+    rho_s = np.full_like(H, density if s0 >= 0 else water_density - density)
+    return layer(assumed, rho_s) - layer(actual, rho_a)
+
+
 def _station_centred_edges(lo: float, hi: float, p: float, step: float) -> np.ndarray:
     """Cell edges from lo to hi on a grid of spacing ``step`` with a cell centred on p (clipped at lo and hi)."""
     j = np.arange(np.floor((lo - p) / step - 0.5), np.ceil((hi - p) / step + 0.5) + 1)
@@ -273,7 +304,8 @@ def _station_centred_edges(lo: float, hi: float, p: float, step: float) -> np.nd
 def terrain_correction(dem: np.ndarray, x0: float, y1: float, cell: float, sx: np.ndarray, sy: np.ndarray, sz: np.ndarray,
                        density: float, r_inner: float = 1000.0, r_outer: float = 5000.0, outer_cell: float | None = None,
                        progress=None, *, near_cells: int = 3, near_subdivision: int = 5,
-                       curvature: bool = True, reference: str = "plane") -> tuple[np.ndarray, dict]:
+                       curvature: bool = True, reference: str = "plane", surface: np.ndarray | None = None,
+                       water_density: float = WATER_DENSITY) -> tuple[np.ndarray, dict]:
     """Terrain correction (mGal, >= 0) at stations (sx, sy, elevation sz) from a north-up DEM.
 
     ``dem`` rows go south; (x0, y1) = west/north edge; ``cell`` = DEM cell size (m). Three zones, which partition
@@ -292,6 +324,10 @@ def terrain_correction(dem: np.ndarray, x0: float, y1: float, cell: float, sx: n
     tangent at the station. ``reference = "sphere"`` (for a spherical-cap Bouguer correction) measures the terrain
     from the sphere through the station instead of the tangent plane: both faces of each column are lowered by the
     drop, so terrain at the station height everywhere gives zero. NaN DEM cells are skipped and counted.
+
+    ``surface`` (one value per station) switches to the marine/airborne form (``_layer_columns``): the station's
+    Bouguer surface is ``surface`` (terrain below the aircraft, or minus the water depth) instead of its elevation,
+    the sensor is at ``sz``, negative DEM heights are sea floor (water replaced by rock), and the result is signed.
     """
     if r_outer < r_inner:
         raise GravityError("Outer radius must be >= inner radius")
@@ -317,6 +353,13 @@ def terrain_correction(dem: np.ndarray, x0: float, y1: float, cell: float, sx: n
     k = near_subdivision
     out = np.zeros(len(sx))
     skipped = 0
+    s_arr = None if surface is None else np.asarray(surface, dtype=float)
+    cur = {"s0": None}
+
+    def cols(X1, X2, Y1, Y2, H, pz):
+        if s_arr is None:
+            return _columns(X1, X2, Y1, Y2, H, pz, density, curvature, sphere)
+        return _layer_columns(X1, X2, Y1, Y2, H, pz, cur["s0"], density, water_density, curvature, sphere)
 
     def fine(R, C, sel, px, py, pz):
         """|gz| of the selected DEM cells (near ones subdivided) and the number of NaN cells skipped."""
@@ -328,7 +371,7 @@ def terrain_correction(dem: np.ndarray, x0: float, y1: float, cell: float, sx: n
         nskip = int((far & ~np.isfinite(H)).sum())
         far &= np.isfinite(H)
         h = cell / 2
-        tot = _columns(X[far] - h, X[far] + h, Y[far] - h, Y[far] + h, H[far], pz, density, curvature, sphere)
+        tot = cols(X[far] - h, X[far] + h, Y[far] - h, Y[far] + h, H[far], pz)
         if near.any():
             # the near block re-gridded on a sub-cell grid centred on the station, clipped to the block's outer cell
             # edges so that it covers exactly the cells it replaces (one rectangle; cell by cell if the block is not
@@ -346,8 +389,7 @@ def terrain_correction(dem: np.ndarray, x0: float, y1: float, cell: float, sx: n
                 ok = np.isfinite(Hs)
                 if not ok.all():  # sub-cells next to NaN DEM cells
                     nskip += int(np.isnan(dem[ra:rb + 1, ca:cb + 1]).sum()) or 1
-                tot += _columns(gx1.ravel()[ok] - px, gx2.ravel()[ok] - px, gy1.ravel()[ok] - py, gy2.ravel()[ok] - py,
-                                Hs[ok], pz, density, curvature, sphere)
+                tot += cols(gx1.ravel()[ok] - px, gx2.ravel()[ok] - px, gy1.ravel()[ok] - py, gy2.ravel()[ok] - py, Hs[ok], pz)
         return tot, nskip
 
     def window(lo_r, hi_r, lo_c, hi_c, px, py, reach):
@@ -360,6 +402,8 @@ def terrain_correction(dem: np.ndarray, x0: float, y1: float, cell: float, sx: n
 
     for n, (px, py, pz) in enumerate(zip(sx, sy, sz)):
         total = 0.0
+        if s_arr is not None:
+            cur["s0"] = float(s_arr[n])
         if use_outer:
             # cells of whole blocks: fine where their block centre is within r_inner
             w = window(0, nyb * fac, 0, nxb * fac, px, py, r_inner + ccell)
@@ -392,7 +436,7 @@ def terrain_correction(dem: np.ndarray, x0: float, y1: float, cell: float, sx: n
                 skipped += int((sel & ~np.isfinite(H)).sum())
                 sel &= np.isfinite(H)
                 h = ccell / 2
-                total += _columns(X[sel] - h, X[sel] + h, Y[sel] - h, Y[sel] + h, H[sel], pz, density, curvature, sphere)
+                total += cols(X[sel] - h, X[sel] + h, Y[sel] - h, Y[sel] + h, H[sel], pz)
         out[n] = total
         if progress and n % 20 == 0:
             progress(n / max(1, len(sx)))
@@ -400,7 +444,7 @@ def terrain_correction(dem: np.ndarray, x0: float, y1: float, cell: float, sx: n
                  "outer_cell_m": ccell if use_outer else cell, "near_zone_cells": 2 * near_cells + 1 if k > 1 else 0,
                  "near_subdivision": k, "curvature": curvature or sphere, "reference": reference,
                  "earth_radius_m": EARTH_RADIUS if (curvature or sphere) else None,
-                 "skipped_nodata_cells": skipped}
+                 "skipped_nodata_cells": skipped, "form": "ground" if s_arr is None else "marine/airborne layer"}
 
 
 def radial_column_gz(px, py, pz, ex, ey, ez, r1, r2) -> np.ndarray:

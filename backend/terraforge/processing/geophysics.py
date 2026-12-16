@@ -566,7 +566,8 @@ class GravityReduceOp(Operation):
          "ones; with N they use ellipsoidal heights h = H + N and the indirect effect (classical minus ellipsoidal) is reported."),
         ("Marine: the water layer below the sea surface is replaced by rock (marine Bouguer anomaly); the layer between the "
          "geoid and the ellipsoid is not modelled. Airborne: the terrain below the aircraft is a uniform layer (slab or cap) "
-         "seen from the aircraft altitude. The prism terrain correction is for ground surveys only."),
+         "seen from the aircraft altitude. Their prism terrain correction replaces that layer by the DEM (sea floor or terrain) "
+         "and can be negative; the regional zone is for ground surveys only."),
     ]
 
     def validate(self, inputs, params) -> list[str]:
@@ -581,8 +582,12 @@ class GravityReduceOp(Operation):
         w = []
         gi = g.get("gravity") or {}
         stype = gi.get("survey_type") or "ground"
-        if stype != "ground" and (params.terrain_dem_id or params.tc_regional_dem_id):
-            raise OperationValidationError(f"The prism terrain correction is for ground surveys; this survey is {stype}")
+        if stype != "ground" and params.tc_regional_dem_id:
+            raise OperationValidationError(f"The regional terrain zone is for ground surveys; this survey is {stype}")
+        if stype != "ground" and params.terrain_dem_id:
+            w.append("Marine/airborne terrain correction: the DEM must hold sea-floor depths as negative heights (marine) "
+                     "or the terrain (airborne), in the same vertical datum as the survey's heights; the correction can be "
+                     "negative.")
         if params.geoid_dataset_id or params.geoid_model != "none":
             if gi.get("height_type") != "orthometric":
                 w.append("The heights are ellipsoidal already: the geoid model is not used.")
@@ -908,7 +913,15 @@ class GravityReduceOp(Operation):
             scrs = CRS.from_wkt(ds.crs_wkt)
             if scrs != dcrs:
                 sx, sy = (np.asarray(a) for a in transformer(scrs, dcrs).transform(sx, sy))
-            ok = np.isfinite(elev)
+            if stype == "ground":
+                surface = None
+                ok = np.isfinite(elev)
+            elif stype == "marine":
+                surface = -np.abs(num(gi["water_depth_field"]))
+                ok = np.isfinite(elev) & np.isfinite(surface)
+            else:
+                surface = num(gi["terrain_height_field"])
+                ok = np.isfinite(elev) & np.isfinite(surface)
             tc = np.full(len(gdf), np.nan)
             try:
                 vals, tinfo = gr.terrain_correction(z, x0, y1, cell, sx[ok], sy[ok], elev[ok], params.density, params.tc_inner_radius,
@@ -916,17 +929,21 @@ class GravityReduceOp(Operation):
                                                     progress=lambda f: ctx.progress(0.2 + 0.7 * f, "Terrain correction"),
                                                     near_cells=params.tc_near_cells, near_subdivision=params.tc_near_subdivision,
                                                     curvature=params.tc_curvature,
-                                                    reference="sphere" if cap else "plane")
+                                                    reference="sphere" if cap else "plane",
+                                                    surface=None if surface is None else surface[ok], water_density=params.water_density)
             except gr.GravityError as exc:
                 raise OperationValidationError(str(exc)) from exc
             tc[ok] = vals
             info["terrain"] = tinfo | {"dem_id": str(dem.id), "dem_name": dem.name}
-            # station elevation vs DEM (vertical datum / position check)
-            mis = np.abs(gr.dem_at(z, x0, y1, cell, sx, sy) - elev)  # bilinear DEM height at the station
+            # station (ground), terrain below the aircraft or sea floor (marine) vs DEM: vertical datum / position check
+            ref_h = elev if surface is None else surface
+            mis = np.abs(gr.dem_at(z, x0, y1, cell, sx, sy) - ref_h)  # bilinear DEM height at the station
             nbad = int(np.nansum(mis > 10))
             info["terrain"]["station_dem_misfit_m"] = {"median": float(np.nanmedian(mis)), "max": float(np.nanmax(mis))}
+            what = {"ground": "station(s) differ", "airborne": "terrain height(s) below the aircraft differ",
+                    "marine": "water depth(s) differ"}[stype]
             if nbad:
-                ctx.warnings.append(f"{nbad} station(s) differ from the DEM by more than 10 m (position, DEM resolution or vertical datum): check before trusting the terrain correction.")
+                ctx.warnings.append(f"{nbad} {what} from the DEM by more than 10 m (position, DEM resolution or vertical datum): check before trusting the terrain correction.")
             notes.append("Terrain correction uses station elevations as given against DEM heights (same vertical datum assumed).")
             if tinfo["skipped_nodata_cells"]:
                 ctx.warnings.append(f"{tinfo['skipped_nodata_cells']} DEM NoData cell(s) inside the correction radius were skipped.")

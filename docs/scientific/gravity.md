@@ -161,8 +161,21 @@ surface t, as seen from the sensor at height h_obs:
 ρw = 1.03 g/cm³ by default. The cap attraction is the closed-form angular integral and adaptive radial quadrature of
 `shell_segment`, the same as for ground stations, with the observation point placed above the layer (Argast et al.
 2009 give the closed-form solution for these cases; the integral is evaluated numerically here). For marine data
-the layer between the geoid and the ellipsoid is not modelled, and depths are measured from the sea surface. The
-prism terrain correction is for ground surveys only.
+the layer between the geoid and the ellipsoid is not modelled, and depths are measured from the sea surface.
+
+**Terrain correction of marine and airborne surveys.** With a DEM (for marine data, a bathymetry with negative heights
+below sea level), the uniform layer is replaced by the real one. For each prism column of the DEM, the Bouguer layer
+is the mass between sea level and the surface s: rock (ρ) where s ≥ 0, water replaced by rock (ρw − ρ) where s < 0.
+The correction is the attraction, at the sensor, of the layer assumed by the simple Bouguer correction (surface s0
+everywhere: the terrain below the aircraft, or minus the water depth) minus that of the real layer (s = DEM height).
+
+- It can be negative: a hill below the aircraft adds mass above the assumed slab; a trench below a ship adds water
+  replaced by rock.
+- On land with s0 equal to the station elevation it is exactly the ground terrain correction (tested).
+- It uses the same zones, near-zone re-gridding and curvature as the ground correction; the regional zone (beyond
+  20 km) is for ground surveys only.
+- The station–DEM check compares the terrain below the aircraft (airborne) or minus the water depth (marine) with the
+  DEM.
 
 ### Spherical cap (Bullard B)
 
@@ -299,6 +312,10 @@ earlier versions should be recomputed.
 | Ocean loading with M2 only, fitted at the M2 argument over 30 days | Amplitude and phase lag reproduced including the nodal satellite (0.5 %, 0.3°); spectral peak at 12.42 h. |
 | Gravity BLQ units and sign | SCF 1e4 → nm/s²; positive-upwards values become a decrease of g; the opposite option flips it. |
 | Survey with the ocean loading added to the readings (API) | Reduction with the BLQ gives back the result without it (2 × 10⁻⁴ mGal). |
+| Marine/airborne terrain correction over flat terrain at the station's surface | Zero. |
+| Raised block below an aircraft; trench below a ship (all in the fine zone, no curvature) | Exactly minus / plus the prism attraction of the block (1e-12 relative). |
+| Marine/airborne form on land with s0 = station elevation | Equals the ground terrain correction (plane and sphere references, all zones; 1e-7 relative, round-off). |
+| Airborne survey with a DEM (API) | Same as the function; negative next to a hill; CBA = SBA + TC. |
 
 ## Limitations
 
@@ -306,8 +323,8 @@ earlier versions should be recomputed.
   curvature drop (not spherical prisms or tesseroids). Beyond it, the regional zone (spherical cap only) uses radial
   line masses, not tesseroids; without a regional model, terrain from the outer radius to 166.7 km is represented
   only by the cap's uniform layer at the station height.
-- Marine and airborne surveys: the Bouguer layer is uniform (slab or cap); there is no prism terrain correction
-  for them (the sea floor or terrain relief around the track is not corrected).
+- Marine and airborne surveys: their terrain correction needs a DEM or bathymetry in the same vertical datum as the
+  survey's heights; the regional zone (beyond 20 km) is for ground surveys only.
 - Relief finer than the DEM cell (a cliff, a road cut, a building next to the station) is not represented; the
   near zone interpolates the DEM, it does not add detail. Field inner-zone (Hammer zones A–B) estimates are not
   supported.

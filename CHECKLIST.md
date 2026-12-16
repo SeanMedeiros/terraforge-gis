@@ -6,7 +6,7 @@ Legend:
 - 🟡 partial (limits noted).
 - ⬜ not started.
 
-Last update: 2026-12-16 (session 64: ocean tide loading).
+Last update: 2026-12-16 (session 64: ocean tide loading; marine and airborne terrain correction).
 
 ## Phase 0–1 — Environment & architecture
 | Item | Status | Notes |
@@ -193,7 +193,7 @@ Last update: 2026-12-16 (session 64: ocean tide loading).
 | Geoid undulation from the built-in EGM96 grid or an imported geoid raster; ellipsoidal heights h = H + N and the indirect effect (classical − ellipsoidal) on FAA and SBA | ✅ | EGM96 = PROJ vgridshift (1e-9 m) at 3 000 points and across 180°; planar UTM grid exact; ie_FAA = −0.3086 N; E2E |
 | Survey type ground / marine / airborne (from the platform); marine Bouguer (water replaced by rock) and airborne Bouguer (terrain seen from the aircraft), slab and spherical cap | ✅ | cap → flat disc as 1/R; point-mass limit; marine slab exact; API |
 | Ocean tide loading from BLQ coefficients (method of IERS HARDISP: admittance spline to 342 tides; ERFA Doodson arguments; nearest site per station; Onsala/SPOTL sign) | ✅ | HARDISP Onsala test case within 3.2 × 10⁻⁶ m; M2 amplitude/phase incl. nodal satellite (0.5 %, 0.3°); survey round trip 2 × 10⁻⁴ mGal; E2E |
-| Terrain correction for marine and airborne surveys | ⬜ | |
+| Terrain correction for marine and airborne surveys (assumed uniform layer replaced by the DEM / bathymetry, signed; same zones and curvature) | ✅ | exact prism block (aircraft) and trench (ship) 1e-12; equals the ground correction on land; API |
 | Engine selection and licence audit (SimPEG 0.26 MIT + discretize/pymatsolver/geoana MIT, libdlf BSD-3) | ✅ | pyGIMLi (Apache-2.0) evaluated, not used |
 | ERT import (unified format, A/B/M/N position tables), explicit georeferencing, elevations from file/DEM/flat, electrode map layer | ✅ | |
 | Geometric factor (Wenner, dipole–dipole, Schlumberger, pole arrays), Edwards median depth | ✅ | closed forms; Edwards table 0.519 / 0.416 / 0.867 |

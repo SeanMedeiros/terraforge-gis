@@ -160,5 +160,69 @@ def test_marine_and_airborne_bouguer(client, project, tmp_path):
     ground = gr.bullard_b(df.TERRAIN.to_numpy(), 2.67)
     assert np.all(np.abs(df.bullard_b_mgal.to_numpy() - ground) > 1e-3)
     r = client.post(f"/api/projects/{project['id']}/jobs/validate", json={"operation": "gravity.reduce", "inputs": {"survey": ds["id"]},
-                                                                          "parameters": {"terrain_dem_id": ds["id"]}})
+                                                                          "parameters": {"bouguer_geometry": "spherical_cap", "terrain_dem_id": ds["id"],
+                                                                                         "tc_regional_dem_id": ds["id"]}})
     assert r.json()["valid"] is False and "ground surveys" in r.json()["errors"][0]
+
+
+def test_layer_terrain_correction_exact_cases():
+    """Marine/airborne terrain correction: zero over flat terrain at the station's surface; a raised block (airborne) or
+    a trench (marine) gives exactly minus / plus the prism attraction of the block; on land with s0 = elevation it is
+    the ground terrain correction."""
+    flat = np.full((200, 200), 300.0)
+    kw = dict(r_inner=6000, r_outer=6000, outer_cell=100, curvature=False, near_subdivision=1)
+    one = (np.array([10000.0]), np.array([10000.0]))
+    assert gr.terrain_correction(flat, 0, 20000, 100, *one, np.array([1500.0]), 2.67, surface=np.array([300.0]), **kw)[0][0] == 0.0
+    blk = flat.copy()
+    blk[80:90, 120:130] = 500.0
+    tc = gr.terrain_correction(blk, 0, 20000, 100, *one, np.array([1500.0]), 2.67, surface=np.array([300.0]), **kw)[0][0]
+    assert tc == pytest.approx(-gr.prism_gz(2000, 3000, 1000, 2000, 1000, 1200, 2.67), rel=1e-9) and tc < 0
+    sea = np.full((200, 200), -2000.0)
+    sea[80:90, 120:130] = -2600.0
+    tc = gr.terrain_correction(sea, 0, 20000, 100, *one, np.array([5.0]), 2.67, surface=np.array([-2000.0]), **kw)[0][0]
+    assert tc == pytest.approx((2.67 - 1.03) * gr.prism_gz(2000, 3000, 1000, 2000, 2005, 2605, 1.0), rel=1e-9) and tc > 0
+    # land, station on the terrain: the general form equals the ground correction (all zones, curvature, near zone)
+    import rasterio
+
+    from .conftest import SAMPLES
+
+    with rasterio.open(SAMPLES / "synthetic_dem_utm23s.tif") as d:
+        z = d.read(1, masked=True).astype(float).filled(np.nan)
+        t = d.transform
+    sx, sy = np.array([t.c + 5000.3, t.c + 6000.0]), np.array([t.f - 4000.0, t.f - 3500.7])
+    pz = gr.dem_at(z, t.c, t.f, t.a, sx, sy)
+    for ref in ("plane", "sphere"):
+        g, _ = gr.terrain_correction(z, t.c, t.f, t.a, sx, sy, pz, 2.67, 1000, 4000, reference=ref)
+        lay, _ = gr.terrain_correction(z, t.c, t.f, t.a, sx, sy, pz, 2.67, 1000, 4000, reference=ref, surface=pz)
+        # the layer form subtracts two full columns (sea level to the surface): round-off ~1e-7 relative, i.e. 1e-7 mGal
+        np.testing.assert_allclose(lay, g, rtol=1e-6)
+
+
+def test_airborne_terrain_correction_api(client, project, tmp_path):
+    import rasterio
+    from rasterio.transform import from_origin
+
+    from .conftest import upload
+
+    dem = np.full((120, 120), 300.0, dtype="float32")
+    dem[40:50, 70:80] = 500.0  # a hill east of the line
+    p = tmp_path / "airborne_dem.tif"
+    with rasterio.open(p, "w", driver="GTiff", width=120, height=120, count=1, dtype="float32", crs="EPSG:31983",
+                       transform=from_origin(600000, 7812000, 100, 100)) as d:
+        d.write(dem, 1)
+    up = upload(client, p)
+    D = client.post(f"/api/projects/{project['id']}/datasets/import?upload_id={up['upload_id']}", json={"path": up["items"][0]["path"]}).json()
+    rows = [{"X": 604000 + 1000 * i, "Y": 7806000.0, "H": 1500.0, "TERRAIN": 300.0, "G": 978300.0} for i in range(5)]
+    ds, _ = _survey(client, project, tmp_path, rows, {"height_type": "ellipsoidal", "terrain_height_field": "TERRAIN"}, platform="airborne")
+    j = job(client, project, "gravity.reduce", {"survey": ds["id"]}, {"terrain_dem_id": D["id"], "tc_inner_radius": 1000, "tc_outer_radius": 5000,
+                                                                      "atmospheric": False})
+    df, out = _features(client, j)
+    df = df.sort_values("X")
+    with rasterio.open(p) as d:
+        z = d.read(1).astype(float)
+    ref, _ = gr.terrain_correction(z, 600000, 7812000, 100, df.X.to_numpy(), df.Y.to_numpy(), df.H.to_numpy(), 2.67, 1000, 5000,
+                                   surface=df.TERRAIN.to_numpy())
+    np.testing.assert_allclose(df.tc_mgal, ref, atol=1e-4)
+    assert (df.tc_mgal <= 0).all() and df.tc_mgal.min() < -0.01  # mass above the assumed slab, below the aircraft
+    np.testing.assert_allclose(df.cba_mgal, df.sba_mgal + df.tc_mgal, atol=2e-4)
+    assert out["metadata"]["geophysics"]["reduction"]["terrain"]["form"] == "marine/airborne layer"

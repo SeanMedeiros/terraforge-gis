@@ -298,7 +298,7 @@ function GravityReduce({ ds }: { ds: Dataset }) {
     setBusy(true);
     try {
       const ground = stype === 'ground';
-      const params: Record<string, unknown> = { density: p.density, atmospheric: p.atmospheric, tc_inner_radius: p.r1, tc_outer_radius: p.r2, terrain_dem_id: ground ? p.dem || null : null, bouguer_geometry: p.geometry,
+      const params: Record<string, unknown> = { density: p.density, atmospheric: p.atmospheric, tc_inner_radius: p.r1, tc_outer_radius: p.r2, terrain_dem_id: p.dem || null, bouguer_geometry: p.geometry,
         tc_regional_dem_id: ground && p.geometry === 'spherical_cap' && p.dem && p.regional ? p.regional : null,
         ...(needsGeoid && p.geoid !== 'none' ? (p.geoid === 'egm96' ? { geoid_model: 'egm96' } : { geoid_dataset_id: p.geoid }) : {}),
         ...(stype === 'marine' ? { water_density: p.waterDensity } : {}),
@@ -320,13 +320,13 @@ function GravityReduce({ ds }: { ds: Dataset }) {
       <div className="row gap wrap">
         <Field label="Density (g/cm³)"><input type="number" step="0.01" value={p.density} onChange={(e) => setP({ ...p, density: +e.target.value })} style={{ width: 70 }} data-testid="grav-density" /></Field>
         <Field label="Bouguer" hint="Spherical cap: a shell of the station's height out to 166.735 km (slab + Bullard B); the terrain correction is then measured from the sphere"><select value={p.geometry} onChange={(e) => setP({ ...p, geometry: e.target.value })} data-testid="grav-bouguer"><option value="slab">Infinite slab</option><option value="spherical_cap">Spherical cap (Bullard B)</option></select></Field>
-        {stype === 'ground' && <Field label="Terrain DEM"><select value={p.dem} onChange={(e) => setP({ ...p, dem: e.target.value })} data-testid="grav-dem"><option value="">— none (simple Bouguer) —</option>{rasters.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></Field>}
+        {<Field label={stype === 'marine' ? 'Bathymetry DEM (negative below sea level)' : 'Terrain DEM'}><select value={p.dem} onChange={(e) => setP({ ...p, dem: e.target.value })} data-testid="grav-dem"><option value="">— none (simple Bouguer) —</option>{rasters.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></Field>}
         {stype === 'marine' && <Field label="Sea-water density (g/cm³)"><input type="number" step="0.01" value={p.waterDensity} onChange={(e) => setP({ ...p, waterDensity: +e.target.value })} style={{ width: 70 }} data-testid="grav-water-density" /></Field>}
       </div>
-      {stype !== 'ground' && <p className="small muted" data-testid="grav-survey-note">{stype === 'marine' ? 'Marine survey: the water layer is replaced by rock (marine Bouguer anomaly).' : 'Airborne survey: the terrain below the aircraft is the Bouguer layer, seen from the aircraft altitude.'} The prism terrain correction is for ground surveys only.</p>}
+      {stype !== 'ground' && <p className="small muted" data-testid="grav-survey-note">{stype === 'marine' ? 'Marine survey: the water layer is replaced by rock (marine Bouguer anomaly); with a bathymetry DEM the terrain correction replaces the uniform layer by the real sea floor.' : 'Airborne survey: the terrain below the aircraft is the Bouguer layer, seen from the aircraft altitude; with a DEM the terrain correction replaces it by the real terrain.'} This correction can be negative.</p>}
       {needsGeoid && <Field label="Geoid model" hint="Orthometric heights without N: with a geoid model the reduction uses ellipsoidal heights h = H + N and reports the indirect effect">
         <select value={p.geoid} onChange={(e) => setP({ ...p, geoid: e.target.value })} data-testid="grav-geoid"><option value="none">— none (classical anomalies) —</option><option value="egm96">EGM96 (built-in, 15′)</option>{rasters.map((d) => <option key={d.id} value={d.id}>Grid: {d.name}</option>)}</select></Field>}
-      {stype === 'ground' && p.dem && <div className="row gap"><Field label="Inner zone (m)"><input type="number" value={p.r1} onChange={(e) => setP({ ...p, r1: +e.target.value })} style={{ width: 80 }} /></Field>
+      {p.dem && <div className="row gap"><Field label="Inner zone (m)"><input type="number" value={p.r1} onChange={(e) => setP({ ...p, r1: +e.target.value })} style={{ width: 80 }} /></Field>
         <Field label="Outer radius (m)"><input type="number" value={p.r2} onChange={(e) => setP({ ...p, r2: +e.target.value })} style={{ width: 80 }} /></Field></div>}
       {stype === 'ground' && p.dem && p.geometry === 'spherical_cap' && <div className="row gap">
         <Field label="Regional terrain (to 166.7 km)" hint="Optional coarser terrain model (e.g. 30 arc seconds) for the zone from the outer radius to 166.7 km; any CRS (resampled to longitude/latitude)"><select value={p.regional} onChange={(e) => setP({ ...p, regional: e.target.value })} data-testid="grav-regional"><option value="">— none —</option>{rasters.filter((d) => d.id !== p.dem).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></Field></div>}
