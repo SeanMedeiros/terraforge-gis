@@ -1466,7 +1466,7 @@ def test_pointcloud_workflow(page: Page):
 
 
 def test_raster_tools_workflow(page: Page):
-    """Phase 7: raster calculator (safe expression), contours and zonal statistics from the Processing menu."""
+    """Phase 7: raster calculator (safe expression), contours, zonal and focal statistics, polygonise and mosaic from the Processing menu."""
     import httpx
 
     name = f"E2E raster tools {int(time.time())}"
@@ -1512,6 +1512,58 @@ def test_raster_tools_workflow(page: Page):
     assert all(p["properties"]["zs_count"] > 0 and 500 < p["properties"]["zs_mean"] < 1500 for p in props)
     calc = next(d for n, d in out.items() if n.startswith("Calc:"))
     assert calc["metadata"]["calculator"]["variables"] == {"A": "DEM 25 m (synthetic)"}
+
+    # Focal statistics, polygonise (of elevation classes made with the calculator) and mosaic, from the menu
+    dem_id = ds["DEM 25 m (synthetic)"]["id"]
+    page.get_by_test_id("menu-processing").click()
+    page.get_by_test_id("menu-op-focal").click()
+    page.get_by_test_id("input-raster").select_option(dem_id)
+    page.get_by_test_id("param-statistic").select_option("std")
+    page.get_by_test_id("param-radius").fill("2")
+    page.get_by_test_id("run-op").click()
+    expect(page.get_by_test_id("layer-tree")).to_contain_text("focal std square 5×5", timeout=60000)
+    r = c.post(f"/api/projects/{pid}/jobs", json={"operation": "raster.calculator", "inputs": {"A": dem_id},
+                                                  "parameters": {"expression": "floor(A / 100)", "output_name": "Elevation classes (100 m)"}}).raise_for_status()
+    for _ in range(60):
+        if c.get(f"/api/jobs/{r.json()['id']}").json()["status"] == "succeeded":
+            break
+        time.sleep(1)
+    classes_id = next(d["id"] for d in c.get(f"/api/projects/{pid}/datasets").json() if d["name"] == "Elevation classes (100 m)")
+    page.get_by_test_id("tb-save").click()
+    expect(page.get_by_test_id("toast-success").last).to_contain_text("saved")
+    page.goto(URL)  # reopen so that the dataset made through the API is listed
+    page.locator(".project-open", has_text=name).click()
+    expect(page.get_by_test_id("project-title")).to_contain_text(name)
+    page.wait_for_timeout(1500)
+    if page.get_by_role("button", name="Discard").count():  # autosave recovery prompt
+        page.get_by_role("button", name="Discard").click()
+    page.get_by_test_id("menu-processing").click()
+    page.get_by_test_id("menu-op-polygonise").click()
+    page.get_by_test_id("input-raster").select_option(classes_id)
+    page.get_by_test_id("run-op").click()
+    expect(page.get_by_test_id("layer-tree")).to_contain_text("Elevation classes (100 m) — polygons", timeout=60000)
+    page.get_by_test_id("menu-processing").click()
+    page.get_by_test_id("menu-op-mosaic").click()
+    page.get_by_test_id("input-A").select_option(dem_id)
+    page.get_by_test_id("input-B").select_option(classes_id)
+    page.get_by_test_id("param-rule").select_option("max")
+    page.get_by_test_id("run-op").click()
+    expect(page.get_by_test_id("layer-tree")).to_contain_text("Mosaic (max) of 2 rasters", timeout=60000)
+    out = {d["name"]: d for d in c.get(f"/api/projects/{pid}/datasets").json()}
+    poly = out["Elevation classes (100 m) — polygons"]
+    feats = c.get(f"/api/datasets/{poly['id']}/features", params={"limit": 5000}).json()["features"]
+    dem_meta = ds["DEM 25 m (synthetic)"]["metadata"]
+    cell = abs(dem_meta["transform"][0] * dem_meta["transform"][4])
+    import rasterio as _rio
+
+    with _rio.open(SAMPLES / "synthetic_dem_utm23s.tif") as _d:
+        n_valid = int((~_d.read(1, masked=True).mask).sum())  # the synthetic DEM has a few NoData cells
+    assert sum(f["properties"]["n_cells"] for f in feats) == n_valid  # every valid cell in exactly one polygon
+    assert all(abs(f["properties"]["area"] - f["properties"]["n_cells"] * cell) < 1e-3 for f in feats)
+    mos = out["Mosaic (max) of 2 rasters"]
+    assert mos["metadata"]["mosaic"]["inputs"] == {"A": "DEM 25 m (synthetic)", "B": "Elevation classes (100 m)"}
+    assert (mos["metadata"]["width"], mos["metadata"]["height"]) == (dem_meta["width"], dem_meta["height"])
+    shot(page, "r3_focal_polygonise_mosaic")
     page.get_by_test_id("tb-save").click()
     expect(page.get_by_test_id("toast-success").last).to_contain_text("saved")
 

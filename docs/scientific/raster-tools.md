@@ -1,9 +1,9 @@
-# Raster tools: calculator, clip, resample, contours, zonal statistics
+# Raster tools: calculator, clip, resample, contours, zonal and focal statistics, polygonise, mosaic
 
-Implementation: `backend/terraforge/processing/rasterops.py`. The operations are available from the **Processing** menu and the toolbox.
+Implementation: `backend/terraforge/processing/rasterops.py` and `rastertools.py` (focal statistics, polygonise, mosaic). The operations are available from the **Processing** menu and the toolbox.
 
 Tests:
-- `tests/test_rasterops.py`;
+- `tests/test_rasterops.py` and `tests/test_raster_tools.py`;
 - E2E `test_raster_tools_workflow`.
 
 ## Raster calculator (`raster.calculator`)
@@ -59,6 +59,52 @@ For each polygon, computed on the valid cells whose centre is inside it (or that
 
 Polygons are transformed into the raster CRS. The result is a copy of the polygon layer with the statistics as attributes. Cells are not weighted by the fraction of the cell covered.
 
+## Focal statistics (`raster.focal_stats`)
+
+Each output cell is a statistic of the input cells in a window centred on it: mean, median, minimum, maximum, range,
+standard deviation (population, ddof = 0), sum, count of valid cells, or majority (the most frequent value; ties go
+to the smallest).
+
+- **Window:** a square of (2r + 1) × (2r + 1) cells, or a circle with the cells whose centre lies within r cell
+  widths of the centre (r = 1: 5 cells; r = 2: 13; r = 3: 29). The radius is counted in cells, so on a geographic
+  (degree) grid it is not a fixed distance on the ground; a warning says so.
+- **NoData:** NoData cells in the window are ignored. Cells outside the raster count as NoData, so windows at the
+  edges are partial. *Minimum valid fraction* sets how many valid cells a window needs (default: at least one).
+  By default a NoData cell stays NoData; unticking *keep NoData* fills it from its neighbours.
+- **Computation:** sum, mean, count and standard deviation by correlation of the values and of the valid-cell mask
+  with the window (scipy.ndimage); the standard deviation from the first two moments about the block mean, which
+  avoids the cancellation of the plain formula. Minimum and maximum with scipy.ndimage minimum/maximum filters.
+  Median and majority from the stack of the window's cells, which limits their radius to 10 cells.
+- **Large rasters** are processed in row blocks, each read with r extra rows above and below. The result is the
+  same as processing the raster whole (tested with blocks of a few rows).
+
+## Polygonise (`raster.polygonise`)
+
+Connected cells with the same value become one polygon (GDAL's polygonise algorithm, through
+`rasterio.features.shapes`). Polygon edges follow the cell edges exactly.
+
+- **Connectivity:** 4 (cells joined by an edge) or 8 (also by a corner). Two cells of the same class touching only at
+  a corner are two polygons with 4-connectivity and one with 8.
+- **Attributes:** the value, the number of cells, and the area in the CRS units (not given for a geographic raster,
+  where cells differ in ground area with latitude).
+- **Classes only:** a raster with non-integer values is refused, because every distinct value would become its own
+  polygon. Classify it first, for example with the raster calculator: `floor(A / 100)`.
+- NoData cells give no polygon. Every valid cell belongs to exactly one polygon (tested).
+
+## Mosaic (`raster.mosaic`)
+
+Two to six rasters (A–F) are combined on the grid of A.
+
+- **Output grid:** A's CRS and cell size, over the union of the inputs' extents, extended outward to whole cells of
+  A's grid. A's cells are therefore copied exactly, without resampling.
+- **Other inputs:** an input on A's grid (same CRS, same cell size, cell corners on A's grid lines) is copied exactly.
+  Any other input is warped onto A's grid with the chosen resampling, and a warning names it.
+- **Overlaps:** *first* or *last* (in the order A–F), *min*, *max* or *mean*. NoData in an input never hides a
+  value of another input.
+- **Not done:** the inputs are not levelled against each other. A difference in base level between two surveys
+  remains visible at the seam; level the inputs first if that matters.
+- Output is float32 with NaN NoData; all inputs must have the same number of bands.
+
 ## Validation
 
 | Case | Result |
@@ -72,3 +118,9 @@ Polygons are transformed into the raster CRS. The result is a copy of the polygo
 | Contours of a cone | Circles of the right radius (error < 0.1 cell). |
 | Contours of the test plane | 29 levels and 29 lines; index contours every 50. |
 | Zonal mean of a linear field over a cell-aligned square | Equals the field at the square's centre. Min and count are exact. |
+| Focal statistics (9 statistics, square and circle windows, radius 1–2, minimum valid count, keep or fill NoData) on a random raster with 15 % NoData | Equal to a direct cell-by-cell computation with NumPy (1e-10). Majority on classes also equal, ties to the smallest. |
+| Focal mean, std and range of a plane | The plane itself; √(2/3·(a² + b²)) and 2(|a| + |b|) for the 3 × 3 window (1e-12). |
+| Focal statistics in row blocks (600 rows; median with blocks of a few rows) | Same result as the whole raster. |
+| Polygonise of a class raster | 4- vs 8-connectivity at a corner contact gives 2 polygons vs 1; areas = cells × cell area; every valid cell in exactly one polygon; a continuous raster is refused. |
+| Mosaic of two overlapping aligned rasters | Outside the overlap each input is copied; in it first/last/min/max/mean give 1, 2, 1, 2, 1.5; NoData of B shows A; cells outside both inputs are NoData. |
+| Mosaic with an input in another CRS (EPSG:32723 vs 31983) | Reprojected onto A's grid with a warning. |

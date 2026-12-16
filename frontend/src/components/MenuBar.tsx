@@ -115,6 +115,9 @@ export function MenuBar() {
       { label: 'Resample raster…', action: () => st.openOperation('raster.resample'), testId: 'menu-op-resample' },
       { label: 'Contours…', action: () => st.openOperation('raster.contours'), testId: 'menu-op-contours' },
       { label: 'Zonal statistics…', action: () => st.openOperation('raster.zonal_stats'), testId: 'menu-op-zonal' },
+      { label: 'Focal (neighbourhood) statistics…', action: () => st.openOperation('raster.focal_stats'), testId: 'menu-op-focal' },
+      { label: 'Polygonise (raster to polygons)…', action: () => st.openOperation('raster.polygonise'), testId: 'menu-op-polygonise' },
+      { label: 'Mosaic rasters…', action: () => st.openOperation('raster.mosaic'), testId: 'menu-op-mosaic' },
     ],
     Help: [
       { label: 'About TerraForge GIS', action: () => st.openDialog('about') },

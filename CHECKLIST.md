@@ -6,7 +6,7 @@ Legend:
 - 🟡 partial (limits noted).
 - ⬜ not started.
 
-Last update: 2026-12-16 (session 60: release 0.38.0 — cross-sections compared side by side, ties and mis-ties).
+Last update: 2026-12-16 (session 60: release 0.38.0; focal statistics, polygonise and mosaic).
 
 ## Phase 0–1 — Environment & architecture
 | Item | Status | Notes |
@@ -243,7 +243,8 @@ Last update: 2026-12-16 (session 60: release 0.38.0 — cross-sections compared 
 | Raster calculator (whitelisted expression engine, A–F, alignment by warping with warning) | ✅ | injection attempts rejected; plane tests |
 | Clip by polygons, resample (kernels and aggregations), contours (marching squares), zonal statistics | ✅ | analytic tests (exact cells, plane, cone) |
 | Processing menu entries, optional inputs in the generic form; boolean categories in vector styles fixed | ☑️ | E2E raster tools |
-| Raster mosaic, histogram matching, focal/neighbourhood statistics, polygonise, viewshed | ⬜ | |
+| Focal statistics (mean, median, min, max, range, std, sum, count, majority; square/circle; NoData-aware; row blocks with halo), polygonise (4/8-connectivity, classes only), mosaic (A's grid, union extent, first/last/min/max/mean, other grids/CRS warped with warning) | ✅ | focal vs direct computation (1e-10) on random raster with NoData; plane analytic; blocks seamless; every valid cell in one polygon; mosaic cell by cell; E2E |
+| Histogram matching, viewshed | ⬜ | viewshed needs its own implementation checked against exact line of sight (GDAL's Python bindings are not in the server environment) |
 
 ## Phase 8 — Production readiness
 | Feature | Status | Notes |

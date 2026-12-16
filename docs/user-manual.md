@@ -520,6 +520,15 @@ From **Processing**:
 - **Resample raster**: new cell size in the same CRS. Use `average` (continuous data) or `mode` (categories) when coarsening.
 - **Contours**: give an interval and base, or explicit levels. Every *n*-th line is flagged as an index contour.
 - **Zonal statistics**: statistics of a raster band inside each polygon, written to a new polygon layer.
+- **Focal (neighbourhood) statistics**: each cell gets the mean, median, min, max, range, std, sum, count or majority
+  of the cells in a square or circular window of radius *r* cells around it. NoData cells in the window are ignored.
+  Use it to smooth a grid, to measure local roughness (std, range), or to clean a class map (majority).
+- **Polygonise**: turns a raster of classes (integer values) into polygons, one per connected group of cells with the
+  same value, with its value, number of cells and area. Classify a continuous raster first, for example
+  `floor(A / 100)` in the raster calculator for 100 m elevation bands.
+- **Mosaic rasters**: combines rasters A–F on the grid of A, over all their extents. Choose what happens where they
+  overlap: first, last, minimum, maximum or mean. Inputs on another grid or CRS are resampled onto A's grid, and a
+  warning tells you which.
 
 See [scientific/raster-tools.md](scientific/raster-tools.md).
 

@@ -109,7 +109,7 @@
   - **2.5-D DC + IP inversion through SimPEG**, with topography, coverage, misfit and a mesh modelling-error check. It recovers a synthetic fault zone (17.6 vs 15 Ω·m; η 0.094 vs 0.08).
 - **Raster tools**:
   - raster calculator with a whitelisted expression engine (A–F, bands, `where`, comparisons), warping other grids onto A's with a warning;
-  - clip by polygons, resample, contours (marching squares) and zonal statistics.
+  - clip by polygons, resample, contours (marching squares), zonal and focal statistics, polygonise and mosaic.
 - **Point clouds** (LAS/LAZ via laspy + lazrs):
   - Import with the file's CRS (never re-labelled), the original preserved, streamed statistics and a footprint layer.
   - Low-noise detection and progressive morphological ground filter, written to a new LAZ. On the synthetic tile: 60/60 outliers, 99.998 % ground.
@@ -210,7 +210,7 @@ Details: [docs/installation.md](docs/installation.md) · Development: [docs/deve
 
 | Suite | Command | Count |
 |---|---|---|
-| Backend (real PostGIS) | `cd backend && pytest` | 455 |
+| Backend (real PostGIS) | `cd backend && pytest` | 463 |
 | Frontend unit | `cd frontend && npm test` | 101 |
 | Browser end-to-end | `pytest e2e/` (server running; the multi-user test starts its own) | 24 workflows (GIS core, multiple map views, web services (OGC), geology, layouts, drillholes, downhole logs, drillhole editing, compositing, grade statistics, variography, block models, cross-sections, magnetics, magnetic levelling, micro-levelling and IGRF removal, gravity, resistivity/IP, radiometrics, seismic, electromagnetics, 3-D model, point clouds, raster tools, multi-user accounts and sharing); fails on any CSP violation |
 
