@@ -6,7 +6,7 @@ Legend:
 - 🟡 partial (limits noted).
 - ⬜ not started.
 
-Last update: 2026-12-16 (session 64: ocean tide loading; marine and airborne terrain correction).
+Last update: 2026-12-16 (session 65: release 0.40.0 — gravity block complete).
 
 ## Phase 0–1 — Environment & architecture
 | Item | Status | Notes |
