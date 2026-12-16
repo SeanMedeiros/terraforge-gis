@@ -4,7 +4,7 @@ import type {
   CrsSearchItem, Dataset, WmsInfoResult, FeaturePage, IdentifyResult, OperationDef, ProjectFull, ProjectStateDoc,
   ProjectSummary, Run, UploadResult, InspectItem, AuthStatus, AuthUser, MembersDoc, AuditRow, ProjectRole,
   LasInspectFile, LasImportResult, BhCurve, BhEditResult, BhHistoryEntry,
-  EmProfile, EmSounding, GmPreview, GmScene, GmSpec, ErtModel, ErtPseudo, GeoProfile, GeoQC, GeoSurveyMeta, SectionData, SectionDoc, SectionDisplay, SectionSettings, InterpFeature,
+  EmProfile, EmSounding, GmPreview, GmScene, GmSpec, ErtModel, ErtPseudo, GeoProfile, GeoQC, GeoSurveyMeta, SectionData, SectionTies, SectionDoc, SectionDisplay, SectionSettings, InterpFeature,
   OgcKind, OgcService, StacSearchResult, IgrfPoint,
 } from './types';
 
@@ -178,6 +178,7 @@ export const api = {
   patchSection: (id: string, body: { name?: string; width?: number; settings?: SectionSettings; display?: SectionDisplay }) => req<SectionDoc>('PATCH', `/api/sections/${id}`, body),
   deleteSection: (id: string) => req<void>('DELETE', `/api/sections/${id}`),
   sectionData: (id: string) => req<SectionData>('GET', `/api/sections/${id}/data`),
+  sectionTies: (pid: string, ids: string[]) => req<SectionTies>('GET', `/api/projects/${pid}/sections/ties?ids=${ids.map(encodeURIComponent).join(',')}`),
   saveInterpretation: (id: string, base_version: number, features: InterpFeature[]) =>
     req<{ interpretation_version: number; warnings: string[]; n_features: number }>('PUT', `/api/sections/${id}/interpretation`, { base_version, features }),
   interpretationUrl: (id: string) => `/api/sections/${id}/interpretation.geojson`,

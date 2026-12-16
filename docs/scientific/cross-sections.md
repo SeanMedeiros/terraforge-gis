@@ -143,13 +143,46 @@ section CRS along the polyline. These points can feed 3-D modelling (planned Gem
 - The section definition and interpretation are part of the project file (`.tfproj.json`) and are copied when
   a project is duplicated. Dataset references are remapped.
 
-## Limitations
+## Comparing sections and ties
+
+Two to four sections can be drawn together (*Cross-sections* panel ▸ tick the sections ▸ *Compare selected*).
+
+- **One scale for all.** Every section uses the same horizontal scale, the same VE and the same elevation range.
+  The longest section fills the width, so a section half as long is drawn half as wide. Without this, two
+  drawings that look alike can differ by a factor in scale, and slopes cannot be compared.
+- **Ties.** A tie is a point where two section lines cross. There, both sections share the same vertical line,
+  so an interpreted surface must have the same elevation on both. Ties are found by exact segment-by-segment
+  intersection of the two polylines.
+  - When both sections use the same CRS, the lines are intersected in that CRS.
+  - When the CRSs differ, the second line is first densified every 25 m and then transformed. A straight segment
+    in one projected CRS is a curve in another, so transforming only its two ends would move the crossing. The
+    chainage on each section is then computed in that section's own CRS.
+  - Checked: with one section in UTM 23S and the other in SIRGAS 2000 / Brazil Polyconic, finding the crossing in
+    either CRS gives the same point (within 1 cm) and the same chainages (within 5 cm).
+  - The angle between the lines at a tie is measured on the ellipsoid, from the geodesic azimuth of each line.
+    An angle measured in a projected CRS would depend on that CRS: the Polyconic projection is not conformal, and
+    in the test above it changed the angle by 0.08°. Below 15° a warning says that the tie position is
+    sensitive to small changes of the lines.
+  - Where two lines run along each other (collinear overlap), no single tie point exists; this is reported
+    instead.
+- **Mis-ties.** At each tie, interpreted lines (contact, fault, horizon, other) with the same role and name
+  (label, else unit code) are compared. The table lists where each line crosses the tie vertical on each
+  section, and Δz = z(B) − z(A) in true metres when each side has exactly one crossing. A line that crosses
+  the vertical more than once, such as a recumbent fold, lists every crossing and gets no single Δz. Rows above
+  a chosen tolerance (default 5 m) are flagged.
+  - Unnamed lines and unit polygons are not compared.
+  - The topography of each section's DEM at the tie is shown too. A difference there points to different DEMs
+    or vertical datums.
+- The comparison can be exported as one SVG with all drawings, one above the other.
+
 
 - Orthogonal projection only. Projection along the fold axis or the structural plunge is not implemented.
 - The vertical datums of the DEM and drillholes are assumed identical. A misfit above 5 m raises a warning.
 - Map line crossings without orientation attributes show position only. No dip is assumed.
 - One interval table and colour field per section view at a time.
-- No fence diagrams or side-by-side sections yet. 3-D viewing of sections is planned for Phase 6.
+- Sections can be compared side by side (above), but fence diagrams and 3-D viewing of sections are not
+  implemented yet.
+- Mis-ties are checked only where section lines cross. Sections that do not cross cannot be tied.
 
 ## References
 

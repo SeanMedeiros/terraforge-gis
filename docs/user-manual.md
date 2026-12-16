@@ -298,6 +298,14 @@ See [scientific/drillholes.md](scientific/drillholes.md).
 See [scientific/cross-sections.md](scientific/cross-sections.md).
 
 10. *Section & data ▸ Grids to profile* draws grid profiles (for example the RTP of the magnetics) above the section, at the same horizontal scale.
+11. **Compare sections.** In the Cross-sections panel, tick 2 to 4 sections and click *Compare selected*.
+    - All sections are drawn at the same horizontal scale, VE and elevation range. Change the VE or the
+      elevation range once for all of them. Show them *one above the other* or *side by side*.
+    - Where two section lines cross, the other section's name is marked on each drawing.
+    - The **Ties** table lists, at each crossing, the elevation of each named interpreted line on both sections
+      and their difference (Δz). Differences larger than the tolerance you choose are flagged. Lines are matched
+      by role and name, so give the same label to the same contact on every section.
+    - *SVG* exports all drawings in one file.
 
 ## 15. Magnetics
 

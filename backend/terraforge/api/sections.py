@@ -26,6 +26,7 @@ from ..services.sections import (
     section_crs,
     section_data,
     section_out,
+    section_ties,
 )
 from .deps import get_project, parse_uuid
 
@@ -88,6 +89,27 @@ def _check_refs(db: Session, project_id: uuid.UUID, st: SectionSettings) -> None
 def list_sections(project: Project = Depends(get_project), db: Session = Depends(get_db)):
     rows = db.scalars(select(Section).where(Section.project_id == project.id).order_by(Section.created_at)).all()
     return [section_out(s) for s in rows]
+
+
+MAX_TIE_SECTIONS = 6
+
+
+@router.get("/api/projects/{project_id}/sections/ties")
+def ties(ids: str, project: Project = Depends(get_project), db: Session = Depends(get_db)):
+    """Where the given sections cross each other, and the mis-ties of their interpretations there."""
+    wanted = [parse_uuid(i.strip(), "section") for i in ids.split(",") if i.strip()]
+    if len(set(wanted)) != len(wanted):
+        raise HTTPException(422, "A section is listed twice")
+    if not 2 <= len(wanted) <= MAX_TIE_SECTIONS:
+        raise HTTPException(422, f"Give between 2 and {MAX_TIE_SECTIONS} sections")
+    found = {s.id: s for s in db.scalars(select(Section).where(Section.project_id == project.id, Section.id.in_(wanted)))}
+    missing = [str(i) for i in wanted if i not in found]
+    if missing:
+        raise HTTPException(404, f"Section(s) not found in this project: {', '.join(missing)}")
+    try:
+        return section_ties([found[i] for i in wanted])
+    except (sx.SectionError, CRSError) as e:
+        raise HTTPException(422, str(e)) from e
 
 
 @router.post("/api/projects/{project_id}/sections", status_code=201)

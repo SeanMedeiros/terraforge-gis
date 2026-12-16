@@ -6,7 +6,7 @@ Legend:
 - 🟡 partial (limits noted).
 - ⬜ not started.
 
-Last update: 2026-12-16 (session 58: release 0.37.0 — Earth tide for relative gravity readings).
+Last update: 2026-12-16 (session 59: sections compared side by side, ties and mis-ties).
 
 ## Phase 0–1 — Environment & architecture
 | Item | Status | Notes |
@@ -146,7 +146,8 @@ Last update: 2026-12-16 (session 58: release 0.37.0 — Earth tide for relative 
 | Export: SVG, PDF (A3 width, scale statement verified 1:13 553), interpretation as 3-D GeoJSON | ✅ | E2E + API |
 | Sections in project export file, project import and duplication (dataset ids remapped) | ✅ | |
 | Section line overlay on the map (A / A′ labels, corridor) | ☑️ | E2E |
-| Multiple sections side by side, fence diagrams, section-to-3D | ⬜ | Phase 6 |
+| Sections compared side by side (2–4; one horizontal scale, V.E. and elevation window; ties where lines cross, also across CRSs; mis-ties of interpreted lines by role and name; combined SVG) | ✅ | intersections vs shapely (200 random polylines); tie found in either CRS agrees within 1 cm (UTM vs Polyconic); geodesic angle; analytic mis-tie 7.5 m; E2E (scale ratio, tie positions, flag) |
+| Fence diagrams, section-to-3D | ⬜ | Phase 6 |
 | 3D drillhole visualisation | ☑️ | in the 3-D model viewer, for drillhole sets used as model constraints |
 
 ## Phase 5 — Geophysics

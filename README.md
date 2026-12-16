@@ -101,6 +101,7 @@
   - Exact, labelled vertical exaggeration.
   - Interpretation editor (contacts, faults, unit polygons, snapping, undo), stored apart from observed data.
   - SVG/PDF export and 3-D GeoJSON of the interpretation.
+  - Sections compared side by side at one scale, with **ties** where the lines cross (also across CRSs) and a mis-tie table of the interpreted lines.
 - **Resistivity / IP**:
   - Unified data format import with explicit georeferencing and elevation source.
   - Geometric factors and Edwards median depths verified against closed forms.
@@ -209,8 +210,8 @@ Details: [docs/installation.md](docs/installation.md) · Development: [docs/deve
 
 | Suite | Command | Count |
 |---|---|---|
-| Backend (real PostGIS) | `cd backend && pytest` | 450 |
-| Frontend unit | `cd frontend && npm test` | 98 |
+| Backend (real PostGIS) | `cd backend && pytest` | 455 |
+| Frontend unit | `cd frontend && npm test` | 101 |
 | Browser end-to-end | `pytest e2e/` (server running; the multi-user test starts its own) | 24 workflows (GIS core, multiple map views, web services (OGC), geology, layouts, drillholes, downhole logs, drillhole editing, compositing, grade statistics, variography, block models, cross-sections, magnetics, magnetic levelling, micro-levelling and IGRF removal, gravity, resistivity/IP, radiometrics, seismic, electromagnetics, 3-D model, point clouds, raster tools, multi-user accounts and sharing); fails on any CSP violation |
 
 The scientific tests check numbers, not just that code runs. Examples:

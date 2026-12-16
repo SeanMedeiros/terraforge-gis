@@ -304,6 +304,7 @@ State-changing cookie requests must come from the same origin.
   - Body: `{name, crs (projected, metres), line [[x, y], ...], line_crs (default EPSG:4326, transformed), width (half-width, m), settings, display}`.
   - `settings`: `{dem_id, layer_ids[], borehole_dataset_ids[], profile_raster_ids[] (grids profiled above the section), interval_table, interval_field, profile_step, azimuth_reference_default (true_north|grid_north|magnetic_north), use_declination_field}`.
   - `display`: `{ve, z_min, z_max}`. VE is display only.
+- `GET /api/projects/{id}/sections/ties?ids=a,b[,…]` (2–6 sections): crossings of the section lines (chainage on each, point in the first section's CRS and in WGS 84, geodesic angle) and, at each, the mis-ties of interpreted lines matched by role and name (`z_a`, `z_b`, `dz`); `overlaps`, `warnings`, `notes`.
 - `GET | PATCH | DELETE /api/sections/{id}`
 - `GET /api/sections/{id}/data`: projected observations — topography, surface units, line crossings, structures (apparent dip/plunge), points, drillholes (trace with offsets, intervals) — plus `auto_z`, warnings, assumptions and provenance.
 - `PUT /api/sections/{id}/interpretation`

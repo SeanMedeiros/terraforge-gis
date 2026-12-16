@@ -1,14 +1,15 @@
 import { jsPDF } from 'jspdf';
 import 'svg2pdf.js';
-import { Download, Eye, FileDown, Loader2, MousePointer2, PenLine, Pentagon, RefreshCw, Save, Spline, Trash2, Undo2, X } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Columns2, Download, Eye, FileDown, Loader2, MousePointer2, PenLine, Pentagon, RefreshCw, Save, Spline, Trash2, Undo2, X } from 'lucide-react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api, ApiError } from '../api/client';
 import type { Dataset, InterpFeature, InterpRole, SectionData, SectionDisplay, SectionDoc, SectionSettings } from '../api/types';
 import { LOG_W, logOffset, logScaleOf, type LogScale } from '../layout/sectionLog';
 import { flattenLayers, PALETTE, useStore } from '../store/store';
 import { geodesicLength } from '../utils/geo';
 import {
-  dipSegment, displayedAngle, fitFrame, fromX, fromY, padZ, pathOf, profileAt, runs, scaleBarLength, ticks, toX, toY, type Frame,
+  dipSegment, displayedAngle, fitFrame, fromX, fromY, MAX_COMPARE, ML, MR, MT, padZ, pathOf, PROF_H, profileAt, runs, scaleBarLength, ticks, toX, toY, VW,
+  type Frame,
 } from '../utils/sectionGeom';
 import { downloadSvg } from './StructuralPanel';
 import { Field, Modal, downloadUrl, fmtNum } from './ui';
@@ -39,6 +40,9 @@ function utmFor(lon: number, lat: number): string {
 export function SectionsPanel() {
   const st = useStore();
   useEffect(() => { void loadSections(); }, [st.project?.id]);
+  const [cmp, setCmp] = useState<string[]>([]);
+  const cmpIds = cmp.filter((id) => st.sections.some((s) => s.id === id));
+  const toggleCmp = (id: string, on: boolean) => setCmp((c) => (on ? [...c.filter((x) => x !== id), id].slice(-MAX_COMPARE) : c.filter((x) => x !== id)));
   const remove = async (s: SectionDoc) => {
     if (!confirm(`Delete section “${s.name}” and its interpretation?`)) return;
     try { await api.deleteSection(s.id); await loadSections(); } catch (e) { st.toast('error', (e as Error).message); }
@@ -61,6 +65,7 @@ export function SectionsPanel() {
         <table className="grid small" data-testid="sections-list"><tbody>
           {st.sections.map((s) => (
             <tr key={s.id}>
+              {st.sections.length > 1 && <td style={{ width: 18 }}><input type="checkbox" title="Select for comparison" checked={cmpIds.includes(s.id)} onChange={(e) => toggleCmp(s.id, e.target.checked)} data-testid={`section-cmp-${s.name}`} /></td>}
               <td><strong>{s.name}</strong><div className="muted">{fmtNum(s.length, 0)} m · ±{fmtNum(s.width, 0)} m · {s.interpretation.features.length} interp.</div></td>
               <td style={{ whiteSpace: 'nowrap', textAlign: 'right' }}>
                 <button className="icon-btn" title="Open section" onClick={() => st.openDialog('section-view', { id: s.id })} data-testid={`section-open-${s.name}`}><Eye size={14} /></button>
@@ -70,6 +75,14 @@ export function SectionsPanel() {
             </tr>
           ))}
         </tbody></table>
+        {st.sections.length > 1 && (
+          <>
+            <button className="btn" disabled={cmpIds.length < 2} onClick={() => st.openDialog('section-compare', { ids: cmpIds })} data-testid="section-compare-btn">
+              <Columns2 size={13} /> Compare selected ({cmpIds.length})
+            </button>
+            <p className="small muted">Tick 2 to {MAX_COMPARE} sections to draw them at the same scale and check their ties.</p>
+          </>
+        )}
       </div>
     </div>
   );
@@ -255,13 +268,8 @@ export function NewSectionDialog({ payload, onClose }: { payload: { line: [numbe
 
 /* ------------------------------------------------------------------ viewer */
 
-const VW = 1500;
-const ML = 78;
-const MR = 78;
-const MT = 92;
 const MB = 58;
 const INTERP = '#7048e8';
-const PROF_H = 96;
 const ROLE_STYLE: Record<InterpRole, { stroke: string; width: number; dash?: string }> = {
   contact: { stroke: '#212529', width: 1.6 }, fault: { stroke: '#c92a2a', width: 2.4 }, horizon: { stroke: '#1971c2', width: 1.6, dash: '8 4' },
   unit: { stroke: '#343a40', width: 0.8 }, other: { stroke: INTERP, width: 1.4, dash: '3 3' },
@@ -271,7 +279,7 @@ type Mode = 'select' | 'line' | 'polygon';
 
 interface Snap { d: number; z: number; what: string }
 
-function useIntervalColors(data: SectionData | null, settings: SectionSettings | undefined) {
+export function useIntervalColors(data: SectionData | null, settings: SectionSettings | undefined) {
   const layers = useStore((s) => s.layers);
   const datasets = useStore((s) => s.datasets);
   return useMemo(() => {
@@ -288,6 +296,27 @@ function useIntervalColors(data: SectionData | null, settings: SectionSettings |
     for (const v of vals) if (!map.has(v)) map.set(v, PALETTE[k++ % PALETTE.length]);
     return map;
   }, [data, settings, layers, datasets]);
+}
+
+export function useUnitColors(data: SectionData | null) {
+  return useMemo(() => {
+    const m = new Map<string, string>();
+    let k = 0;
+    for (const u of data?.surface_units ?? []) {
+      const key = String(u.unit ?? u.label ?? u.layer);
+      if (!m.has(key)) m.set(key, isHex(u.color) ? u.color : PALETTE[(k++ + 3) % PALETTE.length]);
+    }
+    return m;
+  }, [data]);
+}
+
+/** True when any input dataset of the section is labelled synthetic (the drawing then says so). */
+export function useSynthetic(data: SectionData | null) {
+  const datasets = useStore((s) => s.datasets);
+  return useMemo(() => (data?.provenance.inputs ?? []).some((id) => {
+    const d = datasets[id];
+    return d && /synthetic/i.test(`${d.name} ${d.source_filename ?? ''}`);
+  }), [data, datasets]);
 }
 
 export function SectionViewer({ payload, onClose }: { payload: { id: string }; onClose: () => void }) {
@@ -343,20 +372,8 @@ export function SectionViewer({ payload, onClose }: { payload: { id: string }; o
   }, [data, disp, ve]);
 
   const colors = useIntervalColors(data, settings ?? undefined);
-  const unitColors = useMemo(() => {
-    const m = new Map<string, string>();
-    let k = 0;
-    for (const u of data?.surface_units ?? []) {
-      const key = String(u.unit ?? u.label ?? u.layer);
-      if (!m.has(key)) m.set(key, isHex(u.color) ? u.color : PALETTE[(k++ + 3) % PALETTE.length]);
-    }
-    return m;
-  }, [data]);
-
-  const synthetic = useMemo(() => (data?.provenance.inputs ?? []).some((id) => {
-    const d = st.datasets[id];
-    return d && /synthetic/i.test(`${d.name} ${d.source_filename ?? ''}`);
-  }), [data, st.datasets]);
+  const unitColors = useUnitColors(data);
+  const synthetic = useSynthetic(data);
 
   /* ---------- snapping ---------- */
   const snaps: Snap[] = useMemo(() => {
@@ -633,6 +650,8 @@ interface SvgProps {
   feats: InterpFeature[]; sel: string | null; mode: Mode; sketch: [number, number][]; hover: [number, number] | null;
   onMove: (e: React.MouseEvent) => void; onClick: (e: React.MouseEvent) => void; onDbl: (e: React.MouseEvent) => void; onLeave: () => void;
   onSelect: (id: string) => void; onHandleDown: (fid: string, idx: number) => void; onUp: () => void;
+  /** Where other sections cross this one (chainage in m), drawn as vertical lines. */
+  ties?: { d: number; label: string; title: string }[];
 }
 
 const FONT = 'Helvetica, Arial, sans-serif';
@@ -668,8 +687,10 @@ function LogWiggle({ pts, xOf, yOf, scale, hole }: { pts: [number, number, numbe
   );
 }
 
-function SectionSvg(p: SvgProps) {
+export function SectionSvg(p: SvgProps) {
   const { data, doc, frame: f, ve } = p;
+  // unique per drawing: several sections can be on the page at once (url(#id) resolves to the first match)
+  const clipId = `sec-clip-${useId().replace(/[^\w-]/g, '')}`;
   const L = data.length;
   const xt = ticks(0, L, 8);
   const zt = ticks(f.z0, f.z1, 7);
@@ -717,7 +738,7 @@ function SectionSvg(p: SvgProps) {
     <svg ref={p.svgRef} viewBox={`0 0 ${VW} ${H}`} width={VW} height={H} style={{ width: '100%', height: 'auto', maxWidth: VW, background: '#fff', userSelect: 'none', cursor: p.mode === 'select' ? 'default' : 'crosshair' }}
       xmlns="http://www.w3.org/2000/svg" onMouseMove={p.onMove} onClick={p.onClick} onDoubleClick={p.onDbl} onMouseLeave={p.onLeave} onMouseUp={p.onUp} data-testid="section-svg">
       <rect x={0} y={0} width={VW} height={H} fill="#fff" data-bg="1" />
-      <defs><clipPath id="sec-clip"><rect x={f.x0} y={f.y0} width={f.w} height={f.h} /></clipPath></defs>
+      <defs><clipPath id={clipId}><rect x={f.x0} y={f.y0} width={f.w} height={f.h} /></clipPath></defs>
       {/* title */}
       <text x={ML} y={26} fontSize={18} fontWeight={700} fontFamily={FONT} fill="#111">Cross-section {doc.name}</text>
       <text x={ML} y={44} fontSize={11.5} fontFamily={FONT} fill="#333" data-testid="section-ve-label">
@@ -762,7 +783,7 @@ function SectionSvg(p: SvgProps) {
       {/* end labels */}
       <text x={f.x0} y={f.y0 - 26} fontSize={16} fontWeight={700} fontFamily={FONT} fill="#111">A</text>
       <text x={f.x0 + f.w} y={f.y0 - 26} textAnchor="end" fontSize={16} fontWeight={700} fontFamily={FONT} fill="#111">A′</text>
-      <g clipPath="url(#sec-clip)">
+      <g clipPath={`url(#${clipId})`}>
         {/* interpretation polygons (below observations) */}
         {p.feats.filter((x) => x.kind === 'polygon').map((x) => (
           <path key={x.id} d={pathOf(f, x.coords, true)} fill={isHex(x.properties.color) ? x.properties.color : '#e9c46a'} fillOpacity={0.45}
@@ -856,6 +877,14 @@ function SectionSvg(p: SvgProps) {
         <rect key={`h${i}`} x={xOf(c[0]) - 4.5} y={yOf(c[1]) - 4.5} width={9} height={9} fill="#fff" stroke={INTERP} strokeWidth={1.5} style={{ cursor: 'move' }}
           onMouseDown={(e) => { e.stopPropagation(); p.onHandleDown(x.id, i); }} data-noexport="1" data-testid={`si-handle-${i}`} />
       )))}
+      {/* ties: where other sections cross this one */}
+      {(p.ties ?? []).map((t, i) => (
+        <g key={`tie${i}`} pointerEvents="none" data-testid={`sec-tie-${i}`}>
+          <line x1={xOf(t.d)} x2={xOf(t.d)} y1={f.y0 - 10} y2={f.y0 + f.h} stroke="#0b7285" strokeWidth={1.4} strokeDasharray="8 3 2 3" />
+          <text x={xOf(t.d) + 4} y={f.y0 + 12} fontSize={11} fontWeight={700} fontFamily={FONT} fill="#0b7285">{t.label}</text>
+          <title>{t.title}</title>
+        </g>
+      ))}
       {/* frame and axes */}
       <rect x={f.x0} y={f.y0} width={f.w} height={f.h} fill="none" stroke="#212529" strokeWidth={1} pointerEvents="none" />
       {xt.map((d) => (

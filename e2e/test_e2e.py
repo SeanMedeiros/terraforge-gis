@@ -815,11 +815,68 @@ def test_cross_section_workflow(page: Page):
     page.locator(".section-viewer .composer-head button[aria-label=Close]").click()
     expect(page.locator(".section-end-label").first).to_be_visible()
     page.get_by_test_id("tb-save").click()
+
+    # A second section B-B' across the middle of A-A' (through the API), and a contact named "Top X" on both:
+    # z 400 on A-A', 410 on B-B' -> a 10 m mis-tie at the crossing
+    (ax, ay), (bx, by) = s2["line"][0], s2["line"][-1]
+    L = s2["length"]
+    mx, my = (ax + bx) / 2, (ay + by) / 2
+    ux, uy = (bx - ax) / L, (by - ay) / L
+    line_b = [[mx + 1000 * uy, my - 1000 * ux], [mx - 1000 * uy, my + 1000 * ux]]
+    r = httpx.post(f"{URL}/api/projects/{pid}/sections", json={"name": "B-B'", "crs": "EPSG:31983", "line_crs": "EPSG:31983",
+                                                              "line": line_b, "width": 300, "settings": s2["settings"], "display": {"ve": 1}})
+    assert r.status_code == 201, r.text
+    sec_b = r.json()
+    top = {"kind": "line", "role": "contact", "properties": {"label": "Top X"}}
+    r = httpx.put(f"{URL}/api/sections/{sid}/interpretation", json={
+        "base_version": s2["interpretation_version"],
+        "features": s2["interpretation"]["features"] + [{**top, "id": "topx", "coords": [[0, 400], [L, 400]]}]})
+    assert r.status_code == 200, r.text
+    r = httpx.put(f"{URL}/api/sections/{sec_b['id']}/interpretation", json={"base_version": 0, "features": [{**top, "id": "topx", "coords": [[0, 410], [2000, 410]]}]})
+    assert r.status_code == 200, r.text
+
     page.goto(URL)
     page.locator(".project-open", has_text=name).click()
     page.get_by_test_id("menu-drillholes").click()
     page.get_by_test_id("menu-sections").click()
-    expect(page.get_by_test_id("sections-list")).to_contain_text("2 interp.")
+    expect(page.get_by_test_id("sections-list")).to_contain_text("3 interp.")
+
+    # Compare the two sections: same scale, tie marked on both, the mis-tie flagged
+    expect(page.get_by_test_id("section-compare-btn")).to_be_disabled()
+    page.get_by_test_id(f"section-cmp-{s2['name']}").check()
+    page.get_by_test_id("section-cmp-B-B'").check()
+    page.get_by_test_id("section-compare-btn").click()
+    cmp = page.get_by_test_id("section-compare")
+    expect(cmp).to_be_visible()
+    expect(page.get_by_test_id("cmp-tie-0")).to_contain_text("angle 90°", timeout=30000)
+    row = page.get_by_test_id("cmp-row-Top X")
+    expect(row.locator("td").nth(1)).to_have_text("400")
+    expect(row.locator("td").nth(2)).to_have_text("410")
+    expect(row.locator("td").nth(3)).to_have_text("10 ⚠")
+    expect(row).to_have_class("err-row")
+    for nm in (s2["name"], "B-B'"):
+        expect(page.get_by_test_id(f"cmp-panel-{nm}").get_by_test_id("sec-tie-0")).to_be_attached()
+    # one horizontal scale: B-B' (2000 m) is drawn 2000/L as wide as A-A'
+    frames = [page.get_by_test_id(f"cmp-panel-{nm}").locator("rect[stroke='#212529']").bounding_box() for nm in (s2["name"], "B-B'")]
+    assert abs(frames[1]["width"] / frames[0]["width"] - 2000 / L) < 0.01, (frames, L)
+    assert abs(frames[1]["height"] - frames[0]["height"]) < 1
+    # the tie is drawn at the middle of A-A' and the middle of B-B'
+    for nm, fr_ in zip((s2["name"], "B-B'"), frames):
+        tx = page.get_by_test_id(f"cmp-panel-{nm}").get_by_test_id("sec-tie-0").locator("line").bounding_box()
+        assert abs((tx["x"] - fr_["x"]) / fr_["width"] - 0.5) < 0.01, (nm, tx, fr_)
+    # a larger tolerance clears the flag; V.E. applies to both drawings
+    page.get_by_test_id("cmp-tol").fill("20")
+    expect(row).not_to_have_class("err-row")
+    page.get_by_test_id("cmp-ve").fill("3")
+    for nm in (s2["name"], "B-B'"):
+        expect(page.get_by_test_id(f"cmp-panel-{nm}").get_by_test_id("section-ve-label")).to_contain_text("V.E. ×3")
+    page.get_by_test_id("cmp-columns").click()
+    shot(page, "s3_sections_compared")
+    with page.expect_download() as dl:
+        page.get_by_test_id("cmp-export-svg").click()
+    both = Path(dl.value.path()).read_text()
+    assert both.count("Cross-section ") == 2 and "× B-B'" in both and "data-noexport" not in both
+    page.get_by_test_id("cmp-close").click()
 
 
 def test_magnetics_workflow(page: Page):

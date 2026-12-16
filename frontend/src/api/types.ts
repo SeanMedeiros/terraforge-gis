@@ -482,6 +482,13 @@ export interface SectionDoc {
 
 interface SecItemBase { dataset_id: string; layer: string; feature_id: number; label: unknown; properties: Record<string, unknown> }
 
+export interface SectionMistie { role: InterpRole; name: string; z_a: number[]; z_b: number[]; dz: number | null }
+export interface SectionTie {
+  a: string; b: string; a_name: string; b_name: string; d_a: number; d_b: number; x: number; y: number; crs: string;
+  lon: number; lat: number; angle: number; misties: SectionMistie[];
+}
+export interface SectionTies { ties: SectionTie[]; overlaps: { a: string; b: string }[]; warnings: string[]; notes: string[] }
+
 export interface SectionData {
   section: SectionDoc; length: number; crs_name: string; width: number;
   segments: { d0: number; d1: number; azimuth_grid: number }[];

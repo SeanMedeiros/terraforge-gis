@@ -10,6 +10,29 @@ export interface Frame {
   sx: number; sz: number; ve: number; // px per metre horizontally / vertically
 }
 
+/** Drawing layout of a section (SVG user units): width, left/right/top margins, height of a grid profile strip. */
+export const VW = 1500;
+export const ML = 78;
+export const MR = 78;
+export const MT = 92;
+export const PROF_H = 96;
+/** Sections that can be drawn together in the comparison window. */
+export const MAX_COMPARE = 4;
+const MAX_COMPARE_PLOT_H = 520;
+
+/**
+ * One frame per section with the SAME horizontal scale, vertical exaggeration and elevation window, so that the
+ * drawings can be compared directly. The scale is set by the longest section (or by the height limit).
+ */
+export function compareFrames(items: { length: number; profiles: number }[], z0: number, z1: number, ve: number): Frame[] {
+  const Lmax = Math.max(...items.map((i) => i.length));
+  if (!(Lmax > 0) || !(z1 > z0) || !(ve > 0)) throw new Error('Invalid comparison window');
+  const s = Math.min((VW - ML - MR) / Lmax, MAX_COMPARE_PLOT_H / ((z1 - z0) * ve));
+  return items.map((i) => ({
+    x0: ML, y0: MT + i.profiles * PROF_H, w: i.length * s, h: (z1 - z0) * s * ve, d0: 0, d1: i.length, z0, z1, sx: s, sz: s * ve, ve,
+  }));
+}
+
 /** Fit a data window into at most maxW × maxH px keeping sz = ve·sx exactly. */
 export function fitFrame(length: number, zMin: number, zMax: number, ve: number, maxW: number, maxH: number, x0 = 0, y0 = 0): Frame {
   if (!(length > 0) || !(zMax > zMin) || !(ve > 0)) throw new Error('Invalid section window');

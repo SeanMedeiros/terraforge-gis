@@ -306,7 +306,106 @@ def section_to_world(line: SectionLine, coords: list[list[float]]) -> list[list[
     return [[float(x), float(y), float(z)] for (x, y), z in zip(xy, arr[:, 1])]
 
 
+# ------------------------------------------------------------------ ties between sections
+
+def line_intersections(a, b, tol: float = 1e-6) -> tuple[list[tuple[float, float]], bool]:
+    """Points where polylines ``a`` and ``b`` ((n, 2) arrays in the same projected CRS) cross.
+
+    Exact segment-by-segment intersection. A crossing at a shared vertex is returned once. When the
+    lines share a collinear stretch, no point is defined there; ``overlap`` is then True.
+    """
+    a = np.asarray(a, dtype=float)
+    b = np.asarray(b, dtype=float)
+    p, r = a[:-1, None, :], np.diff(a, axis=0)[:, None, :]
+    q, s = b[None, :-1, :], np.diff(b, axis=0)[None, :, :]
+    den = r[..., 0] * s[..., 1] - r[..., 1] * s[..., 0]
+    qp = q - p
+    cross_qp_s = qp[..., 0] * s[..., 1] - qp[..., 1] * s[..., 0]
+    cross_qp_r = qp[..., 0] * r[..., 1] - qp[..., 1] * r[..., 0]
+    scale = np.hypot(r[..., 0], r[..., 1]) * np.hypot(s[..., 0], s[..., 1])
+    parallel = np.abs(den) <= 1e-12 * scale
+    with np.errstate(divide="ignore", invalid="ignore"):
+        t = np.where(parallel, np.nan, cross_qp_s / den)
+        u = np.where(parallel, np.nan, cross_qp_r / den)
+    la = np.hypot(r[..., 0], r[..., 1])
+    lb = np.hypot(s[..., 0], s[..., 1])
+    ok = (~parallel) & (t >= -tol / la) & (t <= 1 + tol / la) & (u >= -tol / lb) & (u <= 1 + tol / lb)
+    pts: list[tuple[float, float]] = []
+    for i, j in zip(*np.nonzero(ok)):
+        x, y = p[i, 0] + t[i, j] * r[i, 0]
+        if not any(math.hypot(x - x0, y - y0) <= max(tol, 1e-6) * 10 for x0, y0 in pts):
+            pts.append((float(x), float(y)))
+    # collinear overlap: parallel segments on the same line whose extents overlap
+    coll = parallel & (np.abs(cross_qp_r) <= 1e-9 * np.maximum(la, 1.0) ** 2)
+    overlap = False
+    for i, j in zip(*np.nonzero(coll)):
+        ua = r[i, 0] / la[i, 0]  # unit direction of segment i of a
+        t0 = float(qp[i, j] @ ua)  # positions of b's segment ends along it
+        t1 = t0 + float(s[0, j] @ ua)
+        if max(min(t0, t1), 0.0) < min(max(t0, t1), float(la[i, 0])) - tol:
+            overlap = True
+            break
+    pts.sort(key=lambda xy: (xy[0], xy[1]))
+    return pts, overlap
+
+
+def z_crossings(coords, d: float, tol: float = 1e-6) -> list[float]:
+    """Elevations at which a polyline in section coordinates ``[[d, z], ...]`` meets the vertical at
+    chainage ``d`` (each crossing once; a vertex exactly on the vertical counts once)."""
+    out: list[float] = []
+    c = np.asarray(coords, dtype=float)
+    for (d1, z1), (d2, z2) in zip(c[:-1], c[1:]):
+        lo, hi = min(d1, d2), max(d1, d2)
+        if d < lo - tol or d > hi + tol:
+            continue
+        if hi - lo <= tol:  # vertical segment on the tie line: both ends
+            vals = [z1, z2]
+        else:
+            vals = [z1 + (z2 - z1) * (d - d1) / (d2 - d1)]
+        for v in vals:
+            if not any(abs(v - w) <= 1e-6 for w in out):
+                out.append(float(v))
+    return sorted(out, reverse=True)
+
+
+TIE_ROLES = ("contact", "fault", "horizon", "other")
+
+
+def _tie_key(f: dict) -> tuple[str, str] | None:
+    if f.get("kind") != "line" or f.get("role") not in TIE_ROLES:
+        return None
+    pr = f.get("properties") or {}
+    name = str(pr.get("label") or "").strip() or str(pr.get("unit_code") or "").strip()
+    return (f["role"], name) if name else None
+
+
+def misties(feats_a: list[dict], feats_b: list[dict], d_a: float, d_b: float) -> list[dict]:
+    """Compare two sections' interpreted lines at their tie (the vertical shared by both sections).
+
+    Lines are matched by role and name (label, else unit code); unnamed lines and polygons are not
+    compared. For each name, the elevations where the lines cross the tie vertical on each section are
+    listed; ``dz`` = z(B) - z(A) is given when there is exactly one crossing on each side.
+    """
+    za: dict[tuple[str, str], list[float]] = {}
+    zb: dict[tuple[str, str], list[float]] = {}
+    for feats, d, acc in ((feats_a, d_a, za), (feats_b, d_b, zb)):
+        for f in feats:
+            k = _tie_key(f)
+            if k is None:
+                continue
+            acc.setdefault(k, []).extend(z_crossings(f.get("coords") or [], d))
+    rows = []
+    for k in sorted(set(za) | set(zb), key=lambda k: (k[1].lower(), k[0])):
+        a_, b_ = sorted(za.get(k, []), reverse=True), sorted(zb.get(k, []), reverse=True)
+        if not a_ and not b_:
+            continue
+        rows.append({"role": k[0], "name": k[1], "z_a": a_, "z_b": b_,
+                     "dz": (b_[0] - a_[0]) if len(a_) == 1 and len(b_) == 1 else None})
+    return rows
+
+
 __all__ = [
     "SectionError", "SectionLine", "Located", "apparent_dip", "apparent_plunge", "strike_section_angle",
     "displayed_angle", "grid_azimuth_of_true_north", "bilinear", "validate_interpretation", "section_to_world",
+    "line_intersections", "z_crossings", "misties", "TIE_ROLES",
 ]

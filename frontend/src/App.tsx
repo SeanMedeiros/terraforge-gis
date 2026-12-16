@@ -25,6 +25,7 @@ import { BlockModelViewer, KrigeDialog } from './components/BlockModel';
 import { GeoModelBuilder, GeoModelPanel, GeoModelViewer } from './components/GeoModel';
 import { SeismicImportDialog, SeismicPanel, SeismicViewer } from './components/Seismic';
 import { NewSectionDialog, SectionsPanel, SectionViewer, loadSections } from './components/Sections';
+import { SectionCompare } from './components/SectionCompare';
 import { LayerPanel } from './components/LayerPanel';
 import { LayerProperties } from './components/LayerProperties';
 import { MenuBar } from './components/MenuBar';
@@ -90,6 +91,7 @@ function DialogHost() {
     case 'pc-view': return <PointCloudViewer payload={p} onClose={close} />;
     case 'section-new': return <NewSectionDialog payload={p} onClose={close} />;
     case 'section-view': return <SectionViewer payload={p} onClose={close} />;
+    case 'section-compare': return <SectionCompare payload={p} onClose={close} />;
     default: return null;
   }
 }

@@ -16,7 +16,7 @@ import numpy as np
 import rasterio
 from geoalchemy2.shape import to_shape
 from pydantic import BaseModel, Field
-from pyproj import CRS
+from pyproj import CRS, Geod
 from rasterio.enums import Resampling
 from rasterio.windows import Window
 from shapely import wkb
@@ -597,6 +597,81 @@ def section_data(db: Session, sec: Section) -> dict:
                          "parameters": {"width": width, **st.model_dump()}, "desurvey": "minimum curvature (recomputed)",
                          "dem_sampling": "bilinear, NoData not filled"}
     return out
+
+
+TIE_DENSIFY_M = 25.0
+_GEOD = Geod(ellps="WGS84")
+
+
+def _geodesic_azimuth(line: sx.SectionLine, crs: CRS, d: float) -> float:
+    """Geodesic azimuth (degrees from true north) of the section line at chainage d (A -> A')."""
+    h = min(1.0, line.length / 4)
+    p = line.point_at([max(0.0, d - h), min(line.length, d + h)])
+    lon, lat = transformer(crs, WGS84).transform(p[:, 0], p[:, 1], errcheck=True)
+    return float(_GEOD.inv(lon[0], lat[0], lon[1], lat[1])[0]) % 360.0
+
+
+
+def _densify(line: sx.SectionLine, step: float = TIE_DENSIFY_M, max_pts: int = 4000) -> np.ndarray:
+    n = max(2, min(max_pts, int(line.length / step) + 2))
+    d = np.unique(np.concatenate([np.linspace(0, line.length, n), line.chainage]))
+    return line.point_at(d)
+
+
+def section_ties(sections: list[Section]) -> dict:
+    """Crossings ("ties") between pairs of sections and the mis-ties of their interpretations there.
+
+    Each pair is intersected in the CRS of the first section of the pair. When the two sections use
+    different CRSs, the second line is densified (every 25 m) before it is transformed, because a
+    straight segment in one projected CRS is curved in another. The chainage on each section is
+    computed in that section's own CRS.
+    """
+    lines = [(_line(s), CRS.from_wkt(s.crs_wkt)) for s in sections]
+    ties: list[dict] = []
+    overlaps: list[dict] = []
+    warnings: list[str] = []
+    for i in range(len(sections)):
+        la, ca = lines[i]
+        for j in range(i + 1, len(sections)):
+            lb, cb = lines[j]
+            same = ca.equals(cb)
+            if same:
+                b_in_a = lb.xy
+            else:
+                dense = _densify(lb)
+                bx, by = transformer(cb, ca).transform(dense[:, 0], dense[:, 1], errcheck=True)
+                b_in_a = np.column_stack([bx, by])
+            pts, overlap = sx.line_intersections(la.xy, b_in_a)
+            A, B = sections[i], sections[j]
+            if overlap:
+                overlaps.append({"a": str(A.id), "b": str(B.id)})
+                warnings.append(f"{A.name} and {B.name} share a stretch of line: no single tie point is defined there.")
+            for x, y in pts:
+                d_a = float(la.locate(x, y).d[0])
+                if same:
+                    xb, yb = x, y
+                else:
+                    xb, yb = transformer(ca, cb).transform(x, y, errcheck=True)
+                d_b = float(lb.locate(xb, yb).d[0])
+                # angle between the lines at the tie, on the ellipsoid (geodesic azimuths), so that it does not
+                # depend on whether either CRS is conformal
+                ang = _acute_angle(_geodesic_azimuth(la, ca, d_a), _geodesic_azimuth(lb, cb, d_b))
+                lon, lat = transformer(ca, WGS84).transform(x, y, errcheck=True)
+                fa = (A.interpretation or {}).get("features") or []
+                fb = (B.interpretation or {}).get("features") or []
+                ties.append({
+                    "a": str(A.id), "b": str(B.id), "a_name": A.name, "b_name": B.name,
+                    "d_a": _r(d_a), "d_b": _r(d_b), "x": _r(x), "y": _r(y), "crs": A.crs_name,
+                    "lon": _r(float(lon), 8), "lat": _r(float(lat), 8), "angle": _r(ang, 2),
+                    "misties": [{**m, "z_a": [_r(v) for v in m["z_a"]], "z_b": [_r(v) for v in m["z_b"]],
+                                 "dz": None if m["dz"] is None else _r(m["dz"])} for m in sx.misties(fa, fb, d_a, d_b)],
+                })
+                if ang < 15:
+                    warnings.append(f"{A.name} and {B.name} cross at {ang:.1f}°: with lines this close to parallel the tie "
+                                    "position along each section is sensitive to small changes of the lines.")
+    return {"ties": ties, "overlaps": overlaps, "warnings": warnings,
+            "notes": ["Interpreted lines are compared by role and name (label, else unit code); unnamed lines and "
+                      "polygons are not compared. dz = z(B) - z(A) in true metres, at the vertical shared by both sections."]}
 
 
 def section_out(sec: Section) -> dict:

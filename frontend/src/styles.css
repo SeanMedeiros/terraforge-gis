@@ -281,6 +281,13 @@ tr.err-row td { background: #fff3f3; }
 .section-end-label { background: rgba(255,255,255,.88); color: #5f3dc4; font: 600 11px/1.2 var(--font, system-ui); padding: 1px 4px; border-radius: 3px; border: 1px solid #b197fc; white-space: nowrap; pointer-events: none; }
 .section-viewer .composer-body { grid-template-columns: 360px 1fr; }
 .section-canvas { align-items: flex-start; }
+.cmp-grid { display: grid; gap: 14px; width: 100%; max-width: 1500px; }
+.cmp-grid.stacked { grid-template-columns: 1fr; }
+.cmp-grid.columns { grid-template-columns: 1fr 1fr; }
+.cmp-panel { background: #fff; box-shadow: 0 2px 10px rgba(0,0,0,.12); min-width: 0; }
+.warn-text { color: #c92a2a; font-weight: 600; }
+.cmp-table { width: 100%; table-layout: fixed; }
+table.grid.cmp-table th, table.grid.cmp-table td { white-space: normal; overflow-wrap: anywhere; padding: 3px 5px; }
 .check-list { display: flex; flex-direction: column; gap: 2px; max-height: 150px; overflow: auto; border: 1px solid var(--line); border-radius: 4px; padding: 4px 6px; }
 .check-list .check { display: flex; gap: 6px; font-size: 12px; }
 .box { border: 1px solid var(--line); border-radius: 4px; padding: 6px 8px; margin: 6px 0; background: #fafbfc; }
