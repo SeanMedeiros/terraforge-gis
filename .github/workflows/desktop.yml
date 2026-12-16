@@ -93,7 +93,8 @@ jobs:
         run: |
           cd desktop && npm ci
           for i in 1 2 3; do
-            npx tauri build --bundles ${{ matrix.bundles }} && exit 0
+            # --verbose: without it Tauri hides linuxdeploy's own output and a failure reads only "failed to run linuxdeploy".
+            npx tauri build --verbose --bundles ${{ matrix.bundles }} && exit 0
             echo "Bundling failed (attempt $i)"; sleep 30
           done
           exit 1
