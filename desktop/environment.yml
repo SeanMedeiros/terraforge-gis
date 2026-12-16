@@ -12,7 +12,10 @@ dependencies:
   - numpy
   - scipy
   - pyamg
-  - astropy  # Earth tide (Moon/Sun ephemerides, offline); brings pyerfa and astropy-iers-data (BSD-3-Clause)
+  # Earth tide (Moon/Sun ephemerides, offline). astropy-base, not astropy: on conda-forge "astropy" is a
+  # meta-package that adds every optional extra (pyarrow, matplotlib, h5py, ...); pyarrow broke the AppImage
+  # (linuxdeploy: libgandiva not found). Brings pyerfa and astropy-iers-data. All BSD-3-Clause.
+  - astropy-base
   - pandas
   - matplotlib-base
   - pillow
