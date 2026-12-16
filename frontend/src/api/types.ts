@@ -517,6 +517,7 @@ export interface SectionData {
 /* ---------- geophysics ---------- */
 
 export interface GravityInfo {
+  survey_type?: 'ground' | 'marine' | 'airborne' | null; water_depth_field?: string | null; terrain_height_field?: string | null;
   elevation_field: string; height_type: 'ellipsoidal' | 'orthometric'; geoid_field: string | null; station_field: string | null;
   time_field: string | null; base_field: string | null; base_gravity_mgal: number | null; calibration_factor: number; datum: string | null;
 }

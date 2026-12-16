@@ -19,3 +19,20 @@ variation (nT/yr) for 2025.0–2030.0.
   - Beggan, C. D. et al. (2026). International geomagnetic reference field:
     the fourteenth generation. *Earth, Planets and Space* 78, 127.
     https://doi.org/10.1186/s40623-025-02360-0
+
+## us_nga_egm96_15.tif
+
+EGM96 geoid undulation N (m) relative to the WGS 84 ellipsoid, on a 15-minute
+worldwide grid of point values (1440 × 721 nodes, pixel centres at the nodes,
+longitudes -180 … 179.75, latitudes 90 … -90). Tide-free system.
+
+- Source: the PROJ-data package, file `us_nga/us_nga_egm96_15.tif`
+  (https://github.com/OSGeo/PROJ-data), a GeoTIFF conversion of NGA's
+  `egm96_15.gtx`. Shipped unmodified;
+  SHA-256 `db493027562c9b004d7220fa881f5603adada4e1c5029b933fa7de4547b0e78d`.
+- Licence: public domain (US National Geospatial-Intelligence Agency; the
+  file's TIFF copyright tag reads "Derived from work by NGA. Public Domain").
+- Reference: Lemoine, F.G. et al. (1998). *The Development of the Joint NASA
+  GSFC and the National Imagery and Mapping Agency (NIMA) Geopotential Model
+  EGM96*. NASA/TP-1998-206861.
+

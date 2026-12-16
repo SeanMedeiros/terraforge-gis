@@ -44,7 +44,14 @@ class FieldInfo(BaseModel):
 
 
 class GravityInfo(BaseModel):
-    elevation_field: str = Field(..., description="Station elevation (m)")
+    survey_type: Literal["ground", "marine", "airborne"] | None = Field(
+        None, description="ground: stations on the terrain; marine: sensor near the sea surface over a water depth; "
+                          "airborne: sensor above the terrain. Default: from the survey platform")
+    elevation_field: str = Field(..., description="Height of the sensor (m): station elevation (ground), sensor height above "
+                                                  "sea level (marine), aircraft altitude (airborne)")
+    water_depth_field: str | None = Field(None, description="Marine: water depth below the sea surface (m, positive)")
+    terrain_height_field: str | None = Field(None, description="Airborne: terrain elevation below the aircraft (m), same height "
+                                                               "type as the altitude")
     height_type: Literal["ellipsoidal", "orthometric"] = Field(..., description="Elevations above the ellipsoid or above the geoid (sea level)")
     geoid_field: str | None = Field(None, description="Geoid undulation N (m); with orthometric heights h = H + N")
     station_field: str | None = Field(None, description="Station identifier (repeat readings are compared)")
@@ -216,7 +223,21 @@ def register(db: Session, ds: Dataset, body: GeophysicsIn) -> dict:
         if gi is None:
             raise GeophysicsError("Gravity surveys need the gravity section (elevation field and height type)")
         body.field = None
-        checks += [(gi.elevation_field, True), (gi.geoid_field, True), (gi.station_field, False), (gi.time_field, False), (gi.base_field, False)]
+        from_platform = {"marine": "marine", "airborne": "airborne", "drone": "airborne"}.get(body.survey.platform if body.survey else "", "ground")
+        if gi.survey_type is None:
+            gi.survey_type = from_platform
+        elif body.survey and body.survey.platform not in ("unknown", None) and gi.survey_type != from_platform:
+            raise GeophysicsError(f"Survey type '{gi.survey_type}' contradicts the platform '{body.survey.platform}'")
+        if gi.survey_type == "marine" and not gi.water_depth_field:
+            raise GeophysicsError("A marine survey needs the water depth field")
+        if gi.survey_type == "airborne" and not gi.terrain_height_field:
+            raise GeophysicsError("An airborne survey needs the field with the terrain elevation below the aircraft")
+        if gi.survey_type != "marine":
+            gi.water_depth_field = None
+        if gi.survey_type != "airborne":
+            gi.terrain_height_field = None
+        checks += [(gi.elevation_field, True), (gi.geoid_field, True), (gi.station_field, False), (gi.time_field, False), (gi.base_field, False),
+                   (gi.water_depth_field, True), (gi.terrain_height_field, True)]
         if body.channel_kind == "relative_reading" and not (gi.time_field and gi.base_field and gi.base_gravity_mgal):
             raise GeophysicsError("Relative readings need a time field, a base-station flag field and the base-station gravity for the drift correction")
     for name, need_num in checks:
@@ -239,9 +260,10 @@ def register(db: Session, ds: Dataset, body: GeophysicsIn) -> dict:
     if body.method == "gravity":
         gi = body.gravity
         if gi.height_type == "orthometric" and not gi.geoid_field:
-            warnings.append("Orthometric heights without geoid undulation: the free-air anomaly will be the classical (geoidal) one; the indirect effect is not applied.")
+            warnings.append("Orthometric heights without a geoid undulation field: choose a geoid model in the reduction "
+                            "(built-in EGM96 or an imported grid) for ellipsoidal heights; otherwise the anomalies are the classical (geoidal) ones.")
         if body.channel_kind == "relative_reading":
-            warnings.append("Earth tides are not modelled: readings are assumed tide-corrected by the meter (or the tide is absorbed by the linear drift).")
+            warnings.append("Earth tide: unless the meter already corrected it, enable the Earth tide option in the reduction.")
     elif body.method == "electromagnetics":
         ei = body.em
         if ei.system == "fdem":

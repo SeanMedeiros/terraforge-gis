@@ -250,11 +250,20 @@ function GravityFields({ f, setF, ds }: { f: RegForm; setF: (f: RegForm) => void
   return (
     <div className="box" data-testid="geo-gravity">
       <div className="row gap">
-        <Field label="Elevation field (m)"><select value={g.elevation_field} onChange={(e) => set({ elevation_field: e.target.value })} data-testid="grav-elev">{opt(nums, '—')}</select></Field>
+        <Field label="Survey" hint="Marine: the water below the sea surface is replaced by rock in the Bouguer correction. Airborne: the terrain below the aircraft is the Bouguer layer.">
+          <select value={g.survey_type ?? 'ground'} onChange={(e) => {
+            const t = e.target.value as 'ground' | 'marine' | 'airborne';
+            setF({ ...f, survey: { ...f.survey, platform: t }, gravity: { ...g, survey_type: t,
+              water_depth_field: t === 'marine' ? (g.water_depth_field ?? pick(nums, /depth/i, /bathy/i, /prof/i)) : null,
+              terrain_height_field: t === 'airborne' ? (g.terrain_height_field ?? pick(nums, /terrain/i, /ground/i, /dem/i, /topo/i)) : null } });
+          }} data-testid="grav-survey-type"><option value="ground">Ground stations</option><option value="marine">Marine (ship)</option><option value="airborne">Airborne</option></select></Field>
+        <Field label={g.survey_type === 'airborne' ? 'Aircraft altitude field (m)' : g.survey_type === 'marine' ? 'Sensor height above sea level (m)' : 'Elevation field (m)'}><select value={g.elevation_field} onChange={(e) => set({ elevation_field: e.target.value })} data-testid="grav-elev">{opt(nums, '—')}</select></Field>
         <Field label="Height type" hint="Ellipsoidal heights give the 'gravity disturbance' style anomaly (Hinze et al. 2005)"><select value={g.height_type} onChange={(e) => set({ height_type: e.target.value as typeof g.height_type })} data-testid="grav-htype"><option value="orthometric">Orthometric (above geoid / sea level)</option><option value="ellipsoidal">Ellipsoidal (GNSS)</option></select></Field>
       </div>
+      {g.survey_type === 'marine' && <Field label="Water depth field (m, positive)"><select value={g.water_depth_field ?? ''} onChange={(e) => set({ water_depth_field: e.target.value || null })} data-testid="grav-depth">{opt(nums, '—')}</select></Field>}
+      {g.survey_type === 'airborne' && <Field label="Terrain elevation below the aircraft (m)" hint="Same height type as the altitude"><select value={g.terrain_height_field ?? ''} onChange={(e) => set({ terrain_height_field: e.target.value || null })} data-testid="grav-terrain">{opt(nums, '—')}</select></Field>}
       <div className="row gap">
-        {g.height_type === 'orthometric' && <Field label="Geoid undulation N (optional)"><select value={g.geoid_field ?? ''} onChange={(e) => set({ geoid_field: e.target.value || null })}>{opt(nums, '— none —')}</select></Field>}
+        {g.height_type === 'orthometric' && <Field label="Geoid undulation N (optional)" hint="Without it, choose a geoid model in the reduction (built-in EGM96 or an imported grid)"><select value={g.geoid_field ?? ''} onChange={(e) => set({ geoid_field: e.target.value || null })}>{opt(nums, '— none —')}</select></Field>}
         <Field label="Station id"><select value={g.station_field ?? ''} onChange={(e) => set({ station_field: e.target.value || null })}>{opt(names, '— none —')}</select></Field>
       </div>
       {rel && (
@@ -278,15 +287,21 @@ function GravityReduce({ ds }: { ds: Dataset }) {
   const st = useStore();
   const rasters = Object.values(st.datasets).filter((d) => d.kind === 'raster' && !d.metadata.geophysics && !/hillshade|slope|aspect/i.test(d.name));
   const [p, setP] = useState({ density: 2.67, atmospheric: true, dem: rasters.find((d) => /dem|elev|srtm|topo/i.test(d.name))?.id ?? '', r1: 1000, r2: 5000, geometry: 'slab', regional: '',
-    tide: false, tideDate: '', utcOffset: -3 });
+    tide: false, tideDate: '', utcOffset: -3, geoid: 'none', waterDensity: 1.03 });
+  const gmeta = (ds.metadata.geophysics as { gravity?: { survey_type?: string | null; height_type?: string; geoid_field?: string | null } } | undefined)?.gravity;
+  const stype = gmeta?.survey_type ?? 'ground';
+  const needsGeoid = gmeta?.height_type === 'orthometric' && !gmeta?.geoid_field;
   const relative = (ds.metadata.geophysics as { channel_kind?: string } | undefined)?.channel_kind === 'relative_reading';
   const [busy, setBusy] = useState(false);
   const run = async () => {
     if (!st.project) return;
     setBusy(true);
     try {
-      const params: Record<string, unknown> = { density: p.density, atmospheric: p.atmospheric, tc_inner_radius: p.r1, tc_outer_radius: p.r2, terrain_dem_id: p.dem || null, bouguer_geometry: p.geometry,
-        tc_regional_dem_id: p.geometry === 'spherical_cap' && p.dem && p.regional ? p.regional : null,
+      const ground = stype === 'ground';
+      const params: Record<string, unknown> = { density: p.density, atmospheric: p.atmospheric, tc_inner_radius: p.r1, tc_outer_radius: p.r2, terrain_dem_id: ground ? p.dem || null : null, bouguer_geometry: p.geometry,
+        tc_regional_dem_id: ground && p.geometry === 'spherical_cap' && p.dem && p.regional ? p.regional : null,
+        ...(needsGeoid && p.geoid !== 'none' ? (p.geoid === 'egm96' ? { geoid_model: 'egm96' } : { geoid_dataset_id: p.geoid }) : {}),
+        ...(stype === 'marine' ? { water_density: p.waterDensity } : {}),
         ...(relative && p.tide ? { earth_tide: true, tide_date: p.tideDate || null, tide_utc_offset_h: p.utcOffset } : {}) };
       const v = await api.validateJob(st.project.id, 'gravity.reduce', { survey: ds.id }, params);
       if (!v.valid) { st.toast('error', v.errors.join('; ')); return; }
@@ -303,11 +318,15 @@ function GravityReduce({ ds }: { ds: Dataset }) {
       <div className="row gap wrap">
         <Field label="Density (g/cm³)"><input type="number" step="0.01" value={p.density} onChange={(e) => setP({ ...p, density: +e.target.value })} style={{ width: 70 }} data-testid="grav-density" /></Field>
         <Field label="Bouguer" hint="Spherical cap: a shell of the station's height out to 166.735 km (slab + Bullard B); the terrain correction is then measured from the sphere"><select value={p.geometry} onChange={(e) => setP({ ...p, geometry: e.target.value })} data-testid="grav-bouguer"><option value="slab">Infinite slab</option><option value="spherical_cap">Spherical cap (Bullard B)</option></select></Field>
-        <Field label="Terrain DEM"><select value={p.dem} onChange={(e) => setP({ ...p, dem: e.target.value })} data-testid="grav-dem"><option value="">— none (simple Bouguer) —</option>{rasters.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></Field>
+        {stype === 'ground' && <Field label="Terrain DEM"><select value={p.dem} onChange={(e) => setP({ ...p, dem: e.target.value })} data-testid="grav-dem"><option value="">— none (simple Bouguer) —</option>{rasters.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></Field>}
+        {stype === 'marine' && <Field label="Sea-water density (g/cm³)"><input type="number" step="0.01" value={p.waterDensity} onChange={(e) => setP({ ...p, waterDensity: +e.target.value })} style={{ width: 70 }} data-testid="grav-water-density" /></Field>}
       </div>
-      {p.dem && <div className="row gap"><Field label="Inner zone (m)"><input type="number" value={p.r1} onChange={(e) => setP({ ...p, r1: +e.target.value })} style={{ width: 80 }} /></Field>
+      {stype !== 'ground' && <p className="small muted" data-testid="grav-survey-note">{stype === 'marine' ? 'Marine survey: the water layer is replaced by rock (marine Bouguer anomaly).' : 'Airborne survey: the terrain below the aircraft is the Bouguer layer, seen from the aircraft altitude.'} The prism terrain correction is for ground surveys only.</p>}
+      {needsGeoid && <Field label="Geoid model" hint="Orthometric heights without N: with a geoid model the reduction uses ellipsoidal heights h = H + N and reports the indirect effect">
+        <select value={p.geoid} onChange={(e) => setP({ ...p, geoid: e.target.value })} data-testid="grav-geoid"><option value="none">— none (classical anomalies) —</option><option value="egm96">EGM96 (built-in, 15′)</option>{rasters.map((d) => <option key={d.id} value={d.id}>Grid: {d.name}</option>)}</select></Field>}
+      {stype === 'ground' && p.dem && <div className="row gap"><Field label="Inner zone (m)"><input type="number" value={p.r1} onChange={(e) => setP({ ...p, r1: +e.target.value })} style={{ width: 80 }} /></Field>
         <Field label="Outer radius (m)"><input type="number" value={p.r2} onChange={(e) => setP({ ...p, r2: +e.target.value })} style={{ width: 80 }} /></Field></div>}
-      {p.dem && p.geometry === 'spherical_cap' && <div className="row gap">
+      {stype === 'ground' && p.dem && p.geometry === 'spherical_cap' && <div className="row gap">
         <Field label="Regional terrain (to 166.7 km)" hint="Optional coarser terrain model (e.g. 30 arc seconds) for the zone from the outer radius to 166.7 km; any CRS (resampled to longitude/latitude)"><select value={p.regional} onChange={(e) => setP({ ...p, regional: e.target.value })} data-testid="grav-regional"><option value="">— none —</option>{rasters.filter((d) => d.id !== p.dem).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></Field></div>}
       <label className="check small"><input type="checkbox" checked={p.atmospheric} onChange={(e) => setP({ ...p, atmospheric: e.target.checked })} /> Atmospheric correction</label>
       {relative && <div className="row gap wrap">
@@ -332,6 +351,7 @@ function ReductionSummary({ m }: { m: GeoSurveyMeta }) {
       {r.drift_rates_per_time_unit && <div>Drift rates between base readings: {(r.drift_rates_per_time_unit as number[]).map((v) => fmtNum(v, 4)).join(', ')} (mGal per time unit); calibration {r.calibration_factor}</div>}
       {r.repeats && <div data-testid="grav-repeats">Repeated stations: {r.repeats.n_stations}, max range {fmtNum(r.repeats.max_range_mgal, 3)} mGal</div>}
       {t && <div>Terrain: {t.dem_name}, zones {t.inner_radius_m} m / {t.outer_radius_m} m ({t.inner_cell_m} / {t.outer_cell_m} m cells); station–DEM misfit median {fmtNum(t.station_dem_misfit_m?.median, 2)} m, max {fmtNum(t.station_dem_misfit_m?.max, 2)} m</div>}
+      {r.indirect_effect && <div data-testid="grav-indirect">Geoid: {String((r.indirect_effect as Record<string, unknown>).geoid)}, N {fmtNum((r.indirect_effect as Record<string, number>).n_min_m, 2)} to {fmtNum((r.indirect_effect as Record<string, number>).n_max_m, 2)} m; indirect effect (classical − ellipsoidal) on the Bouguer anomaly {((r.indirect_effect as Record<string, number[]>).sba_mgal_range).map((v) => fmtNum(v, 3)).join(' to ')} mGal</div>}
       {(r.notes as string[] | undefined)?.map((n, i) => <div key={i} className="muted">{n}</div>)}
     </div>
   );

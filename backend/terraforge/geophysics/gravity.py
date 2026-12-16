@@ -151,6 +151,47 @@ def bullard_b(h, density: float) -> np.ndarray:
     return bouguer_cap(h, density) - bouguer_slab(h, density)
 
 
+WATER_DENSITY = 1.03  # g/cm^3, sea water
+
+
+def layer_cap_unit(h_obs: float, lo: float, hi: float, radius: float = CAP_EARTH_RADIUS, arc: float = CAP_ARC) -> float:
+    """Vertical attraction (mGal, density 1 g/cm^3) at radius R + h_obs of the spherical layer R+lo .. R+hi within the
+    cap's angular radius (positive = toward the centre). The observation point may be above the layer (airborne)."""
+    if hi <= lo:
+        return 0.0
+    return shell_segment(radius + h_obs, radius + lo, radius + hi, 0.0, arc / radius)
+
+
+def bouguer_layer(h_obs, t, density: float, water_density: float = WATER_DENSITY, geometry: str = "slab",
+                  radius: float = CAP_EARTH_RADIUS, arc: float = CAP_ARC) -> np.ndarray:
+    """Bouguer correction (mGal) of the layer between the reference surface (0) and the surface t, seen from h_obs.
+
+    t >= 0 (land below the station or the aircraft): rock of ``density`` between 0 and t.
+    t < 0 (sea floor at depth -t below the sea surface): the water layer t..0 is replaced by rock, i.e. a layer of
+    density water - rock, so the correction is negative and the Bouguer anomaly increases (marine Bouguer anomaly).
+    ``slab``: infinite slab 2 pi G (density contrast) |t|, independent of h_obs. ``spherical_cap``: the layer limited
+    to the Bullard cap (166.735 km arc) on a sphere, attracting the point at height h_obs (h_obs >= max(t, 0)).
+    """
+    h_obs = np.broadcast_to(np.asarray(h_obs, dtype=float), np.shape(t)).astype(float)
+    t = np.asarray(t, dtype=float)
+    rho = np.where(t >= 0, density, water_density - density)
+    if geometry == "slab":
+        return BOUGUER_FACTOR * rho * np.abs(t)
+    if geometry != "spherical_cap":
+        raise ValueError(f"Unknown Bouguer geometry {geometry}")
+    out = np.full(t.shape, np.nan)
+    cache: dict[tuple[float, float], float] = {}
+    for i in np.ndindex(t.shape):
+        if not (np.isfinite(t[i]) and np.isfinite(h_obs[i])):
+            continue
+        key = (round(float(h_obs[i]), 2), round(float(t[i]), 2))  # 1 cm: far below the data's accuracy
+        if key not in cache:
+            lo, hi = (0.0, key[1]) if key[1] >= 0 else (key[1], 0.0)
+            cache[key] = layer_cap_unit(key[0], lo, hi, radius, arc)
+        out[i] = cache[key] * rho[i]
+    return out
+
+
 # ------------------------------------------------------------------ prisms
 
 

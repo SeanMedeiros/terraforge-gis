@@ -640,7 +640,10 @@ def download_copyleft_sources(rows: list[dict], dest: Path, cache: Path | None =
 def verify(out: Path) -> None:
     py = env_python(out)
     code = ("import terraforge, terraforge.desktop as d, gempy, simpeg, rasterio, geopandas, psycopg, pyamg, astropy, erfa; "
-            "b = d.find_pg_bin(None); d.check_postgis(b); print('PostgreSQL binaries:', b)")
+            "b = d.find_pg_bin(None); d.check_postgis(b); print('PostgreSQL binaries:', b); "
+            # the bundled EGM96 grid is package data: N at (0, 0) is 17.16 m
+            "from terraforge.geophysics.geoid import undulation; n = float(undulation(0.0, 0.0)); "
+            "assert abs(n - 17.16) < 0.01, n; print('EGM96 geoid grid: OK')")
     run([py, "-c", code])
     run([py, "-m", "terraforge.desktop", "--help"], stdout=subprocess.DEVNULL)
     for name in ("LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md"):

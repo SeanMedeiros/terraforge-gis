@@ -368,11 +368,19 @@ the traverse lines: see [scientific/magnetics.md](scientific/magnetics.md).
 1. Import the stations (CSV with X/Y; declare the CRS).
 2. In the *Geophysics panel*, choose the layer and the method **Gravity**. Columns are suggested and always shown.
    - Choose relative meter readings or observed absolute gravity.
-   - Set the elevation field and **height type**: ellipsoidal (GNSS) or orthometric, with an optional geoid undulation field.
+   - Choose the **survey**: ground stations, marine (ship: give the water-depth field) or airborne (give the field with
+     the terrain elevation below the aircraft).
+   - Set the elevation field (sensor height for marine, aircraft altitude for airborne) and **height type**: ellipsoidal (GNSS) or orthometric, with an optional geoid undulation field.
    - Set the station id.
    - For relative readings, also set the time field, the base-reading flag, the **base-station gravity** and the calibration factor.
 3. **Reduce**:
    - set the density (default 2.67 g/cm³) and the atmospheric correction;
+   - with orthometric heights and no N field, choose a **geoid model**: the built-in EGM96, or a geoid grid you
+     imported (EGM2008, or a national model such as MAPGEO2015). The reduction then uses ellipsoidal heights
+     h = H + N, and the output adds `geoid_n_m` and the **indirect effect** (`ie_faa_mgal`, `ie_sba_mgal`: classical
+     minus ellipsoidal anomaly);
+   - for a marine survey, set the sea-water density (1.03 g/cm³); the water layer is replaced by rock. For an airborne
+     survey, the terrain below the aircraft is the Bouguer layer. The prism terrain correction is for ground surveys;
    - for relative meter readings, tick **Remove Earth tide** unless the meter already applied one; give the survey
      date when the times are hours of the day, and the local time − UTC offset (e.g. −3 for Brasília). The tide is in
      `tide_mgal`;

@@ -1067,6 +1067,48 @@ def test_gravity_workflow(page: Page):
     assert tmeta["survey_date"] == "2026-03-10" and tmeta["utc_offset_h"] == -3 and tmeta["gravimetric_factor"] == 1.16
     tfe = c.get(f"/api/datasets/{tid[0]['id']}/features", params={"limit": 5}).json()["features"]
     assert all(abs(f["properties"]["tide_mgal"]) < 0.35 for f in tfe)
+
+    # Orthometric heights without N: the reduction panel offers a geoid model; EGM96 gives h = H + N and the
+    # indirect effect (the same stations imported again, registered from the panel)
+    f = SAMPLES / "synthetic_gravity_stations_utm23s.csv"
+    u = c.post("/api/uploads", files=[("files", (f.name, f.read_bytes()))]).raise_for_status().json()
+    ortho = c.post(f"/api/projects/{pid}/datasets/import", params={"upload_id": u["upload_id"]},
+                   json={"path": u["items"][0]["path"], "x_field": "X", "y_field": "Y", "assign_crs": "EPSG:31983",
+                         "name": "Gravity stations, orthometric (synthetic)"}).raise_for_status().json()
+    page.get_by_test_id("tb-save").click()
+    expect(page.get_by_test_id("toast-success").last).to_contain_text("saved")
+    page.goto(URL)
+    page.locator(".project-open", has_text=name).click()
+    page.wait_for_timeout(1500)
+    if page.get_by_role("button", name="Discard").count():
+        page.get_by_role("button", name="Discard").click()
+    page.get_by_test_id("menu-geophysics").click()
+    page.get_by_test_id("menu-geo-panel").click()
+    page.get_by_test_id("geo-dataset").select_option(ortho["id"])
+    expect(page.get_by_test_id("grav-htype")).to_have_value("orthometric")
+    expect(page.get_by_test_id("grav-survey-type")).to_have_value("ground")
+    page.get_by_test_id("grav-base-g").fill(str(base["gravity_mgal"]))
+    page.get_by_test_id("grav-cf").fill(str(base["calibration_factor"]))
+    page.get_by_test_id("geo-register-btn").click()
+    expect(page.get_by_test_id("geo-meta")).to_contain_text("orthometric")
+    page.get_by_test_id("grav-geoid").select_option("egm96")
+    page.get_by_test_id("grav-reduce").click()
+    for _ in range(240):
+        geo = [d for d in c.get(f"/api/projects/{pid}/datasets").json() if d["kind"] == "vector" and "reduced" in d["name"]
+               and (d["metadata"].get("geophysics") or {}).get("reduction", {}).get("indirect_effect")]
+        if geo:
+            break
+        time.sleep(0.5)
+    ie = geo[0]["metadata"]["geophysics"]["reduction"]["indirect_effect"]
+    assert "EGM96" in ie["geoid"] and -20 < ie["n_min_m"] <= ie["n_max_m"] < 20  # south-east Brazil
+    gf = c.get(f"/api/datasets/{geo[0]['id']}/features", params={"limit": 5}).json()["features"]
+    for ft in gf:
+        pr = ft["properties"]
+        assert abs(pr["h_used_m"] - (pr["ELEV"] + pr["geoid_n_m"])) < 2e-3
+        assert abs(pr["ie_faa_mgal"] + 0.3086 * pr["geoid_n_m"]) < 0.01 * abs(pr["geoid_n_m"]) + 1e-3
+    page.get_by_test_id("geo-dataset").select_option(geo[0]["id"])
+    expect(page.get_by_test_id("grav-indirect")).to_contain_text("EGM96")
+    shot(page, "g5_gravity_geoid")
     page.get_by_test_id("tb-save").click()
     expect(page.get_by_test_id("toast-success").last).to_contain_text("saved")
 

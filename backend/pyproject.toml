@@ -55,5 +55,5 @@ line-length = 130
 target-version = "py311"
 
 [tool.setuptools.package-data]
-"terraforge.geophysics" = ["data/*.txt", "data/*.md"]
+"terraforge.geophysics" = ["data/*.txt", "data/*.md", "data/*.tif"]
 "terraforge.geology" = ["data/*.csv", "data/*.md"]

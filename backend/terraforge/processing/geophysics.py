@@ -511,6 +511,11 @@ class GravityReduceParams(BaseModel):
                                                                      "(e.g. -3 for Brasília)")
     tide_factor: float = Field(1.16, gt=0.9, lt=1.4, description="Gravimetric factor (1.16 elastic Earth; Longman 1959 "
                                                                  "used 1.20)")
+    geoid_model: Literal["none", "egm96"] = Field("none", description="Geoid undulation N for orthometric heights without a geoid "
+                                                                      "field: built-in EGM96 (15′ grid, NGA, public domain)")
+    geoid_dataset_id: str | None = Field(None, description="Geoid grid imported as a raster (N in metres, e.g. EGM2008 or a national "
+                                                           "model); takes precedence over geoid_model")
+    water_density: float = Field(1.03, gt=0.9, lt=1.2, description="Sea-water density for the marine Bouguer correction, g/cm³")
     tc_regional_dem_id: str | None = Field(None, description="Regional terrain model for the terrain correction beyond the "
                                                              "outer radius (spherical cap only), e.g. a 30-arc-second DEM")
     tc_regional_radius: float = Field(166735.0, gt=0, le=166735.0, description="Regional zone outer arc distance (m); "
@@ -547,7 +552,11 @@ class GravityReduceOp(Operation):
          "(a cliff, a road cut) is not seen; station elevations and DEM heights must agree (misfits are reported)."),
         ("Earth tide (option) from the Moon and Sun with one gravimetric factor (no ocean loading, no frequency-dependent "
          "Love numbers, no tidal tilt); drift is linear between base readings only, no extrapolation."),
-        "With orthometric heights and no geoid undulation the free-air anomaly is the classical (geoidal) one.",
+        ("With orthometric heights and no geoid undulation (field, model or grid) the anomalies are the classical (geoidal) "
+         "ones; with N they use ellipsoidal heights h = H + N and the indirect effect (classical minus ellipsoidal) is reported."),
+        ("Marine: the water layer below the sea surface is replaced by rock (marine Bouguer anomaly); the layer between the "
+         "geoid and the ellipsoid is not modelled. Airborne: the terrain below the aircraft is a uniform layer (slab or cap) "
+         "seen from the aircraft altitude. The prism terrain correction is for ground surveys only."),
     ]
 
     def validate(self, inputs, params) -> list[str]:
@@ -560,7 +569,16 @@ class GravityReduceOp(Operation):
         if params.tc_outer_radius < params.tc_inner_radius:
             raise OperationValidationError("Outer radius must be >= inner radius")
         w = []
-        if params.terrain_dem_id is None:
+        gi = g.get("gravity") or {}
+        stype = gi.get("survey_type") or "ground"
+        if stype != "ground" and (params.terrain_dem_id or params.tc_regional_dem_id):
+            raise OperationValidationError(f"The prism terrain correction is for ground surveys; this survey is {stype}")
+        if params.geoid_dataset_id or params.geoid_model != "none":
+            if gi.get("height_type") != "orthometric":
+                w.append("The heights are ellipsoidal already: the geoid model is not used.")
+            elif gi.get("geoid_field"):
+                w.append("The survey has a geoid undulation field: it is used instead of the geoid model.")
+        if params.terrain_dem_id is None and stype == "ground":
             w.append("No DEM: only the simple Bouguer anomaly is computed (no terrain correction).")
         if params.earth_tide:
             gi = (inputs["survey"].metadata_ or {}).get("geophysics", {})
@@ -578,6 +596,30 @@ class GravityReduceOp(Operation):
             if params.tc_regional_radius <= params.tc_outer_radius:
                 raise OperationValidationError("The regional radius must exceed the outer radius")
         return w
+
+    def _geoid(self, ctx, params, gi, gdf, num):
+        """Geoid undulation N at the stations, or (None, None) when the heights need none or none is available."""
+        from ..geophysics import geoid as gd
+
+        if gi.get("height_type") != "orthometric":
+            return None, None
+        if gi.get("geoid_field"):
+            return num(gi["geoid_field"]), f"field {gi['geoid_field']}"
+        lon, lat = gdf["_lon"].to_numpy(), gdf["_lat"].to_numpy()
+        if params.geoid_dataset_id:
+            gds = ctx.db.get(Dataset, uuid.UUID(params.geoid_dataset_id))
+            if gds is None or gds.kind != "raster" or gds.project_id != ctx.project.id:
+                raise OperationValidationError("Geoid grid not found in this project")
+            N = gd.undulation(lon, lat, abs_from_data(gds.storage_path))
+            label = f"grid {gds.name}"
+        elif params.geoid_model == "egm96":
+            N, label = gd.undulation(lon, lat), gd.EGM96_LABEL
+        else:
+            return None, None
+        bad = int(np.isnan(N).sum())
+        if bad:
+            ctx.warnings.append(f"{bad} station(s) outside the geoid grid (or next to its NoData): their anomalies are blank.")
+        return N, label
 
     def _tide(self, ctx, params, gdf, traw, elev, info) -> np.ndarray:
         """Earth tide (mGal) at every reading: UTC times from date-times (naive ones shifted by the UTC offset) or from
@@ -701,8 +743,10 @@ class GravityReduceOp(Operation):
         g = ds.metadata_["geophysics"]
         gi = g["gravity"]
         gdf = dataset_gdf(ctx.db, ds)
-        lat = dict(ctx.db.execute(sqltext("SELECT id, ST_Y(geom_wgs84) FROM features WHERE dataset_id = :d"), {"d": str(ds.id)}).all())
-        gdf["_lat"] = gdf["tf_fid"].map(lat).astype(float)
+        ll = {r[0]: (r[1], r[2]) for r in ctx.db.execute(
+            sqltext("SELECT id, ST_X(geom_wgs84), ST_Y(geom_wgs84) FROM features WHERE dataset_id = :d"), {"d": str(ds.id)}).all()}
+        gdf["_lon"] = gdf["tf_fid"].map(lambda i: ll[i][0]).astype(float)
+        gdf["_lat"] = gdf["tf_fid"].map(lambda i: ll[i][1]).astype(float)
 
         def num(col):
             return pd.to_numeric(gdf[col], errors="coerce").to_numpy(dtype=float) if col else None
@@ -733,21 +777,50 @@ class GravityReduceOp(Operation):
         else:
             gobs = val
         ctx.progress(0.15, "Normal gravity and corrections")
-        if gi["height_type"] == "orthometric" and gi.get("geoid_field"):
-            h = elev + num(gi["geoid_field"])
-            notes.append("Ellipsoidal height h = H + N used for normal gravity and corrections.")
+        stype = gi.get("survey_type") or "ground"
+        N, geoid_src = self._geoid(ctx, params, gi, gdf, num)
+        if N is not None:
+            h = elev + N
+            notes.append(f"Ellipsoidal height h = H + N ({geoid_src}) used for normal gravity and corrections.")
         else:
             h = elev
             if gi["height_type"] == "orthometric":
-                notes.append("Orthometric heights without geoid undulation: classical (geoidal) free-air anomaly.")
-        gamma = gr.normal_gravity(gdf["_lat"].to_numpy())
-        hc = gr.height_correction(gdf["_lat"].to_numpy(), h)
-        atm = gr.atmospheric_correction(h) if params.atmospheric else np.zeros_like(h)
-        faa = gobs - (gamma + hc) + atm
+                notes.append("Orthometric heights without geoid undulation: classical (geoidal) anomalies.")
         cap = params.bouguer_geometry == "spherical_cap"
-        slab = gr.bouguer_slab(h, params.density)
-        bc = gr.bouguer_cap(h, params.density) if cap else slab
+        lat_ = gdf["_lat"].to_numpy()
+
+        def reduce_at(hh, nn):
+            """Free-air and Bouguer terms for sensor heights hh; nn = geoid undulation added to the terrain heights."""
+            gamma_ = gr.normal_gravity(lat_)
+            hc_ = gr.height_correction(lat_, hh)
+            atm_ = gr.atmospheric_correction(hh) if params.atmospheric else np.zeros_like(hh)
+            faa_ = gobs - (gamma_ + hc_) + atm_
+            if stype == "ground":
+                slab_ = gr.bouguer_slab(hh, params.density)
+                bc_ = gr.bouguer_cap(hh, params.density) if cap else slab_
+            else:
+                if stype == "marine":
+                    t_ = -np.abs(num(gi["water_depth_field"]))  # depth below the sea surface (geoid): not shifted by N
+                else:
+                    t_ = num(gi["terrain_height_field"]) + nn
+                slab_ = gr.bouguer_layer(hh, t_, params.density, params.water_density, "slab")
+                bc_ = gr.bouguer_layer(hh, t_, params.density, params.water_density, "spherical_cap") if cap else slab_
+            return gamma_, hc_, atm_, faa_, slab_, bc_
+
+        gamma, hc, atm, faa, slab, bc = reduce_at(h, N if N is not None else 0.0)
         sba = faa - bc
+        indirect = None
+        if N is not None:  # geophysical indirect effect: classical (geoid heights) minus ellipsoidal anomalies
+            _, _, _, faa_c, _, bc_c = reduce_at(elev, 0.0)
+            indirect = (faa_c - faa, (faa_c - bc_c) - sba)
+            info["indirect_effect"] = {"geoid": geoid_src, "n_min_m": float(np.nanmin(N)), "n_max_m": float(np.nanmax(N)),
+                                       "faa_mgal_range": [float(np.nanmin(indirect[0])), float(np.nanmax(indirect[0]))],
+                                       "sba_mgal_range": [float(np.nanmin(indirect[1])), float(np.nanmax(indirect[1]))]}
+        if stype != "ground":
+            info["survey_type"] = stype
+            notes.append("Marine Bouguer: the water layer is replaced by rock of the reduction density (water "
+                         f"{params.water_density} g/cm³)." if stype == "marine" else
+                         "Airborne Bouguer: the terrain below the aircraft as a uniform layer seen from the aircraft altitude.")
         tc = None
         if params.terrain_dem_id:
             dem = ctx.db.get(Dataset, uuid.UUID(params.terrain_dem_id))
@@ -795,12 +868,16 @@ class GravityReduceOp(Operation):
             tc_reg = self._regional(ctx, params, ds, gdf, elev, info)
             tc = tc + tc_reg
         cba = sba + tc if tc is not None else None
-        out = gdf.drop(columns=["tf_fid", "_lat"]).copy()
+        out = gdf.drop(columns=["tf_fid", "_lat", "_lon"]).copy()
         r3 = lambda a: np.round(a, 4)  # noqa: E731
         out["g_obs_mgal"] = r3(gobs)
         if tide_vals is not None:
             out["tide_mgal"] = r3(tide_vals)
         out["h_used_m"] = r3(h)
+        if N is not None:
+            out["geoid_n_m"] = r3(N)
+            out["ie_faa_mgal"] = r3(indirect[0])
+            out["ie_sba_mgal"] = r3(indirect[1])
         out["gamma_mgal"] = r3(gamma)
         out["fa_corr_mgal"] = r3(-hc)
         out["atm_corr_mgal"] = r3(atm)
@@ -826,6 +903,7 @@ class GravityReduceOp(Operation):
                      "free_air": "second order, Hinze et al. 2005",
                      "bouguer": ("spherical cap, 166.735 km arc, R = 6371008.77 m (slab + Bullard B)" if cap
                                  else "infinite slab (no Bullard B)"),
+                     "survey_type": stype,
                      "height_type": gi["height_type"], "notes": notes, **info}
         nd = Dataset(id=uuid.uuid4(), project_id=ctx.project.id, kind="vector", data_status="processed",
                      name=params.output_name or f"{ds.name} — reduced (ρ {params.density:g})", source_format="derived")

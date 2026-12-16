@@ -15,9 +15,14 @@ A gravity survey is a station point layer in a projected CRS. Registration state
 - the **channel** and what it holds:
   - `relative_reading`: meter units, needing a drift correction and a base tie;
   - `observed_gravity`: absolute, in mGal;
-- the **elevation field** and the **height type**:
+- the **survey type**, taken from the platform: ground stations, marine (ship) or airborne. A marine survey needs a
+  water-depth field; an airborne one a field with the terrain elevation below the aircraft. A survey type that
+  contradicts the platform is refused;
+- the **elevation field** (station elevation; sensor height above sea level for marine; aircraft altitude for
+  airborne) and the **height type**:
   - ellipsoidal, e.g. GNSS;
-  - orthometric, above the geoid, with an optional geoid undulation field (N);
+  - orthometric, above the geoid, with an optional geoid undulation field (N); without it, a geoid model can be
+    chosen in the reduction;
 - the station id (repeat readings are compared);
 - for relative readings, the time field, the base-reading flag, the base-station gravity and the meter calibration
   factor;
@@ -25,7 +30,8 @@ A gravity survey is a station point layer in a projected CRS. Registration state
 
 Nothing is assumed:
 - relative readings without a time field, base flag and base gravity are refused;
-- orthometric heights without N produce a warning that the free-air anomaly is the classical (geoidal) one.
+- orthometric heights without N produce a warning: without a geoid model in the reduction the anomalies are the
+  classical (geoidal) ones.
 
 ## Drift correction and base tie
 
@@ -87,6 +93,48 @@ All values are in mGal; h in m; ρ in g/cm³; G = 6.67430 × 10⁻¹¹ m³ kg⁻
 
 φ is the geodetic latitude of the station, taken from its WGS 84 position. h is the ellipsoidal height when given
 (or H + N); otherwise the orthometric height, with a recorded note.
+
+### Geoid undulation and the indirect effect
+
+Modern reductions use the height above the **ellipsoid**, h, for normal gravity and every correction: the anomaly is
+then the gravity disturbance's counterpart and needs no geoid (Li & Götze 2001; Hinze et al. 2005). With
+orthometric heights H, h = H + N needs the geoid undulation N:
+
+- from a field of the survey (N per station), or
+- from a **geoid model** chosen in the reduction:
+  - **EGM96**, built in: NGA's 15′ worldwide grid (public domain), shipped with TerraForge so it works offline;
+  - any **geoid grid imported as a raster** (N in metres): EGM2008, or a national model such as MAPGEO2015 for Brazil.
+    Station positions are transformed to the grid's CRS.
+- N is interpolated bilinearly between the grid nodes; on a global grid the longitude wraps around 180°. Stations
+  outside the grid get no anomaly (a warning counts them).
+
+When N is used, the output also has:
+
+- `geoid_n_m`, N at each station;
+- `ie_faa_mgal` and `ie_sba_mgal`, the **indirect effect**: the classical anomaly (computed with H) minus the
+  ellipsoidal one (with h), for the free-air and the simple Bouguer anomaly. To first order
+  ie_FAA ≈ −0.3086 N and ie_SBA ≈ (−0.3086 + 2πGρ) N mGal: about +1.3 mGal for N = −6.6 m and ρ = 2.67 g/cm³.
+
+The terrain correction is unchanged: station elevations and DEM heights are compared in the same (orthometric)
+datum. EGM96 refers to the WGS 84 ellipsoid while normal gravity uses WGS 84 too; the difference to GRS80 heights is
+below a millimetre.
+
+### Marine and airborne Bouguer corrections
+
+The Bouguer correction removes the attraction of a layer between the reference surface (sea level) and the terrain
+surface t, as seen from the sensor at height h_obs:
+
+| Survey | Layer | Slab | Spherical cap |
+|---|---|---|---|
+| Ground | rock, 0 … h (h_obs = h) | 2πGρh | shell of thickness h within 166.735 km, at its top |
+| Marine | water depth d below the sea surface replaced by rock: density ρ − ρw, −d … 0 | −2πG(ρ − ρw)d (the anomaly increases) | the same layer as a spherical shell, seen from the sensor near the sea surface |
+| Airborne | rock, 0 … t (terrain below the aircraft), seen from the aircraft altitude h_obs ≥ t | 2πGρt (independent of altitude) | shell of thickness t within 166.735 km, seen from radius R + h_obs |
+
+ρw = 1.03 g/cm³ by default. The cap attraction is the closed-form angular integral and adaptive radial quadrature of
+`shell_segment`, the same as for ground stations, with the observation point placed above the layer (Argast et al.
+2009 give the closed-form solution for these cases; the integral is evaluated numerically here). For marine data
+the layer between the geoid and the ellipsoid is not modelled, and depths are measured from the sea surface. The
+prism terrain correction is for ground surveys only.
 
 ### Spherical cap (Bullard B)
 
@@ -212,6 +260,13 @@ zone and curvature tests above. Synthetic stations sit on the DEM surface interp
 synthetic DEM (25 m cells, slopes up to 12°), with corrections of 0.05–1.0 mGal, the correction changed by up to
 0.23 mGal (95 % of stations under 0.14 mGal); curvature accounts for at most 0.004 mGal of that. Results from
 earlier versions should be recomputed.
+| EGM96 interpolation at 3 000 random points and across 180° | Equal to PROJ's vgridshift on the same grid (1e-9 m); global range −107 to +85 m. |
+| Imported geoid grid in UTM (planar N) | Reproduced exactly at arbitrary points; NaN outside the grid. |
+| Indirect effect (EGM96, synthetic stations) | h = H + N; ie_FAA = −0.3086 N (0.3 %), ie_SBA = (−0.3086 + 0.1119) N (0.5 %); classical anomaly = ellipsoidal + indirect effect. |
+| Layer attraction as the sphere radius grows (airborne over land; sensor above a water layer) | Converges to the closed-form flat disc; the difference falls exactly as 1/R. |
+| Layer attraction far above the cap | Point mass of the cap (0.2 %). |
+| Marine slab (API) | SBA − FAA = 2πG(ρ − ρw)d exactly; cap version as computed independently. |
+| Airborne cap (API) | Equal to the layer seen from the aircraft; its Bullard B differs from the ground value of the same terrain. |
 
 ## Limitations
 
@@ -219,13 +274,15 @@ earlier versions should be recomputed.
   curvature drop (not spherical prisms or tesseroids). Beyond it, the regional zone (spherical cap only) uses radial
   line masses, not tesseroids; without a regional model, terrain from the outer radius to 166.7 km is represented
   only by the cap's uniform layer at the station height.
-- The spherical cap is for land stations; the marine and airborne cases (layers of water or air, Argast et al.
-  2009) are not implemented.
+- Marine and airborne surveys: the Bouguer layer is uniform (slab or cap); there is no prism terrain correction
+  for them (the sea floor or terrain relief around the track is not corrected).
 - Relief finer than the DEM cell (a cliff, a road cut, a building next to the station) is not represented; the
   near zone interpolates the DEM, it does not add detail. Field inner-zone (Hammer zones A–B) estimates are not
   supported.
-- No Earth-tide model (Longman); linear drift only.
-- No indirect effect: orthometric heights without N give the classical free-air anomaly (stated).
+- Earth tide: Moon and Sun with one gravimetric factor (see above); no ocean tide loading yet. Drift is linear
+  between base readings.
+- Without N (field, model or grid), orthometric heights give the classical anomalies (stated). EGM96 is a global
+  model of degree 360 (about 55 km resolution): a national geoid grid is more accurate where one exists.
 - The terrain correction assumes the DEM and the station elevations share the same vertical datum, and the DEM
   covers the correction radius (missing cells are counted).
 - The terrain correction is computed at a single reduction density, the same as the Bouguer density.
@@ -246,5 +303,8 @@ earlier versions should be recomputed.
 - Plouff, D. (1976). Gravity and magnetic fields of polygonal prisms and application to magnetic terrain
   corrections. *Geophysics* 41(4), 727–741.
 - Blakely, R.J. (1995). *Potential Theory in Gravity and Magnetic Applications*. Cambridge University Press, ch. 7, 9.
+- Li, X. & Götze, H.-J. (2001). Ellipsoid, geoid, gravity, geodesy, and geophysics. *Geophysics* 66(6), 1660–1668.
+- Lemoine, F.G. et al. (1998). *The Development of the Joint NASA GSFC and the National Imagery and Mapping Agency
+  (NIMA) Geopotential Model EGM96*. NASA/TP-1998-206861.
 - Wenzel, H. (1985). Hochauflösende Kugelfunktionsmodelle für das Gravitationspotential der Erde.
   *Wiss. Arb. Univ. Hannover* 137.

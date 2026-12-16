@@ -6,7 +6,7 @@ Legend:
 - 🟡 partial (limits noted).
 - ⬜ not started.
 
-Last update: 2026-12-16 (session 62: release 0.39.0 — raster tools: focal statistics, polygonise, mosaic, histogram matching, viewshed).
+Last update: 2026-12-16 (session 63: geoid model and indirect effect; marine and airborne Bouguer).
 
 ## Phase 0–1 — Environment & architecture
 | Item | Status | Notes |
@@ -190,7 +190,9 @@ Last update: 2026-12-16 (session 62: release 0.39.0 — raster tools: focal stat
 | Spherical-cap Bouguer correction (slab + Bullard B, 166.735 km arc; exact integral of the shell segment) with the terrain correction measured from the sphere | ✅ | complete shell vs closed form (10⁻¹⁰); thin-layer limit S/2R; sign change between 4100 and 4200 m (Argast et al. 2009); table interpolation < 10⁻⁶ mGal; API test (Bullard B field, consistency of terms) |
 | Regional terrain correction to 166.735 km with the spherical cap (radial line masses on the sphere from a regional terrain model; edge and near cells subdivided; coverage check) | ✅ | line mass vs quadrature (10⁻¹⁰); uniform ring vs exact shell segment within 0.5 % (above/below, 5 or 20 km to 166.7 km); far layer below the horizon (negative); local prisms vs regional columns for a hill within 1 %; API test (sum of zones, one station recomputed, coverage warning) |
 | Earth tide for relative readings (Moon and Sun as point masses, exact to all degrees, vertical component × gravimetric factor 1.16; astropy built-in ephemerides, offline; date/UTC offset for hour-of-day times) | ✅ | point-mass limits (10⁻¹²) and degree-2 limits; 2016 perigee 356 509 km within 5 km and 20 min; M2 at 12.42 h; synthetic survey with the tide added gives back the tide-free reduction (2 × 10⁻⁴ mGal); E2E |
-| Bullard B for marine/airborne layers, ocean loading, indirect effect | ⬜ | |
+| Geoid undulation from the built-in EGM96 grid or an imported geoid raster; ellipsoidal heights h = H + N and the indirect effect (classical − ellipsoidal) on FAA and SBA | ✅ | EGM96 = PROJ vgridshift (1e-9 m) at 3 000 points and across 180°; planar UTM grid exact; ie_FAA = −0.3086 N; E2E |
+| Survey type ground / marine / airborne (from the platform); marine Bouguer (water replaced by rock) and airborne Bouguer (terrain seen from the aircraft), slab and spherical cap | ✅ | cap → flat disc as 1/R; point-mass limit; marine slab exact; API |
+| Ocean tide loading; terrain correction for marine and airborne surveys | ⬜ | |
 | Engine selection and licence audit (SimPEG 0.26 MIT + discretize/pymatsolver/geoana MIT, libdlf BSD-3) | ✅ | pyGIMLi (Apache-2.0) evaluated, not used |
 | ERT import (unified format, A/B/M/N position tables), explicit georeferencing, elevations from file/DEM/flat, electrode map layer | ✅ | |
 | Geometric factor (Wenner, dipole–dipole, Schlumberger, pole arrays), Edwards median depth | ✅ | closed forms; Edwards table 0.519 / 0.416 / 0.867 |
