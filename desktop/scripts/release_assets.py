@@ -41,6 +41,9 @@ def version_strings(root: Path) -> dict[str, str]:
     }
     m = re.search(r'^__version__\s*=\s*"([^"]+)"', (root / "backend/terraforge/__init__.py").read_text(encoding="utf-8"), re.MULTILINE)
     out["backend/terraforge/__init__.py"] = m.group(1) if m else "?"
+    # Citation metadata (GitHub "Cite this repository"; Zenodo takes the version from the tag).
+    m = re.search(r'^version:\s*"?([^"\s]+)"?\s*$', (root / "CITATION.cff").read_text(encoding="utf-8"), re.MULTILINE)
+    out["CITATION.cff"] = m.group(1) if m else "?"
     return out
 
 

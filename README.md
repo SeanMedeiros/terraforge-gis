@@ -226,6 +226,12 @@ The scientific tests check numbers, not just that code runs. Examples:
 
 [Operations (deployment, accounts, backups)](docs/operations.md) · [Architecture](docs/architecture.md) · [Database schema](docs/database.md) · [API](docs/api.md) (live OpenAPI at `/api/docs`) · [Project file format](docs/project-format.md) · [Data formats](docs/data-formats.md) · [User manual](docs/user-manual.md) · [Geological mapping](docs/geological-mapping.md) · [Map layouts](docs/map-layouts.md) · [Drillholes](docs/scientific/drillholes.md) · [Cross-sections](docs/scientific/cross-sections.md) · [Magnetics](docs/scientific/magnetics.md) · [Gravity](docs/scientific/gravity.md) · [Resistivity/IP](docs/scientific/resistivity-ip.md) · [Radiometrics](docs/scientific/radiometrics.md) · [Seismic](docs/scientific/seismic.md) · [Electromagnetics](docs/scientific/electromagnetics.md) · [3-D modelling](docs/scientific/geomodel-3d.md) · [Point clouds](docs/scientific/pointcloud.md) · [Raster tools](docs/scientific/raster-tools.md) · [Scientific methods](docs/scientific/) · [Licensing](docs/licensing.md) · [Dependency licenses](docs/dependency-licenses.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
 
+## Citing
+
+If you use TerraForge GIS in your work, please cite it. Citation metadata is in [CITATION.cff](CITATION.cff) (GitHub's
+"Cite this repository" button gives APA and BibTeX). Releases are being set up for archiving on Zenodo with a DOI;
+the DOI will be added here once the first archived release is published.
+
 ## License
 
 Copyright 2026 Sean Carlos Medeiros Souza. Licensed under Apache-2.0. See [LICENSE](LICENSE), [NOTICE](NOTICE), [docs/licensing.md](docs/licensing.md) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Sample data: CC0-1.0, synthetic. Bundled IGRF-14 coefficients: IAGA, CC BY 4.0 (see THIRD_PARTY_NOTICES.md).

@@ -140,8 +140,8 @@ TerraForge code itself is Apache-2.0.
 
 Pushing a tag `vX.Y.Z` runs the Desktop workflow in release mode:
 1. Each platform job checks that the tag equals every version string in the repository (`tauri.conf.json`,
-   `package.json`, `Cargo.toml`, `pyproject.toml`, `terraforge/__init__.py`) and that `docs/releases/vX.Y.Z.md`
-   exists.
+   `package.json`, `Cargo.toml`, `pyproject.toml`, `terraforge/__init__.py`, `CITATION.cff`) and that
+   `docs/releases/vX.Y.Z.md` exists.
 2. Each job builds and tests as usual and uploads its package manifest (`bundled-packages.json`).
 3. The `release` job (Linux) runs `release_assets.py sources`. For each platform manifest it downloads the source
    archive of every copyleft component, verifies it against the recipe checksum, and fetches archives shared between
@@ -158,13 +158,22 @@ Pushing a tag `vX.Y.Z` runs the Desktop workflow in release mode:
 
 A manual run with the `sources` option does steps 2–4 without publishing (dry run).
 
-To make a release: bump the five version strings, write `docs/releases/vX.Y.Z.md`, commit, and run the dry run if
+To make a release: bump the six version strings, write `docs/releases/vX.Y.Z.md`, commit, and run the dry run if
 packaging changed. Then create the tag in either of two ways:
 - `git tag -a vX.Y.Z -m "…" && git push origin vX.Y.Z`;
 - in the GitHub interface (**Releases ▸ Draft a new release ▸ Choose a tag ▸** type `vX.Y.Z` ▸ *Create new tag on
   publish*, target `main` ▸ **Publish release**; title and text can stay empty).
 
 Either way the workflow builds everything again, attaches the assets, and sets the title and notes from the notes file.
+
+### Zenodo archive and DOI
+
+Once the repository is enabled in Zenodo (zenodo.org ▸ Settings ▸ GitHub), each published release is archived
+there and receives a DOI. Zenodo reads the record metadata from `.zenodo.json` (title, author, licence, keywords,
+description) and takes the version from the tag. `CITATION.cff` is not used by Zenodo; it feeds GitHub's
+"Cite this repository" box, and its `version` must match the tag (checked as above). A Zenodo record cannot be
+deleted, so review `.zenodo.json` before the first archived release. Releases published before the integration was
+enabled are not archived.
 
 ## Limitations
 

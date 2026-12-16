@@ -1,0 +1,31 @@
+cff-version: 1.2.0
+message: "If you use TerraForge GIS in your work, please cite it using the metadata below."
+type: software
+title: "TerraForge GIS"
+abstract: >-
+  TerraForge GIS is an open-source geographic information system for geology and
+  geophysics. It combines a 2-D/3-D map application with geological mapping,
+  structural geology, drillholes, cross-sections, 3-D geological modelling and
+  geophysical processing (magnetics, gravity, resistivity/IP, electromagnetics,
+  seismic, radiometrics), with provenance records for every processing step.
+  Status: beta (0.x); numerical methods are tested against analytic and
+  independent solutions, but results should be checked against independent
+  software before they are relied on for decisions.
+authors:
+  - given-names: "Sean C."
+    family-names: "Medeiros Souza"
+    affiliation: "Independent Researcher"
+    orcid: "https://orcid.org/0009-0001-2853-1140"
+version: "0.40.0"
+license: Apache-2.0
+repository-code: "https://github.com/SeanMedeiros/terraforge-gis"
+keywords:
+  - GIS
+  - geology
+  - geophysics
+  - structural geology
+  - drillholes
+  - geological modelling
+  - gravity
+  - magnetics
+  - open source
