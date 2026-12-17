@@ -38,7 +38,7 @@ describe('demo tour', () => {
     expect(steps.kriging.action.show).toEqual(['TMI kriging standard deviation']);
     expect(steps.kriging.action.hide).toContain('TMI ordinary kriging');  // overlapping grids are turned off
     expect(steps.kriging.action.hide).not.toContain('TMI kriging standard deviation');
-    expect(steps.kriging.action).toMatchObject({ active: 'Aeromag samples (TMI)', panel: 'geophysics', zoomTo: 'a' });
+    expect(steps.kriging.action).toMatchObject({ survey: 'a', panel: 'geophysics', zoomTo: 'a' });
     expect(steps.layout.action.dialog).toEqual({ kind: 'layout', payload: { layoutId: 'y1' } });
     expect(steps.history.action.dialog).toEqual({ kind: 'layer-props', payload: { layerName: 'TMI ordinary kriging', tab: 'provenance' } });
     expect(steps.gravity.available).toBe(false);

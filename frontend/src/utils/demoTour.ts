@@ -25,6 +25,8 @@ export interface TourAction {
   dialog?: { kind: string; payload?: unknown };
   /** Zoom to this dataset's extent. */
   zoomTo?: string;
+  /** Survey (dataset id) to select in the Geophysics panel. */
+  survey?: string;
 }
 
 export interface TourStep {
@@ -95,11 +97,11 @@ export function buildTour(datasets: Dataset[], layers: LayerNode[], sections: Se
   add('magnetics', 'Magnetics: reduction to the pole',
     'An airborne survey checked for spikes and gaps, gridded and reduced to the pole. Open the Geophysics panel to see the QC and gridding options, and draw a profile across the anomalies.',
     ['l:TMI reduced to pole', 'd:Aeromagnetic survey (synthetic)'],
-    () => ({ show: ['TMI reduced to pole'], hide: [...GRIDS.filter((g) => g !== 'TMI reduced to pole'), 'Geological units'], active: 'Aeromag samples (TMI)', panel: 'geophysics', zoomTo: ds('Aeromagnetic survey (synthetic)')!.id }));
+    () => ({ show: ['TMI reduced to pole'], hide: [...GRIDS.filter((g) => g !== 'TMI reduced to pole'), 'Geological units'], panel: 'geophysics', survey: ds('Aeromagnetic survey (synthetic)')!.id, zoomTo: ds('Aeromagnetic survey (synthetic)')!.id }));
   add('kriging', 'Kriging and its uncertainty',
     'The same survey gridded by ordinary kriging with a fitted variogram. The standard deviation is nearly uniform here (about 5.5 nT, set mostly by the fitted nugget) except where data are missing: the bright patch is the deliberate 400 m gap in flight line 1190, where it rises above 6.6 nT.',
     ['l:TMI ordinary kriging', 'l:TMI kriging standard deviation', 'd:Aeromagnetic survey (synthetic)'],
-    () => ({ show: ['TMI kriging standard deviation'], hide: [...GRIDS.filter((g) => g !== 'TMI kriging standard deviation'), 'Geological units'], active: 'Aeromag samples (TMI)', panel: 'geophysics', zoomTo: ds('Aeromagnetic survey (synthetic)')!.id }));
+    () => ({ show: ['TMI kriging standard deviation'], hide: [...GRIDS.filter((g) => g !== 'TMI kriging standard deviation'), 'Geological units'], panel: 'geophysics', survey: ds('Aeromagnetic survey (synthetic)')!.id, zoomTo: ds('Aeromagnetic survey (synthetic)')!.id }));
   add('levelling', 'Levelling of flight lines',
     'Raw lines with a diurnal variation, line offsets and drifts: corrected with a base station, levelled on tie lines (the line-crossing misfit drops from about 8 nT to 0.02 nT) and gridded by minimum curvature.',
     ['l:Levelled TMI (levelling block)', 'd:Levelling block — tie-line levelled (synthetic)'],

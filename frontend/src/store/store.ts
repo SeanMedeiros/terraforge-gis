@@ -108,6 +108,9 @@ interface State {
   tileVersion: Record<string, number>;
   cursor: { lon: number; lat: number } | null;
   jumpRequest: { bounds?: [number, number, number, number]; view?: Partial<ViewState>; n: number } | null;
+  /** Survey the Geophysics panel is asked to show (demo tour). */
+  geoFocus: { id: string; n: number } | null;
+  focusGeophysics: (datasetId: string) => void;
   sections: SectionDoc[];
   setSections: (s: SectionDoc[]) => void;
 
@@ -219,6 +222,8 @@ export const useStore = create<State>((set, get) => ({
   tileVersion: {},
   cursor: null,
   jumpRequest: null,
+  geoFocus: null,
+  focusGeophysics: (id) => set({ geoFocus: { id, n: jumpSeq++ } }),
   sections: [],
   setSections: (sections) => set({ sections }),
 

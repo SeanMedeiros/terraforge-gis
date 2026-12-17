@@ -487,9 +487,10 @@ export function GeophysicsPanel() {
   const [sid, setSid] = useState<string | undefined>(() => (points.find((d) => metaOf(d)) ?? points[0])?.id);
   const ds = points.find((d) => d.id === sid) ?? points[0];
   const meta = metaOf(ds);
-  // follow the active layer when it is a survey (selecting a survey layer in the layer tree, or the demo tour)
-  const activeDs = flattenLayers(st.layers).find((l) => l.id === st.activeLayerId)?.datasetId;
-  useEffect(() => { if (activeDs && points.some((d) => d.id === activeDs)) setSid(activeDs); }, [activeDs]);
+  // An explicit request to show a survey (the demo tour). Not the active layer: a new output layer becomes active
+  // when an operation finishes, and the panel must not switch away from the survey being processed.
+  const focus = st.geoFocus;
+  useEffect(() => { if (focus && points.some((d) => d.id === focus.id)) setSid(focus.id); }, [focus?.n]);
   const [edit, setEdit] = useState(false);
   const [qcp, setQcp] = useState({ spike_k: 8, spike_floor: 0, gap_factor: 3, vmin: '', vmax: '', dummies: '-99999, -9999, 1e30, -1e30' });
   const [busy, setBusy] = useState(false);

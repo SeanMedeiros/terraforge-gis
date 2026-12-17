@@ -26,6 +26,7 @@ export function DemoTour() {
     const panels = useStore.getState().panels;
     for (const k of DOCK) if (k !== a.panel && panels[k]) st.togglePanel(k, false);
     if (a.panel) st.togglePanel(a.panel, true);
+    if (a.survey) st.focusGeophysics(a.survey);
     if (a.dialog) {
       const p = a.dialog.payload as { layerName?: string; tab?: string } | undefined;
       if (a.dialog.kind === 'layer-props' && p?.layerName) {
