@@ -226,6 +226,7 @@ Last update: 2026-12-16 (session 65: release 0.40.0; Bingham statistics).
 | Feature | Status | Notes |
 |---|---|---|
 | Engine audit: GemPy 2026.0.3 / gempy_engine (EUPL-1.2, NumPy backend), LoopStructural (MIT) evaluated | ✅ | used as an unmodified library; EUPL notices kept |
+| GemPy weight cache kept private: `<data dir>/cache/gempy` (0700) instead of the shared `<tmp>/gempy_cache`; in-memory cache mode pinned (pickles never read back) | ✅ | fixes the 3-D model failing for every user but the first on multi-user Linux/macOS (found by building the demo in the installed 0.42.0); test checks the folder, its mode and that nothing lands in the shared one |
 | Adapter: series (erode/onlap/fault), basement, dense grid, topography (air), geological map, lithology ids | ✅ | analytic planes, fault and unconformity tests |
 | Surface extraction (marching cubes per fault block, unit-contact filter) | ✅ | ≤ 0.05 m on planes; area within 1 % (no holes); no triangle across faults |
 | Constraints: map-unit contacts, contact lines, points, orientations (true→grid), drillhole contacts, section interpretations, fault traces | ✅ | drillhole contact z exact; map agreement 97 % |

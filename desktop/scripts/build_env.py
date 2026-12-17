@@ -54,10 +54,25 @@ WIN_PG_DROP = ("pgAdmin 4", "StackBuilder", "include", "doc", "symbols", "instal
 USER_AGENT = "terraforge-desktop-build (+https://github.com/SeanMedeiros/terraforge-gis)"
 
 
-def download(url: str, target: Path, timeout: int = 60) -> None:
+# Longest time one download may take. `timeout` only catches a silent connection: a server that keeps sending a
+# few bytes at a time never trips it (the v0.42.0 release stalled for over half an hour on one source archive).
+DOWNLOAD_DEADLINE_S = 900
+
+
+def download(url: str, target: Path, timeout: int = 60, deadline: float | None = None) -> None:
+    import time
+
+    limit = DOWNLOAD_DEADLINE_S if deadline is None else deadline
+    t0 = time.monotonic()
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     with urllib.request.urlopen(req, timeout=timeout) as r, open(target, "wb") as f:
-        shutil.copyfileobj(r, f)
+        # read1: what has arrived so far (read(n) would wait for n bytes, so a trickle would hide the deadline);
+        # responses without read1 (ftp:, file:) fall back to read
+        read = getattr(r, "read1", None) or r.read
+        while chunk := read(1 << 16):
+            f.write(chunk)
+            if time.monotonic() - t0 > limit:
+                raise TimeoutError(f"download took longer than {limit:.0f} s")
 
 
 def micromamba(cache: Path) -> Path:

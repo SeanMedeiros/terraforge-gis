@@ -154,3 +154,24 @@ def test_steep_surface_is_complete():
     tri = v[s["faces"]]
     area = 0.5 * np.linalg.norm(np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]), axis=1).sum()
     assert area / ((r.y[-1] - r.y[0]) * (r.z[-1] - r.z[0]) * np.sqrt(1.25)) == pytest.approx(1, abs=0.01)
+
+
+def test_gempy_weight_cache_is_private(tmp_path, monkeypatch):
+    """GemPy writes its interpolation weights as pickle files; they must go to a private folder of the data directory
+    (0700), not to the shared <tmp>/gempy_cache (other users' failures, readable files), and are never read back from
+    disk (IN_MEMORY_CACHE)."""
+    import os
+    import stat
+    import tempfile
+
+    from gempy_engine.modules.weights_cache.weights_cache_interface import WeightCache
+
+    shared = tmp_path / "shared-tmp"
+    shared.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(shared))  # what <tmp> would be for gempy's default
+    private = m3._private_gempy_cache()
+    sol = m3.solve(_dipping_input(res=(12, 12, 12)))
+    assert sol.lith.size == 12 ** 3
+    assert WeightCache.disk_cache_dir == private and not (shared / "gempy_cache").exists()
+    assert stat.S_IMODE(os.stat(private).st_mode) == 0o700
+    assert any(f.endswith(".pkl") for f in os.listdir(private))  # the cache really lands there

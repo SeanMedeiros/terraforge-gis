@@ -287,3 +287,43 @@ def test_jbigkit_falls_back_to_the_copy_in_the_repository(tmp_path, monkeypatch)
     assert row["sources"] == [{"url": c["src"], "sha256": c["sha256"], "mirrors": c["mirrors"]}]
     with pytest.raises(SystemExit, match="outside the repository"):
         B.resolve_mirror("repo:../../etc/passwd")
+
+
+def test_download_has_a_total_deadline(tmp_path):
+    """A server that keeps sending a few bytes at a time never trips the socket timeout; the total deadline stops it
+    (OSError, so _fetch_verified moves on to the next attempt or mirror). A normal download is unaffected."""
+    import threading
+    import time
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    class Slow(BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802
+            self.send_response(200)
+            self.send_header("Content-Length", "1000000")
+            self.end_headers()
+            if self.path == "/fast":
+                self.wfile.write(b"x" * 1000000)
+                return
+            try:
+                for _ in range(200):
+                    self.wfile.write(b"x" * 10)
+                    self.wfile.flush()
+                    time.sleep(0.05)
+            except OSError:
+                pass
+
+        def log_message(self, *a):
+            pass
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), Slow)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{srv.server_address[1]}"
+    try:
+        B.download(base + "/fast", tmp_path / "fast.bin", deadline=5)
+        assert (tmp_path / "fast.bin").stat().st_size == 1000000
+        t0 = time.monotonic()
+        with pytest.raises(OSError, match="longer than"):
+            B.download(base + "/slow", tmp_path / "slow.bin", timeout=5, deadline=0.5)
+        assert time.monotonic() - t0 < 4  # stopped by the deadline, not by the 10 s the server would take
+    finally:
+        srv.shutdown()

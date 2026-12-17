@@ -169,6 +169,47 @@ class Solution:
     faults: list[str]
 
 
+_GEMPY_CACHE_LOCK = __import__("threading").Lock()
+
+
+def _private_gempy_cache() -> str:
+    """Keep GemPy's weight cache out of the shared temporary directory.
+
+    gempy_engine writes the interpolation weights of every computation as pickle files to <tmp>/gempy_cache and resets
+    that location at each compute_model call. On a computer with several users the folder belongs to whoever created
+    it first, so the others' computations fail (PermissionError), and the files are readable by everyone. Here the
+    location is a folder of this installation's data directory with permissions 0700 (Settings.data_dir/cache/gempy),
+    made the default of WeightCache.initialize_cache_dir for this process. The cache mode is pinned to IN_MEMORY_CACHE
+    by the caller, so the pickles are never read back from disk (loading a pickle written by someone else would run
+    their code)."""
+    import os
+    import tempfile
+
+    from gempy_engine.modules.weights_cache.weights_cache_interface import WeightCache
+
+    with _GEMPY_CACHE_LOCK:
+        if getattr(WeightCache, "_terraforge_dir", None):
+            return WeightCache._terraforge_dir
+        try:
+            from ..config import get_settings
+
+            d = get_settings().data_dir / "cache" / "gempy"
+            d.mkdir(parents=True, exist_ok=True)
+            os.chmod(d, 0o700)
+            path = str(d)
+        except OSError:  # no usable data directory (library use): a private temporary folder for this process
+            path = tempfile.mkdtemp(prefix="terraforge-gempy-")
+        original = WeightCache.initialize_cache_dir
+
+        def initialize_cache_dir(disk_cache_dir=None):
+            original(disk_cache_dir or path)
+
+        WeightCache.initialize_cache_dir = staticmethod(initialize_cache_dir)
+        WeightCache._terraforge_dir = path
+        WeightCache.initialize_cache_dir()
+        return path
+
+
 def solve(mi: ModelInput, progress=lambda f, m: None, check: bool = True) -> Solution:
     """Interpolate the model and classify the grid (lithology ids; 0 = air above the topography)."""
     import gempy as gp
@@ -183,6 +224,10 @@ def solve(mi: ModelInput, progress=lambda f, m: None, check: bool = True) -> Sol
     faults = [s.name for s in mi.series if s.kind == "fault"]
     if faults:
         gp.set_is_fault(model.structural_frame, faults)
+    from gempy_engine.core.data.options.interpolation_options import InterpolationOptions
+
+    _private_gempy_cache()
+    model.interpolation_options.cache_mode = InterpolationOptions.CacheMode.IN_MEMORY_CACHE  # never read pickles back
     progress(0.2, "Interpolating scalar fields (GemPy)")
     sol = gp.compute_model(model)
     ra = sol.raw_arrays

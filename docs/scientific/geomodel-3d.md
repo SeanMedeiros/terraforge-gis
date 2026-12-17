@@ -30,6 +30,13 @@ The model is a **deterministic interpolation**: the geometry away from data is c
 covariance. It is an interpretation and is labelled `interpreted`. Its sensitivity to the input uncertainties can be
 quantified by Monte Carlo (see *Uncertainty* below).
 
+**Weight cache.** gempy_engine saves the interpolation weights of each computation as pickle files in
+`<temporary directory>/gempy_cache`, a folder shared by all users of the computer. On Linux and macOS with several
+users the folder belongs to whoever created it first, and everyone else's computations failed (permission denied, up to
+0.42.0); the files were also readable by all. Since 0.42.1 TerraForge points that cache to a private folder of its data
+directory (`<data dir>/cache/gempy`, permissions 0700) and pins GemPy's in-memory cache mode, so the files are never read
+back from disk (a pickle placed there by someone else would otherwise run their code).
+
 ## Conventions
 
 | Item | Convention |

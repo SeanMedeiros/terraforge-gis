@@ -4,7 +4,7 @@
 
 **Open-source GIS for geology and geophysics.** A self-hosted web GIS (React + MapLibre, FastAPI + PostGIS + GDAL/PROJ) aimed at geological surveys, universities, consultancies and exploration teams.
 
-> Status: **v0.42 (latest release: [v0.42.0](https://github.com/SeanMedeiros/terraforge-gis/releases/tag/v0.42.0)) — GIS core (Phase 2), geological mapping, structural geology and map layouts (Phase 3), drillholes with downhole logs and editing, and geological cross-sections (Phase 4), magnetics with diurnal correction (including a distant base station), tie-line levelling, heading and lag corrections, micro-levelling, drape-to-level and level-to-drape continuation (equivalent sources) and IGRF-14, gravity (Earth tide, ocean loading, geoid model and indirect effect, marine and airborne Bouguer), resistivity/IP, radiometrics, 2-D seismic display and electromagnetics (Phase 5), 3-D implicit geological modelling (Phase 6), lidar point clouds and raster tools (Phase 7), and production readiness (Phase 8): multi-user accounts with private projects and roles, an audit log, verified Docker Compose deployment, and checksummed backup/restore.** See [CHECKLIST.md](CHECKLIST.md) for the honest, per-feature status.
+> Status: **v0.42 (latest release: [v0.42.1](https://github.com/SeanMedeiros/terraforge-gis/releases/tag/v0.42.1)) — GIS core (Phase 2), geological mapping, structural geology and map layouts (Phase 3), drillholes with downhole logs and editing, and geological cross-sections (Phase 4), magnetics with diurnal correction (including a distant base station), tie-line levelling, heading and lag corrections, micro-levelling, drape-to-level and level-to-drape continuation (equivalent sources) and IGRF-14, gravity (Earth tide, ocean loading, geoid model and indirect effect, marine and airborne Bouguer), resistivity/IP, radiometrics, 2-D seismic display and electromagnetics (Phase 5), 3-D implicit geological modelling (Phase 6), lidar point clouds and raster tools (Phase 7), and production readiness (Phase 8): multi-user accounts with private projects and roles, an audit log, verified Docker Compose deployment, and checksummed backup/restore.** See [CHECKLIST.md](CHECKLIST.md) for the honest, per-feature status.
 
 ![Demo project (synthetic data)](docs/img/demo-project.png)
 
@@ -219,7 +219,7 @@ Details: [docs/installation.md](docs/installation.md) · Development: [docs/deve
 
 | Suite | Command | Count |
 |---|---|---|
-| Backend (real PostGIS) | `cd backend && pytest` | 510 |
+| Backend (real PostGIS) | `cd backend && pytest` | 512 |
 | Frontend unit | `cd frontend && npm test` | 107 |
 | Browser end-to-end | `pytest e2e/` (server running; the multi-user test starts its own) | 25 workflows (demo project and guided tour, GIS core, multiple map views, web services (OGC), geology, layouts, drillholes, downhole logs, drillhole editing, compositing, grade statistics, variography, block models, cross-sections, magnetics, magnetic levelling, micro-levelling and IGRF removal, gravity, resistivity/IP, radiometrics, seismic, electromagnetics, 3-D model, point clouds, raster tools, multi-user accounts and sharing); fails on any CSP violation |
 
@@ -240,13 +240,14 @@ The scientific tests check numbers, not just that code runs. Examples:
 If you use TerraForge GIS in your work, please cite it. Every release from 0.41.0 on is archived on Zenodo with its
 own DOI:
 - **all versions** (always resolves to the latest): [10.5281/zenodo.25308740](https://doi.org/10.5281/zenodo.25308740);
-- **version 0.41.0**: [10.5281/zenodo.25308741](https://doi.org/10.5281/zenodo.25308741). Cite the DOI of the version
-  you used; the Zenodo page of each record lists the DOIs of all versions.
+- **each version** has its own, e.g. 0.42.0: [10.5281/zenodo.25332549](https://doi.org/10.5281/zenodo.25332549),
+  0.41.0: [10.5281/zenodo.25308741](https://doi.org/10.5281/zenodo.25308741). Cite the DOI of the version you used;
+  the Zenodo page of each record lists the DOIs of all versions.
 
 Citation metadata is in [CITATION.cff](CITATION.cff) (GitHub's "Cite this repository" button gives APA and BibTeX).
 
-> Medeiros Souza, S. C. TerraForge GIS (version 0.41.0) [Computer software]. Zenodo.
-> https://doi.org/10.5281/zenodo.25308741
+> Medeiros Souza, S. C. TerraForge GIS (version 0.42.0) [Computer software]. Zenodo.
+> https://doi.org/10.5281/zenodo.25332549
 
 ## License
 
