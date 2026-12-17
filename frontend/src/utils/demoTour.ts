@@ -1,0 +1,142 @@
+/** Guided tour of the SYNTHETIC demo project (scripts/make_sample_data.py, built by terraforge.demo).
+ *
+ *  Pure code: the steps are assembled from the open project (datasets, layers, sections, layouts) by the fixed names
+ *  the demo builder gives them. A step whose targets are missing (e.g. a demo built by an older version) is marked
+ *  unavailable instead of failing. The panel (components/DemoTour.tsx) performs the actions. */
+
+import type { Dataset, LayerItem, LayerNode, LayoutDoc, SectionDoc } from '../api/types';
+
+export const DEMO_PREFIX = 'DEMO';
+
+/** The demo's geophysical grids: a step that shows one hides the others (they overlap). */
+const GRIDS = ['TMI reduced to pole', 'TMI ordinary kriging', 'TMI kriging standard deviation', 'Levelled TMI (levelling block)',
+  'Complete Bouguer anomaly', 'Radiometric ternary K–eTh–eU', 'FDEM σa HCP 1600 Hz 20 m', 'Height above ground (lidar)', 'Lidar DTM 2 m'];
+
+export type PanelKey = 'structural' | 'boreholes' | 'sections' | 'geophysics' | 'ert' | 'seismic' | 'geomodels' | 'pointclouds' | 'history';
+
+export interface TourAction {
+  /** Layer names to show (all other layers in the same groups stay as they are). */
+  show?: string[];
+  /** Layer names to hide. */
+  hide?: string[];
+  /** Layer to make active (panels such as the stereonet use the active layer). */
+  active?: string;
+  panel?: PanelKey;
+  dialog?: { kind: string; payload?: unknown };
+  /** Zoom to this dataset's extent. */
+  zoomTo?: string;
+}
+
+export interface TourStep {
+  id: string;
+  title: string;
+  /** What the step shows and what to try; plain sentences. */
+  text: string;
+  action: TourAction;
+  /** False when the project lacks what the step needs (missing names are listed). */
+  available: boolean;
+  missing: string[];
+}
+
+export function isDemoProject(name: string | null | undefined): boolean {
+  return !!name && name.startsWith(DEMO_PREFIX);
+}
+
+function flatten(nodes: LayerNode[]): LayerItem[] {
+  return nodes.flatMap((n) => (n.type === 'group' ? n.children : [n]));
+}
+
+export function buildTour(datasets: Dataset[], layers: LayerNode[], sections: SectionDoc[], layouts: LayoutDoc[]): TourStep[] {
+  const byName = new Map(datasets.map((d) => [d.name, d]));
+  const layerNames = new Set(flatten(layers).map((l) => l.name));
+  const ds = (n: string) => byName.get(n);
+  const steps: TourStep[] = [];
+
+  /** Add a step; `need` lists dataset names (d:), layer names (l:), section names (s:) or layout names (y:) it uses. */
+  const add = (id: string, title: string, text: string, need: string[], action: () => TourAction) => {
+    const missing = need.filter((k) => {
+      const [kind, name] = [k.slice(0, 2), k.slice(2)];
+      if (kind === 'd:') return !byName.has(name);
+      if (kind === 'l:') return !layerNames.has(name);
+      if (kind === 's:') return !sections.some((s) => s.name === name);
+      if (kind === 'y:') return !layouts.some((l) => l.name === name);
+      return true;
+    }).map((k) => k.slice(2));
+    steps.push({ id, title, text, action: missing.length ? {} : action(), available: missing.length === 0, missing });
+  };
+
+  const sec = sections.find((s) => s.name === 'A–A′');
+  const layout = layouts.find((l) => l.name === 'Geological map A3 (demo)');
+
+  add('map', 'Geological map',
+    'Geological units with lithological patterns, faults drawn by type and certainty, and strike/dip symbols rotated by their measured orientation. Click a feature with Identify to see its attributes.',
+    ['l:Geological units', 'l:Faults', 'l:Planar structures', 'd:Geological units (synthetic)'],
+    () => ({ show: ['Geological units', 'Faults', 'Planar structures', 'Mineral lineations'], hide: GRIDS, zoomTo: ds('Geological units (synthetic)')!.id }));
+  add('stereonet', 'Structural data on the stereonet',
+    'Poles to foliation and bedding on an equal-area net, with Kamb contours and statistics: mean vector, Fisher cone, and Bingham axes with confidence ellipses. Try filtering by structure type.',
+    ['l:Planar structures'],
+    () => ({ active: 'Planar structures', panel: 'structural' }));
+  add('drillholes', 'Drillholes, logs and assays',
+    'Seven inclined holes from collar, survey, lithology and assay tables, with validation of overlaps and gaps (some are deliberate). Open a hole to see its strip log with the downhole geophysical curves.',
+    ['d:Drillholes (synthetic)', 'l:Collars', 'l:Traces', 'l:Au (ppm), 2 m samples'],
+    () => ({ show: ['Collars', 'Traces', 'Au (ppm), 2 m samples'], panel: 'boreholes' }));
+  add('variogram', 'Variography of gold grades',
+    'The Au grades were composited to 4 m and a variogram was fitted and saved: load it from the list at the bottom of the window. Its notes explain why no block model is built here: the grades are correlated over about 25 m, while the holes are about 2 km apart.',
+    ['d:Drillholes (synthetic)'],
+    () => ({ panel: 'boreholes', dialog: { kind: 'bh-vario', payload: { datasetId: ds('Drillholes (synthetic)')!.id } } }));
+  add('section', 'Cross-section A–A′ with an interpretation',
+    'Topography, the mapped units, drillholes projected onto the section, structural measurements at their apparent dips and geophysical profiles. The fault and the contact drawn below the surface are an interpretation (shown as such), each with the basis it was drawn from.',
+    ['s:A–A′'],
+    () => ({ panel: 'sections', dialog: { kind: 'section-view', payload: { id: sec!.id } } }));
+  add('model3d', '3-D geological model',
+    'A GemPy model computed from the mapped contacts and the foliation measurements, with the drillholes and the terrain. Rotate, clip and change the vertical exaggeration.',
+    ['d:3-D model — metamorphic pile (synthetic)'],
+    () => ({ panel: 'geomodels', dialog: { kind: 'gm-view', payload: { id: ds('3-D model — metamorphic pile (synthetic)')!.id } } }));
+  add('magnetics', 'Magnetics: reduction to the pole',
+    'An airborne survey checked for spikes and gaps, gridded and reduced to the pole. Open the Geophysics panel to see the QC and gridding options, and draw a profile across the anomalies.',
+    ['l:TMI reduced to pole', 'd:Aeromagnetic survey (synthetic)'],
+    () => ({ show: ['TMI reduced to pole'], hide: [...GRIDS.filter((g) => g !== 'TMI reduced to pole'), 'Geological units'], active: 'Aeromag samples (TMI)', panel: 'geophysics', zoomTo: ds('Aeromagnetic survey (synthetic)')!.id }));
+  add('kriging', 'Kriging and its uncertainty',
+    'The same survey gridded by ordinary kriging with a fitted variogram. The standard deviation is nearly uniform here (about 5.5 nT, set mostly by the fitted nugget) except where data are missing: the bright patch is the deliberate 400 m gap in flight line 1190, where it rises above 6.6 nT.',
+    ['l:TMI ordinary kriging', 'l:TMI kriging standard deviation', 'd:Aeromagnetic survey (synthetic)'],
+    () => ({ show: ['TMI kriging standard deviation'], hide: [...GRIDS.filter((g) => g !== 'TMI kriging standard deviation'), 'Geological units'], active: 'Aeromag samples (TMI)', panel: 'geophysics', zoomTo: ds('Aeromagnetic survey (synthetic)')!.id }));
+  add('levelling', 'Levelling of flight lines',
+    'Raw lines with a diurnal variation, line offsets and drifts: corrected with a base station, levelled on tie lines (the line-crossing misfit drops from about 8 nT to 0.02 nT) and gridded by minimum curvature.',
+    ['l:Levelled TMI (levelling block)', 'd:Levelling block — tie-line levelled (synthetic)'],
+    () => ({ show: ['Levelled TMI (levelling block)', 'Levelling: line crossings'], hide: [...GRIDS.filter((g) => g !== 'Levelled TMI (levelling block)'), 'Geological units'], zoomTo: ds('Levelling block — tie-line levelled (synthetic)')!.id }));
+  add('gravity', 'Gravity: complete Bouguer anomaly',
+    'Relative readings from three daily loops, reduced with drift, latitude, free-air, Bouguer and terrain corrections (the terrain from the DEM), then gridded.',
+    ['l:Complete Bouguer anomaly', 'd:Gravity stations — reduced (synthetic)'],
+    () => ({ show: ['Complete Bouguer anomaly'], hide: [...GRIDS.filter((g) => g !== 'Complete Bouguer anomaly'), 'Geological units'], zoomTo: ds('Gravity stations — reduced (synthetic)')!.id }));
+  add('ert', 'Resistivity and IP inversion',
+    'A 2-D resistivity/IP line across the fault, checked (negative readings, reciprocal errors) and inverted with SimPEG. The synthetic ground has a conductive, chargeable fault zone: compare it with the inverted section.',
+    ['d:ERT/IP line across the fault (synthetic)', 'd:ERT/IP line — inverted model (synthetic)'],
+    () => ({ panel: 'ert', dialog: { kind: 'ert-view', payload: { surveyId: ds('ERT/IP line across the fault (synthetic)')!.id, modelId: ds('ERT/IP line — inverted model (synthetic)')!.id } } }));
+  add('radiometrics', 'Radiometric ternary image',
+    'Potassium, thorium and uranium grids combined into a ternary image; the potassic alteration along the fault shows in red.',
+    ['l:Radiometric ternary K–eTh–eU', 'd:Gamma-ray survey (synthetic)'],
+    () => ({ show: ['Radiometric ternary K–eTh–eU'], hide: [...GRIDS.filter((g) => g !== 'Radiometric ternary K–eTh–eU'), 'Geological units'], zoomTo: ds('Gamma-ray survey (synthetic)')!.id }));
+  add('seismic', 'Seismic section',
+    'A post-stack SEG-Y line along A–A′, band-pass filtered with AGC. The reflectors are offset across the fault.',
+    ['d:Seismic line A–A′ — 8–60 Hz, AGC 250 ms (synthetic)'],
+    () => ({ panel: 'seismic', dialog: { kind: 'seis-view', payload: { id: ds('Seismic line A–A′ — 8–60 Hz, AGC 250 ms (synthetic)')!.id } } }));
+  add('em', 'Electromagnetics',
+    'Ground FDEM converted to apparent conductivity and gridded, and central-loop TDEM soundings converted to apparent resistivity (open a sounding to see its decay curve).',
+    ['l:FDEM σa HCP 1600 Hz 20 m', 'd:TDEM ρa — half-space (synthetic)', 'd:FDEM ground survey (synthetic)'],
+    () => ({ show: ['FDEM σa HCP 1600 Hz 20 m', 'TDEM soundings (ρa)'], hide: [...GRIDS.filter((g) => g !== 'FDEM σa HCP 1600 Hz 20 m'), 'Geological units'], zoomTo: ds('FDEM ground survey (synthetic)')!.id,
+      dialog: { kind: 'em-view', payload: { datasetId: ds('TDEM ρa — half-space (synthetic)')!.id } } }));
+  add('lidar', 'Lidar point cloud',
+    'An unclassified tile classified into ground and non-ground, then turned into a 2 m terrain model and a height-above-ground grid. Open the point cloud in 3-D.',
+    ['d:Lidar tile — ground classified (synthetic)', 'l:Lidar DTM 2 m'],
+    () => ({ show: ['Lidar tile footprint', 'Height above ground (lidar)'], hide: GRIDS.filter((g) => g !== 'Height above ground (lidar)'), panel: 'pointclouds', zoomTo: ds('Lidar tile — ground classified (synthetic)')!.id,
+      dialog: { kind: 'pc-view', payload: { id: ds('Lidar tile — ground classified (synthetic)')!.id } } }));
+  add('layout', 'Map layout ready to print',
+    'An A3 layout with legend, scale bar, north arrow, coordinate grid and a location map. Export it as PDF, SVG or a high-resolution image.',
+    ['y:Geological map A3 (demo)'],
+    () => ({ dialog: { kind: 'layout', payload: { layoutId: layout!.id } } }));
+  add('history', 'How was each result produced?',
+    'Every processed dataset records its inputs, parameters and software version. Here is the provenance of the kriged grid; the Processing history panel lists every run of the project.',
+    ['l:TMI ordinary kriging'],
+    () => ({ panel: 'history', dialog: { kind: 'layer-props', payload: { layerName: 'TMI ordinary kriging', tab: 'provenance' } } }));
+  return steps;
+}

@@ -27,6 +27,8 @@ import { SeismicImportDialog, SeismicPanel, SeismicViewer } from './components/S
 import { NewSectionDialog, SectionsPanel, SectionViewer, loadSections } from './components/Sections';
 import { SectionCompare } from './components/SectionCompare';
 import { LayerPanel } from './components/LayerPanel';
+import { DemoTour } from './components/DemoTour';
+import { isDemoProject } from './utils/demoTour';
 import { LayerProperties } from './components/LayerProperties';
 import { MenuBar } from './components/MenuBar';
 import { HistoryPanel, ProcessingPanel, useJobPoller } from './components/ProcessingPanel';
@@ -102,6 +104,12 @@ function Workspace() {
   const mapViews = useStore((s) => s.mapViews);
   const close = useStore((s) => s.closeDialog);
   const runs = useJobPoller();
+  const projectId = useStore((s) => s.project?.id);
+
+  // The demo project opens with its guided tour (Help ▸ Demo tour reopens it after closing)
+  useEffect(() => {
+    if (isDemoProject(useStore.getState().project?.name)) useStore.getState().togglePanel('tour', true);
+  }, [projectId]);
 
   useEffect(() => {
     const unsub = startAutosave();
@@ -133,8 +141,9 @@ function Workspace() {
           </div>
           {panels.attributes && <AttributeTable layerId={panels.attributes} />}
         </div>
-        {(panels.processing || panels.history || panels.bookmarks || panels.structural || panels.boreholes || panels.sections || panels.geophysics || panels.ert || panels.seismic || panels.geomodels || panels.pointclouds) && (
+        {(panels.processing || panels.history || panels.bookmarks || panels.structural || panels.boreholes || panels.sections || panels.geophysics || panels.ert || panels.seismic || panels.geomodels || panels.pointclouds || panels.tour) && (
           <div className="right-dock">
+            {panels.tour && <DemoTour />}
             {panels.ert && <ErtPanel />}
             {panels.seismic && <SeismicPanel />}
             {panels.geomodels && <GeoModelPanel />}

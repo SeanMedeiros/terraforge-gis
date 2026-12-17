@@ -1,4 +1,5 @@
 import type {
+  DemoStatus,
   SurveyVariogram,
   BhHoleDetail, BhHoleSummary, BhIssue,
   GeoSchema, QcReport, StereonetResult,
@@ -188,6 +189,8 @@ export const api = {
   igrf: (body: { latitude: number; longitude: number; height_m: number; date: string }) => req<IgrfPoint>('POST', '/api/geomag/igrf', body),
   unregisterSurvey: (datasetId: string) => req<Dataset>('DELETE', `/api/datasets/${datasetId}/geophysics`),
   runQc: (datasetId: string, body: Record<string, unknown>) => req<GeoQC>('POST', `/api/datasets/${datasetId}/geophysics/qc`, body),
+  demoStatus: () => req<DemoStatus>('GET', '/api/demo'),
+  startDemo: (replace = false) => req<DemoStatus>('POST', '/api/demo', { replace }),
   surveyVariogram: (datasetId: string, body: Record<string, unknown>) => req<SurveyVariogram>('POST', `/api/datasets/${datasetId}/geophysics/variogram`, body),
   geoProfile: (datasetId: string, line: string) => req<GeoProfile>('GET', `/api/datasets/${datasetId}/geophysics/profile${q({ line })}`),
   importErt: (projectId: string, uploadId: string, body: Record<string, unknown>) => req<Dataset>('POST', `/api/projects/${projectId}/ert/import?upload_id=${uploadId}`, body),

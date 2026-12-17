@@ -283,6 +283,8 @@ Last update: 2026-12-16 (session 65: release 0.40.0; Bingham statistics).
 | Dockerfile + docker-compose.yml | ✅ | executed end to end (Docker 29 / Compose 2), see Phase 8 |
 | Backups and restore | ☑️ | `scripts/backup.py`, docs/operations.md |
 | Synthetic sample data + demo project seeder | ✅ | |
+| In-app demo project: start screen ▸ Build/Open demo project, progress per stage; built by the server through its own API in-process with the caller's session (same validation, audit and provenance as a user); 19 stages including kriging with standard deviation, diurnal + tie-line levelling, a labelled section interpretation (fault and contact with their basis), a fitted drillhole variogram and an A3 layout; sample data shipped in the desktop runtime and the Docker image | ✅ | API test builds the whole demo (every dataset named synthetic, levelling and kriging results checked, rebuild replaces); `scripts/seed_demo.py` uses the same builder |
+| Guided demo tour (17 steps, Show me: layers, zoom, panel or viewer; unavailable steps flagged) | ✅ | unit tests; E2E builds the demo from the start screen and walks every step |
 
 ## Known limitations (current)
 - Map display uses Web Mercator (EPSG:3857). Data storage, editing and processing use native CRSs. Polar areas above ~85° cannot be displayed.

@@ -5,6 +5,7 @@ import { activeLayer, saveProject, startEditing, stopEditing, zoomToFullExtent }
 import { MAX_MAP_VIEWS, useStore } from '../store/store';
 import { UserMenu } from './Auth';
 import { downloadUrl } from './ui';
+import { isDemoProject } from '../utils/demoTour';
 
 interface Item { label: string; action?: () => void; shortcut?: string; disabled?: boolean; reason?: string; sep?: boolean; testId?: string }
 
@@ -122,6 +123,8 @@ export function MenuBar() {
       { label: 'Viewshed…', action: () => st.openOperation('raster.viewshed'), testId: 'menu-op-viewshed' },
     ],
     Help: [
+      { label: 'Demo tour', action: () => st.togglePanel('tour', true), testId: 'menu-demo-tour', disabled: !isDemoProject(project.name),
+        reason: 'The tour belongs to the demo project: open it from the start screen (Demo project).' },
       { label: 'About TerraForge GIS', action: () => st.openDialog('about') },
       { label: 'API documentation (OpenAPI)', action: () => window.open('/api/docs', '_blank') },
     ],

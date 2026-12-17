@@ -1,7 +1,8 @@
-import { FolderOpen, Plus, Trash2, Upload } from 'lucide-react';
+import { Compass, FolderOpen, Loader2, Plus, Trash2, Upload } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api/client';
-import type { ProjectSummary } from '../api/types';
+import type { DemoStatus, ProjectSummary } from '../api/types';
+import { isDemoProject } from '../utils/demoTour';
 import { useStore } from '../store/store';
 import { openProject } from '../store/projectActions';
 import { CrsPicker } from './CrsPicker';
@@ -43,6 +44,7 @@ export function StartScreen() {
       </div>
       <UserMenu dark={false} />
       </div>
+      <DemoCard projects={projects} onBuilt={refresh} />
       <div className="start-grid">
         <section className="card">
           <h2><Plus size={16} /> New project</h2>
@@ -86,5 +88,61 @@ export function StartScreen() {
         </section>
       </div>
     </div>
+  );
+}
+
+/** Demo project: open the existing one, or build it here (the server runs the real processing; a few minutes). */
+function DemoCard({ projects, onBuilt }: { projects: ProjectSummary[]; onBuilt: () => Promise<unknown> }) {
+  const toast = useStore((s) => s.toast);
+  const [status, setStatus] = useState<DemoStatus | null>(null);
+  const demo = projects.find((p) => isDemoProject(p.name));
+  const timer = useRef<number | null>(null);
+  const poll = () => {
+    api.demoStatus().then(async (s) => {
+      setStatus(s);
+      if (s.state === 'running') { timer.current = window.setTimeout(poll, 1500); return; }
+      if (s.state === 'succeeded' && s.project_id) {
+        await onBuilt();
+        await openProject(s.project_id);
+      }
+      if (s.state === 'failed') toast('error', `The demo could not be built: ${s.error}`);
+    }).catch((e) => toast('error', (e as Error).message));
+  };
+  useEffect(() => {
+    api.demoStatus().then((s) => { setStatus(s); if (s.state === 'running') poll(); }).catch(() => setStatus(null));
+    return () => { if (timer.current) window.clearTimeout(timer.current); };
+  }, []);
+  const build = async (replace: boolean) => {
+    if (replace && !confirm('Delete the existing demo project and build it again?')) return;
+    try { setStatus(await api.startDemo(replace)); poll(); } catch (e) { toast('error', (e as Error).message); }
+  };
+  const running = status?.state === 'running';
+  const pct = running && status?.total ? Math.round((100 * (status.step ?? 0)) / status.total) : 0;
+  return (
+    <section className="card demo-card" data-testid="demo-card">
+      <div className="demo-text">
+        <h2><Compass size={16} /> Demo project</h2>
+        <p className="small">A complete project built from <strong>synthetic</strong> data: geological map and structures, drillholes and logs, a
+          cross-section with an interpretation, a 3-D geological model, magnetics (with kriging and line levelling), gravity, resistivity/IP,
+          electromagnetics, radiometrics, seismic and lidar, and a map layout. A guided tour shows what each part does.</p>
+        {status && !status.available && <p className="warn-text small" data-testid="demo-unavailable">The sample data are not installed with this server.</p>}
+      </div>
+      <div className="demo-actions">
+        {running ? (
+          <div className="demo-progress" data-testid="demo-progress">
+            <div className="small"><Loader2 size={13} className="spin" /> {status?.label} ({status?.step ?? 0} of {status?.total})</div>
+            <div className="progress"><div style={{ width: `${pct}%` }} /></div>
+            <div className="small muted">The server runs every processing step for real; this takes a few minutes.</div>
+          </div>
+        ) : demo ? (
+          <>
+            <button className="btn primary" onClick={() => openProject(demo.id).catch((e) => toast('error', e.message))} data-testid="demo-open">Open demo project</button>
+            <button className="btn" disabled={!status?.available} onClick={() => build(true)} data-testid="demo-rebuild">Rebuild</button>
+          </>
+        ) : (
+          <button className="btn primary" disabled={!status?.available} onClick={() => build(false)} data-testid="demo-build">Build demo project</button>
+        )}
+      </div>
+    </section>
   );
 }

@@ -2496,3 +2496,59 @@ def test_multiple_map_views(page: Page):
     page.wait_for_function(f"() => ({visible_sources})({pane_js}) === 1")
     pane.get_by_test_id("pane-close").click()
     expect(page.locator("[data-testid^='map-pane-']")).to_have_count(0)
+
+
+def test_demo_project_and_tour(page: Page):
+    """The demo project is built from the start screen (the server runs every processing step), opens with its
+    guided tour, and every step of the tour shows what it describes."""
+    import httpx
+
+    c = httpx.Client(base_url=URL, timeout=60)
+    for pr in c.get("/api/projects").json():  # a clean start: the card offers "Build demo project"
+        if pr["name"].startswith("DEMO"):
+            c.delete(f"/api/projects/{pr['id']}")
+    open_app(page)
+    card = page.get_by_test_id("demo-card")
+    expect(card).to_contain_text("synthetic")
+    page.get_by_test_id("demo-build").click()
+    expect(page.get_by_test_id("demo-progress")).to_be_visible(timeout=15000)
+    shot(page, "t1_demo_building")
+    expect(page.get_by_test_id("project-title")).to_contain_text("DEMO", timeout=600000)
+    if page.get_by_role("button", name="Discard").count():
+        page.get_by_role("button", name="Discard").click()
+    tour = page.get_by_test_id("tour-panel")
+    expect(tour).to_be_visible(timeout=20000)
+    expect(page.get_by_test_id("tour-synthetic")).to_contain_text("synthetic")
+    st = c.get("/api/demo").json()
+    assert st["state"] == "succeeded" and st["step"] == len(st["steps"])
+
+    expects = {  # what each step must open (None: only layers change)
+        "map": None, "stereonet": "structural-panel", "drillholes": "bh-panel", "variogram": "vg-dialog",
+        "section": "section-viewer", "model3d": "gm-viewer", "magnetics": "geo-panel", "kriging": "geo-panel",
+        "levelling": None, "gravity": None, "ert": "ert-viewer", "radiometrics": None, "seismic": "seis-viewer",
+        "em": "em-viewer", "lidar": "pc-viewer", "layout": "layout-composer", "history": "layer-props",
+    }
+    steps = page.locator("[data-testid^='tour-step-']")
+    assert steps.count() == len(expects)
+    for sid, target in expects.items():
+        page.get_by_test_id(f"tour-step-{sid}").click()
+        expect(page.get_by_test_id("tour-unavailable")).to_have_count(0)  # every step is available in a fresh demo
+        page.get_by_test_id("tour-show").click()
+        if target:
+            expect(page.get_by_test_id(target)).to_be_visible(timeout=30000)
+        page.wait_for_timeout(1500)
+        shot(page, f"t2_tour_{sid}")
+        if target in ("vg-dialog", "section-viewer", "gm-viewer", "ert-viewer", "seis-viewer", "em-viewer", "pc-viewer",
+                      "layout-composer", "layer-props"):
+            # each window's own close button (some viewers keep Escape for their editing tools)
+            page.get_by_test_id(target).locator("button[aria-label='Close'], button[title='Close']").first.click()
+            expect(page.get_by_test_id(target)).to_have_count(0, timeout=10000)
+    pid = st["project_id"]
+    names = {d["name"] for d in c.get(f"/api/projects/{pid}/datasets").json()}
+    assert {"TMI kriged 50 m (synthetic)", "Levelled TMI, minimum curvature 50 m (synthetic)", "Lidar DTM 2 m (synthetic)"} <= names
+    # Help ▸ Demo tour reopens a closed tour
+    page.locator("[data-testid='tour-panel'] .panel-head .icon-btn").click()
+    expect(tour).to_have_count(0)
+    page.get_by_test_id("menu-help").click()
+    page.get_by_test_id("menu-demo-tour").click()
+    expect(page.get_by_test_id("tour-panel")).to_be_visible()

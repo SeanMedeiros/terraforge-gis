@@ -560,6 +560,11 @@ export interface GeoQCLine {
   spikes: number[]; gaps: { after: number; before: number; length_m: number }[]; noise_d4_mad: number | null; n_missing: number; n_out_of_range: number;
 }
 
+export interface DemoStatus {
+  available: boolean; steps: string[];
+  state: 'idle' | 'running' | 'succeeded' | 'failed';
+  step?: number; total?: number; label?: string; project_id?: string; error?: string; started?: number; finished?: number;
+}
 export interface SurveyVariogramFit { type: 'spherical' | 'exponential' | 'gaussian'; nugget?: number; sill?: number; range?: number; weighted_mse?: number; warnings?: string[]; error?: string }
 export interface SurveyVariogram {
   channel: string; transform: string; samples: number; block_means: number; excluded_flagged: number; notes: string[];

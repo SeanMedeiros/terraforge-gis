@@ -1,4 +1,4 @@
-# User manual (v0.1)
+# User manual
 
 ## 1. Projects
 
@@ -6,6 +6,14 @@
   - Create a project (name, description, project CRS).
   - Open an existing one.
   - Open a `.tfproj.json` file.
+  - **Demo project**: build it (the first time) or open it. The demo is built from **synthetic** sample data by the
+    server, running every import and processing step for real, so it takes a few minutes; a progress bar shows the
+    current stage. **Rebuild** deletes the existing demo project and builds it again.
+- **Demo tour** (opens with the demo project; **Help ▸ Demo tour** reopens it): 17 steps, each with a short
+  explanation and a **Show me** button that turns on the right layers, zooms to them and opens the right panel or
+  viewer (stereonet, drillholes, variography, cross-section, 3-D model, magnetics and kriging, levelling, gravity,
+  resistivity/IP, radiometrics, seismic, electromagnetics, lidar, map layout, provenance). A step whose data are not in
+  the project (a demo built by an older version) is shown as unavailable: rebuild the demo.
 - **Project ▸ Save** (Ctrl+S) stores the layer tree, styles, view and bookmarks.
   - Changes are autosaved separately every few seconds.
   - If the browser or server stops unexpectedly, reopening the project offers to **recover** the autosaved state.

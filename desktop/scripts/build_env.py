@@ -645,7 +645,10 @@ def verify(out: Path) -> None:
             "from terraforge.geophysics.geoid import undulation; n = float(undulation(0.0, 0.0)); "
             "assert abs(n - 17.16) < 0.01, n; print('EGM96 geoid grid: OK'); "
             "from terraforge.geophysics.oceanload import tide_table; assert len(tide_table()[1]) == 342; "
-            "print('Ocean-loading tide table: OK')")
+            "print('Ocean-loading tide table: OK'); "
+            # the synthetic sample data of the in-app demo project (share/terraforge/sample-data)
+            "from terraforge.demo import find_sample_data; s = find_sample_data(); assert s is not None; "
+            "print('Demo sample data:', s)")
     run([py, "-c", code])
     run([py, "-m", "terraforge.desktop", "--help"], stdout=subprocess.DEVNULL)
     for name in ("LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md"):
@@ -680,6 +683,8 @@ def main() -> int:
     extra_rows = windows_postgresql(out, cache) if WIN else []
     shutil.copytree(ROOT / "backend" / "alembic", share / "alembic", ignore=shutil.ignore_patterns("__pycache__"))
     shutil.copytree(a.frontend_dist, share / "frontend")
+    # SYNTHETIC sample data for the in-app demo project (terraforge.demo.find_sample_data looks here)
+    shutil.copytree(ROOT / "sample-data", share / "sample-data", ignore=shutil.ignore_patterns("__pycache__"))
     # The application's own licence and notices (Apache-2.0 section 4d: the NOTICE travels with every distribution).
     for name in ("LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md"):
         shutil.copy2(ROOT / name, share / name)

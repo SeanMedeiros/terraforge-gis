@@ -20,7 +20,8 @@ docker compose up -d --build
 
 - Then open http://localhost:8000 and sign in as the administrator. Sign-in is on by default in this deployment.
 - Data persists in the `pgdata` and `tfdata` volumes. Back them up with `python3 scripts/backup.py create --compose`.
-- To load the demo project into your account:
+- To load the demo project into your account: on the start screen, **Build demo project** (the image includes the
+  synthetic sample data; the build takes a few minutes). From a terminal instead:
   `docker compose exec -e TERRAFORGE_PASSWORD app python /app/scripts/seed_demo.py --url http://127.0.0.1:8000 --email you@example.org`
   (the password is asked for when `TERRAFORGE_PASSWORD` is not set).
 - Operations (accounts, TLS, backups, upgrades, hardening): [operations.md](operations.md).

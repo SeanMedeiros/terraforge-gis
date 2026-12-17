@@ -370,3 +370,20 @@ fieldset.plain { border: 0; padding: 0; margin: 0; min-width: 0; }
 /* kriging options (Geophysics ▸ Gridding) */
 .kv-box { border: 1px solid var(--line); border-radius: var(--radius); padding: 6px 8px; margin: 4px 0 6px; display: flex; flex-direction: column; gap: 4px; }
 .kv-box table.grid td, .kv-box table.grid th { padding: 2px 6px; }
+
+/* demo project (start screen) and its tour panel */
+.demo-card { display: flex; gap: 16px; align-items: center; margin-bottom: 14px; }
+.demo-card .demo-text { flex: 1; }
+.demo-card .demo-text p { margin: 4px 0 0; max-width: 820px; }
+.demo-card .demo-actions { display: flex; gap: 8px; align-items: center; min-width: 260px; justify-content: flex-end; }
+.demo-progress { width: 280px; display: flex; flex-direction: column; gap: 4px; }
+.demo-progress .progress { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; }
+.demo-progress .progress > div { height: 100%; background: var(--accent, #2f6fb3); transition: width 0.4s; }
+.tour-panel .tour-synthetic { background: #fff4d6; border: 1px solid #ecd28b; border-radius: var(--radius); padding: 4px 6px; margin: 0 0 6px; }
+.tour-panel .tour-list { margin: 0 0 8px; padding-left: 20px; }
+.tour-panel .tour-list li { margin: 1px 0; }
+.tour-panel .tour-list li.current > button { font-weight: 600; }
+.tour-panel .tour-list li.unavailable > button { color: var(--muted); text-decoration: line-through; }
+.tour-panel .tour-card { border: 1px solid var(--line); border-radius: var(--radius); padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+.tour-panel .tour-card h4 { margin: 0; }
+.tour-panel .tour-card p { margin: 0; }

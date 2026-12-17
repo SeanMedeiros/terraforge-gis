@@ -19,7 +19,8 @@ RUN npm run build
 FROM python:3.12-slim-bookworm
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
     TERRAFORGE_DATA_DIR=/data \
-    TERRAFORGE_FRONTEND_DIST=/app/web
+    TERRAFORGE_FRONTEND_DIST=/app/web \
+    TERRAFORGE_SAMPLE_DATA=/app/sample-data
 # Native runtime libraries not bundled in the manylinux wheels (rasterio/GDAL needs libexpat).
 # Behind a TLS-intercepting proxy (ca_bundle secret given) apt is switched to the HTTPS mirrors and told to
 # trust that CA; otherwise the stock Debian configuration is used unchanged.
