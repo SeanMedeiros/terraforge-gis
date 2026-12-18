@@ -8,6 +8,7 @@ import { GeologyTab } from './GeologyDialogs';
 import { PATTERNS } from '../map/geoSymbols';
 import { DEFAULT_LABEL } from '../map/labels';
 import { zoomForScale } from '../utils/geo';
+import { MVT_PALETTE } from '../map/layerSync';
 
 type Tab = 'general' | 'style' | 'filter' | 'geology' | 'metadata' | 'stats' | 'provenance';
 
@@ -37,6 +38,7 @@ export function LayerProperties({ layerId, onClose, initialTab }: { layerId: str
         {tab === 'style' && layer.kind === 'vector' && ds && <VectorSymbology layer={layer} ds={ds} />}
         {tab === 'style' && layer.kind === 'raster' && ds && <RasterSymbology layer={layer} ds={ds} />}
         {tab === 'style' && (layer.kind === 'xyz' || layer.kind === 'wms') && <p className="muted">Service layers are styled by the server. Adjust opacity in General.</p>}
+        {tab === 'style' && layer.kind === 'mvt' && <VectorTileSymbology layer={layer} />}
         {tab === 'filter' && ds && <FilterTab layer={layer} ds={ds} />}
         {tab === 'geology' && ds && <GeologyTab layer={layer} ds={ds} />}
         {tab === 'metadata' && ds && <Metadata ds={ds} />}
@@ -44,6 +46,33 @@ export function LayerProperties({ layerId, onClose, initialTab }: { layerId: str
         {tab === 'provenance' && ds && <Provenance ds={ds} />}
       </div>
     </Modal>
+  );
+}
+
+/** Vector tiles: one colour and a visibility switch per source layer (geometry and attribute keys as the service
+ *  declares them or as read from a sample tile). */
+function VectorTileSymbology({ layer }: { layer: LayerItem }) {
+  const st = useStore();
+  const vls = layer.service?.vector_layers ?? [];
+  const set = (k: number, patch: Partial<NonNullable<typeof vls>[number]>) => {
+    if (!layer.service) return;
+    st.updateLayer(layer.id, { service: { ...layer.service, vector_layers: vls.map((v, i) => (i === k ? { ...v, ...patch } : v)) } });
+  };
+  return (
+    <div data-testid="mvt-style">
+      <p className="muted small">Vector tiles drawn here from the service's data: polygons filled at 35 % with an outline, lines 1.6 px, points as circles. The opacity in General scales all of them.</p>
+      <table className="data small"><thead><tr><th>Show</th><th>Source layer</th><th>Geometry</th><th>Colour</th><th>Attributes</th></tr></thead><tbody>
+        {vls.map((v, k) => (
+          <tr key={v.id}>
+            <td><input type="checkbox" checked={v.visible !== false} onChange={(e) => set(k, { visible: e.target.checked })} /></td>
+            <td title={v.id}>{v.title || v.id}</td>
+            <td>{v.geometry.join(', ') || 'unknown'}</td>
+            <td><input type="color" value={v.color ?? MVT_PALETTE[k % MVT_PALETTE.length]} onChange={(e) => set(k, { color: e.target.value })} /></td>
+            <td className="muted">{v.fields.slice(0, 8).join(', ')}{v.fields.length > 8 ? ` … (+${v.fields.length - 8})` : ''}</td>
+          </tr>
+        ))}
+      </tbody></table>
+    </div>
   );
 }
 

@@ -32,7 +32,7 @@ from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 import httpx
 
 from ..config import get_settings
-from . import credentials
+from . import credentials, mvt
 
 # GML read by GDAL during an import must not trigger network requests of its own: no XML-schema download, no remote
 # xlink resolution (offline use, and no requests the user did not ask for). GDAL reads these from the environment.
@@ -637,7 +637,10 @@ def parse_wmts(root: ET.Element, url: str) -> Service:
             if ztpl is None:
                 reason = f"Tile matrix set {tset} uses identifiers that do not follow the zoom levels."
                 continue
-            fmt = next((f for f in ("image/png", "image/jpeg", "image/png8") if f in formats), formats[0] if formats else None)
+            fmt = next((f for f in ("image/png", "image/jpeg", "image/png8") if f in formats),
+                       next((f for f in formats if f.lower().startswith("image/")),
+                            next((f for f in formats if _is_mvt_type(f)), formats[0] if formats else None)))
+            vector = _is_mvt_type(fmt)
             resource = next((r for r in _children(lyr_el, "ResourceURL")
                              if r.attrib.get("resourceType") == "tile" and (fmt is None or r.attrib.get("format") == fmt)),
                             None)
@@ -663,9 +666,12 @@ def parse_wmts(root: ET.Element, url: str) -> Service:
             else:
                 reason = "The capabilities give neither a tile URL template nor a KVP GetTile address."
                 continue
-            lyr.add = {"kind": "xyz", "url": tile_url, "minzoom": min(zooms), "maxzoom": max(zooms), "tileSize": size,
-                       "bounds": bbox, "tile_matrix_set": tset}
-            info = _wmts_info(lyr_el, ident, style, tset, ztpl, dims, fmt, kvp_info_url)
+            lyr.add = {"kind": "mvt" if vector else "xyz", "url": tile_url, "minzoom": min(zooms),
+                       "maxzoom": max(zooms), "tileSize": size, "bounds": bbox, "tile_matrix_set": tset}
+            if vector:
+                lyr.add["vector_layers"] = None  # read from a sample tile when the layer is added
+                lyr.add["api"] = "WMTS vector tiles"
+            info = None if vector else _wmts_info(lyr_el, ident, style, tset, ztpl, dims, fmt, kvp_info_url)
             if info:
                 lyr.add["info"] = info
             break
@@ -849,34 +855,173 @@ def parse_ogcapi(landing: dict, url: str) -> Service:
             lyr.add = {"kind": "xyz", "url": f"{href}?bbox={{bbox-epsg-3857}}&bbox-crs="
                        "http://www.opengis.net/def/crs/EPSG/0/3857&width=256&height=256&transparent=true&f=png",
                        "bounds": lyr.bbox_wgs84, "api": "OGC API - Maps"}
-        if _links(c, REL_TILESETS_VECTOR, coll_final) and not lyr.add and not lyr.imports:
-            lyr.unsupported = "Only vector tiles are offered; vector-tile services are not supported yet."
-        if not lyr.add and not lyr.imports and not lyr.extra.get("tilesets_url") and not lyr.unsupported:
-            lyr.unsupported = "The collection offers neither features, map tiles nor maps."
+        vector = _links(c, REL_TILESETS_VECTOR, coll_final, mime=("json",)) or _links(c, REL_TILESETS_VECTOR, coll_final)
+        if vector:
+            lyr.extra["vector_tilesets_url"] = _json_link(vector)
+        if not lyr.add and not lyr.imports and not lyr.extra.get("tilesets_url") and not vector:
+            lyr.unsupported = "The collection offers neither features, map tiles, vector tiles nor maps."
         s.layers.append(lyr)
+    # Vector tiles of the whole dataset (all collections in one tile), offered by the landing page.
+    vector = _links(landing, REL_TILESETS_VECTOR, url)
+    if vector:
+        lyr = Layer(DATASET_TILES_ID, f"{s.title or 'Dataset'} — vector tiles (all collections)",
+                    "Vector tiles holding every collection of the dataset, one source layer per collection.", None)
+        lyr.extra["vector_tilesets_url"] = _json_link(vector)
+        s.layers.insert(0, lyr)
     return s
 
 
-def resolve_ogcapi_tiles(tilesets_url: str) -> dict:
-    """XYZ spec for the WebMercatorQuad map tileset of a collection."""
-    doc, final = get_json(tilesets_url, {"f": "json"})
+DATASET_TILES_ID = "__dataset_vector_tiles"
+
+
+def _json_link(links: list[dict]) -> str:
+    """The JSON representation among alternative links (f=json, type application/json), else the first."""
+    for link in links:
+        t = (link.get("type") or "").lower()
+        if "json" in t or "f=json" in link["href"]:
+            return link["href"]
+    return next((link["href"] for link in links if "f=html" not in link["href"] and "html" not in (link.get("type") or "")),
+                links[0]["href"])
+
+
+MVT_TYPES = ("application/vnd.mapbox-vector-tile", "application/x-protobuf", "application/vnd.mapbox-vector-tile;")
+GEOM_DIMENSION = {0: "point", 1: "line", 2: "polygon"}
+GEOM_TYPE_NAMES = {"points": "point", "point": "point", "multipoint": "point", "lines": "line", "linestring": "line",
+                   "multilinestring": "line", "curve": "line", "polygons": "polygon", "polygon": "polygon",
+                   "multipolygon": "polygon", "surface": "polygon"}
+
+
+def _is_mvt_type(t: str | None) -> bool:
+    return bool(t) and t.lower().startswith(MVT_TYPES)
+
+
+def _tile_template(href: str) -> str:
+    return (href.replace("{tileMatrix}", "{z}").replace("{tileRow}", "{y}").replace("{tileCol}", "{x}")
+            .replace("{tileMatrixSetId}", WEBMERCATOR_QUAD))
+
+
+def _metadata_layers(doc: dict) -> list[dict]:
+    """Source layers declared by an OGC API - Tiles tileset (2DTMS tileset metadata `layers`)."""
+    out = []
+    for lyr in doc.get("layers") or []:
+        if not isinstance(lyr, dict) or not lyr.get("id"):
+            continue
+        geom: list[str] = []
+        dim = lyr.get("geometryDimension")
+        if isinstance(dim, int) and dim in GEOM_DIMENSION:
+            geom = [GEOM_DIMENSION[dim]]
+        gt = str(lyr.get("geometryType") or "").lower()
+        if gt in GEOM_TYPE_NAMES:
+            geom = [GEOM_TYPE_NAMES[gt]]
+        props = ((lyr.get("propertiesSchema") or {}).get("properties") or {})
+        zmin, zmax = lyr.get("minTileMatrix"), lyr.get("maxTileMatrix")
+        out.append({"id": str(lyr["id"]), "title": lyr.get("title"), "geometry": geom, "fields": list(props)[:200],
+                    "minzoom": int(zmin) if str(zmin).isdigit() else None,
+                    "maxzoom": int(zmax) if str(zmax).isdigit() else None})
+    return out
+
+
+def _zoom_limits(doc: dict) -> tuple[int | None, int | None]:
+    zs = [int(x["tileMatrix"]) for x in doc.get("tileMatrixSetLimits") or []
+          if isinstance(x, dict) and str(x.get("tileMatrix", "")).isdigit()]
+    return (min(zs), max(zs)) if zs else (None, None)
+
+
+def _lonlat_tile(lon: float, lat: float, z: int) -> tuple[int, int]:
+    n = 2 ** z
+    lat = max(-85.0511, min(85.0511, lat))
+    x = int((lon + 180) / 360 * n)
+    y = int((1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2 * n)
+    return min(n - 1, max(0, x)), min(n - 1, max(0, y))
+
+
+def discover_mvt_layers(template: str, center: tuple[float, float] | None, minzoom: int, maxzoom: int,
+                        tries: int = 4) -> tuple[list[dict], dict]:
+    """Source layers of a vector-tile service, read from sample tiles (the tile under `center`, from `minzoom` down,
+    until one holds features). Returns the layers and where they were read."""
+    lon, lat = center or (0.0, 0.0)
+    tried = []
+    for z in range(minzoom, min(maxzoom, minzoom + tries - 1) + 1):
+        x, y = _lonlat_tile(lon, lat, z)
+        url = template.replace("{z}", str(z)).replace("{x}", str(x)).replace("{y}", str(y))
+        tried.append(f"{z}/{x}/{y}")
+        try:
+            r = fetch(url, accept="application/vnd.mapbox-vector-tile,application/x-protobuf;q=0.9,*/*;q=0.5",
+                      limit=8 * 1024**2)
+        except OGCError as exc:
+            if any(f"HTTP {c}" in str(exc) for c in (204, 404)):
+                continue
+            raise
+        if not r.content:
+            continue
+        ctype = (r.content_type or "").lower()
+        if ctype.startswith(("text/", "application/json", "application/xml")):
+            raise OGCError(f"A sample tile came back as {ctype.split(';')[0]}, not a vector tile: "
+                           f"{_error_text(r.content[:2000], r.content_type)}")
+        try:
+            found = mvt.layers(r.content)
+        except mvt.MVTError as exc:
+            raise OGCError(f"A sample tile is not a valid Mapbox Vector Tile: {exc}") from exc
+        if any(lyr["features"] for lyr in found):
+            return found, {"tile": f"{z}/{x}/{y}"}
+    raise OGCError("No features found in the sample tiles (" + ", ".join(tried) + ") and the service does not list "
+                   "its layers, so they cannot be styled. Zoom to the data and try again, or use another tileset.")
+
+
+def resolve_ogcapi_tiles(tilesets_url: str, data_type: str = "map", center: tuple[float, float] | None = None) -> dict:
+    """Tile spec of the WebMercatorQuad tileset of a collection: XYZ map tiles (`data_type` "map"), or vector tiles
+    ("vector") with their source layers — from the tileset metadata or, when it lists none, from sample tiles."""
+    doc, final = get_json(tilesets_url, None if "f=" in tilesets_url else {"f": "json"})
+    want_mvt = data_type == "vector"
     for ts in doc.get("tilesets", []):
         tms = ts.get("tileMatrixSetURI") or ts.get("tileMatrixSetId") or ""
-        if not tms.rstrip("/").endswith(WEBMERCATOR_QUAD) or ts.get("dataType", "map") != "map":
+        if not tms.rstrip("/").endswith(WEBMERCATOR_QUAD) or ts.get("dataType", "map") != data_type:
             continue
-        items = [link for link in _links(ts, "item", final) if not link.get("type") or "image" in link["type"]]
-        if not items:
+
+        def ok(link: dict) -> bool:
+            t = link.get("type")
+            return _is_mvt_type(t) if (want_mvt and t) else (not t or (want_mvt or "image" in t))
+        items = [link for link in _links(ts, "item", final) if ok(link)]
+        meta = ts
+        if not items or (want_mvt and not ts.get("layers")):
             selfs = _links(ts, ("self", "http://www.opengis.net/def/rel/ogc/1.0/tiling-scheme"), final)
+            selfs = [x for x in selfs if "tilematrixsets/" not in x["href"].lower()] or selfs
             if selfs:
-                tdoc, tfinal = get_json(selfs[0]["href"], {"f": "json"})
-                items = [link for link in _links(tdoc, "item", tfinal) if not link.get("type") or "image" in link["type"]]
-        if items:
-            href = items[0]["href"]
-            url = (href.replace("{tileMatrix}", "{z}").replace("{tileRow}", "{y}").replace("{tileCol}", "{x}")
-                   .replace("{tileMatrixSetId}", WEBMERCATOR_QUAD))
-            if all(k in url for k in ("{z}", "{x}", "{y}")):
-                return {"kind": "xyz", "url": url, "api": "OGC API - Tiles", "tile_matrix_set": WEBMERCATOR_QUAD}
-    raise OGCError("The collection has no WebMercatorQuad map tileset with a tile URL template.")
+                href = selfs[0]["href"]
+                meta, tfinal = get_json(href, None if "f=" in href else {"f": "json"})
+                items = items or [link for link in _links(meta, "item", tfinal) if ok(link)]
+        if not items:
+            continue
+        url = _tile_template(items[0]["href"])
+        if not all(k in url for k in ("{z}", "{x}", "{y}")):
+            continue
+        if not want_mvt:
+            return {"kind": "xyz", "url": url, "api": "OGC API - Tiles", "tile_matrix_set": WEBMERCATOR_QUAD}
+        zmin, zmax = _zoom_limits(meta)
+        zmin = 0 if zmin is None else zmin
+        zmax = 22 if zmax is None else zmax
+        layers = _metadata_layers(meta)
+        source = "tileset metadata"
+        if not layers:
+            cp = (meta.get("centerPoint") or {}).get("coordinates")
+            c = (float(cp[0]), float(cp[1])) if isinstance(cp, list) and len(cp) >= 2 else center
+            layers, where = discover_mvt_layers(url, c, zmin, zmax)
+            source = f"sample tile {where['tile']}"
+        else:
+            missing = [lyr for lyr in layers if not lyr["geometry"]]
+            if missing:
+                cp = (meta.get("centerPoint") or {}).get("coordinates")
+                c = (float(cp[0]), float(cp[1])) if isinstance(cp, list) and len(cp) >= 2 else center
+                try:
+                    sampled = {lyr["id"]: lyr for lyr in discover_mvt_layers(url, c, zmin, zmax)[0]}
+                except OGCError:
+                    sampled = {}
+                for lyr in missing:
+                    lyr["geometry"] = sampled.get(lyr["id"], {}).get("geometry") or ["point", "line", "polygon"]
+        return {"kind": "mvt", "url": url, "api": "OGC API - Tiles", "tile_matrix_set": WEBMERCATOR_QUAD,
+                "minzoom": zmin, "maxzoom": zmax, "vector_layers": layers, "layers_from": source}
+    kind = "vector-tile" if want_mvt else "map"
+    raise OGCError(f"The collection has no WebMercatorQuad {kind} tileset with a tile URL template.")
 
 
 # --- STAC ------------------------------------------------------------------------------------------------------------

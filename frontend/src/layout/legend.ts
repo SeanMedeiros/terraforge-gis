@@ -1,6 +1,7 @@
 import { api } from '../api/client';
 import type { Dataset, LayerItem } from '../api/types';
 import { SHAPE_FOR_TYPE, hexNoHash, symbolDataUrl } from '../map/geoSymbols';
+import { MVT_PALETTE } from '../map/layerSync';
 
 export type LegendSymbol =
   | { kind: 'fill'; color: string; stroke: string; opacity: number; pattern?: string | null }
@@ -29,6 +30,18 @@ export async function buildLegend(layers: LayerItem[], datasets: Record<string, 
   const out: LegendGroup[] = [];
   for (const l of layers) {
     const ds = l.datasetId ? datasets[l.datasetId] : undefined;
+    if (l.kind === 'mvt') {
+      const items: LegendItem[] = [];
+      (l.service?.vector_layers ?? []).forEach((vl, k) => {
+        if (vl.visible === false) return;
+        const color = vl.color ?? MVT_PALETTE[k % MVT_PALETTE.length];
+        const g = vl.geometry.includes('polygon') ? 'fill' : vl.geometry.includes('line') ? 'line' : 'point';
+        items.push({ label: vl.title || vl.id, symbol: g === 'fill' ? { kind: 'fill', color, stroke: color, opacity: 0.35 }
+          : g === 'line' ? { kind: 'line', color, width: 1.6 } : { kind: 'point', color, stroke: '#ffffff', radius: 3.5 } });
+      });
+      out.push({ title: l.name, items, note: l.service?.attribution || 'vector tiles' });
+      continue;
+    }
     if (l.kind === 'xyz' || l.kind === 'wms') {
       out.push({ title: l.name, items: [], note: l.service?.attribution || 'external map service' });
       continue;

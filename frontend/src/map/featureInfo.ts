@@ -46,6 +46,32 @@ export function queryableWms(layers: (LayerItem & { effectiveVisible?: boolean }
     (l.kind === 'wms' && l.service?.layers && l.service.info !== null) || (l.kind === 'xyz' && isWmtsInfo(l.service?.info))));
 }
 
+/** Vector-tile layers to identify: visible layers of kind 'mvt'. */
+export function queryableMvt(layers: (LayerItem & { effectiveVisible?: boolean })[]): LayerItem[] {
+  return layers.filter((l) => l.effectiveVisible !== false && l.kind === 'mvt');
+}
+
+/** Features of rendered vector tiles around a screen point (the tiles are already in the browser: no request). */
+export function mvtFeatureInfo(
+  layers: LayerItem[], styleIds: (layerId: string) => string[],
+  query: (ids: string[]) => { sourceLayer?: string; id?: string | number; geometry: { type: string }; properties: Record<string, unknown> | null }[],
+): WmsInfoResult[] {
+  return layers.map((l) => {
+    const ids = styleIds(l.id);
+    const seen = new Set<string>();
+    const features: WmsInfoResult['features'] = [];
+    for (const f of ids.length ? query(ids) : []) {
+      const key = `${f.sourceLayer}|${f.id ?? JSON.stringify(f.properties)}`;
+      if (seen.has(key)) continue;  // a polygon is rendered by its fill and its outline
+      seen.add(key);
+      features.push({ layer: f.sourceLayer ?? null, type: f.geometry.type, id: f.id ?? null, properties: f.properties ?? {} });
+      if (features.length >= 20) break;
+    }
+    return { layer_id: l.id, layer_name: l.name, service: l.service?.origin?.title || (l.service ? new URL(l.service.url, 'http://x').host : ''),
+      protocol: 'Vector tiles', format: 'rendered tiles (as drawn, possibly simplified at this zoom)', features };
+  });
+}
+
 export async function queryWmsLayers(layers: LayerItem[], lng: number, lat: number, zoom: number): Promise<WmsInfoResult[]> {
   const f = featureInfoFrame(lng, lat, zoom);
   return Promise.all(layers.map(async (l): Promise<WmsInfoResult> => {

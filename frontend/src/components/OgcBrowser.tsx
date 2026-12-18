@@ -1,7 +1,8 @@
 import { Globe, KeyRound, Plus, Search, Star, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../api/client';
-import type { LayerItem, OgcCredential, OgcKind, OgcLayer, OgcService, StacItem, StacSearchResult } from '../api/types';
+import type { LayerItem, OgcCredential, OgcKind, OgcLayer, OgcService, StacItem, StacSearchResult, VectorTileLayer } from '../api/types';
+import { MVT_PALETTE } from '../map/layerSync';
 import { newId, useStore } from '../store/store';
 import { Field, Modal } from './ui';
 
@@ -29,7 +30,7 @@ const fmtBox = (b: number[] | null | undefined) => (b ? b.map((v) => v.toFixed(3
 const fmtSize = (n: number | null | undefined) => (n == null ? '' : n > 1e9 ? `${(n / 1e9).toFixed(2)} GB` : n > 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.ceil(n / 1e3)} kB`);
 
 /** Map-layer spec (from the backend's normalised description) → project layer. */
-export function serviceLayerItem(svc: OgcService, layer: OgcLayer, spec: Record<string, unknown> & { kind: 'wms' | 'xyz'; url: string }, style?: string): LayerItem {
+export function serviceLayerItem(svc: OgcService, layer: OgcLayer, spec: Record<string, unknown> & { kind: 'wms' | 'xyz' | 'mvt'; url: string }, style?: string): LayerItem {
   const attribution = [svc.title, svc.access_constraints && !/^none$/i.test(svc.access_constraints) ? svc.access_constraints : null].filter(Boolean).join(' — ');
   return {
     id: newId(), type: 'layer', kind: spec.kind, name: layer.title || layer.id, visible: true, opacity: 1,
@@ -45,6 +46,7 @@ export function serviceLayerItem(svc: OgcService, layer: OgcLayer, spec: Record<
       bounds: (spec.bounds as number[] | null | undefined) ?? layer.bbox_wgs84,
       attribution: attribution || undefined,
       credential_id: credOf(svc) ?? undefined,
+      vector_layers: spec.kind === 'mvt' ? ((spec.vector_layers as VectorTileLayer[] | undefined) ?? []).map((v, k) => ({ ...v, color: MVT_PALETTE[k % MVT_PALETTE.length], visible: true })) : undefined,
       info: spec.kind === 'wms' ? ((spec.info as { url: string; formats: string[] } | undefined) ?? null)
         : svc.kind === 'wmts' ? ((spec.info as { kind: 'wmts'; templates: Record<string, string> } | undefined) ?? null) : undefined,
       origin: { kind: svc.kind, capabilities: svc.url, layer: layer.id, title: svc.title, api: typeof spec.api === 'string' ? spec.api : undefined },
@@ -122,9 +124,10 @@ export function OgcBrowserDialog({ onClose }: { onClose: () => void }) {
                   <span>{l.title}</span>
                   <span className="ogc-tags">
                     {(!!l.add || !!l.extra.tilesets_url) && <i title="Can be shown on the map">map</i>}
+                    {(l.add?.kind === 'mvt' || !!l.extra.vector_tilesets_url) && <i title="Vector tiles">vt</i>}
                     {l.imports.some((i) => i.kind !== 'stac-search') && <i title="Features can be imported">data</i>}
                     {l.imports.some((i) => i.kind === 'stac-search') && <i title="STAC collection: search items">items</i>}
-                    {!l.add && !l.extra.tilesets_url && !l.imports.length && <i className="off" title={l.unsupported ?? ''}>n/a</i>}
+                    {!l.add && !l.extra.tilesets_url && !l.extra.vector_tilesets_url && !l.imports.length && <i className="off" title={l.unsupported ?? ''}>n/a</i>}
                   </span>
                 </li>
               ))}
@@ -144,11 +147,22 @@ function LayerDetail({ svc, layer, onAdded }: { svc: OgcService; layer: OgcLayer
   const st = useStore();
   const [style, setStyle] = useState(layer.styles.find((s) => s.default)?.name ?? '');
   const [busy, setBusy] = useState(false);
-  const addToMap = async () => {
+  const center = (): number[] | null => {
+    const b = layer.bbox_wgs84;
+    if (b) return [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2];
+    const v = st.viewBounds;
+    return v ? [(v[0] + v[2]) / 2, (v[1] + v[3]) / 2] : null;
+  };
+  const addToMap = async (which: 'map' | 'vector' = 'map') => {
     setBusy(true);
     try {
-      let spec = layer.add;
-      if (!spec && typeof layer.extra.tilesets_url === 'string') spec = await api.ogcTiles(layer.extra.tilesets_url, credOf(svc));
+      let spec = which === 'map' ? layer.add : null;
+      if (!spec && which === 'map' && typeof layer.extra.tilesets_url === 'string') spec = await api.ogcTiles(layer.extra.tilesets_url, credOf(svc));
+      if (!spec && which === 'vector' && typeof layer.extra.vector_tilesets_url === 'string') spec = await api.ogcTiles(layer.extra.vector_tilesets_url, credOf(svc), 'vector', center());
+      if (spec?.kind === 'mvt' && !spec.vector_layers) {
+        const r = await api.ogcVectorLayers({ url: spec.url, center: center(), minzoom: (spec.minzoom as number | undefined) ?? 0, maxzoom: (spec.maxzoom as number | undefined) ?? 22, credential_id: credOf(svc) });
+        spec = { ...spec, vector_layers: r.vector_layers, layers_from: r.layers_from };
+      }
       if (!spec) return;
       st.addLayer(serviceLayerItem(svc, layer, spec, svc.kind === 'wms' ? style : undefined));
       st.toast('success', `Added ${layer.title}`);
@@ -173,8 +187,14 @@ function LayerDetail({ svc, layer, onAdded }: { svc: OgcService; layer: OgcLayer
           {svc.kind === 'wms' && layer.styles.length > 1 && (
             <Field label="Style"><select value={style} onChange={(e) => setStyle(e.target.value)}><option value="">Server default</option>{layer.styles.map((s) => <option key={s.name ?? ''} value={s.name ?? ''}>{s.title || s.name}</option>)}</select></Field>
           )}
-          <button className="btn primary" data-testid="ogc-add" disabled={busy} onClick={() => void addToMap()}><Plus size={14} /> Add to map</button>
-          <span className="muted small">{layer.add?.kind === 'wms' ? 'WMS GetMap in EPSG:3857' : layer.add ? `Tiles${typeof layer.add.minzoom === 'number' ? `, zoom ${layer.add.minzoom}–${layer.add.maxzoom}` : ''}${typeof layer.add.api === 'string' ? ` (${layer.add.api})` : ''}` : 'OGC API - Tiles (WebMercatorQuad)'}</span>
+          <button className="btn primary" data-testid="ogc-add" disabled={busy} onClick={() => void addToMap('map')}><Plus size={14} /> Add to map</button>
+          <span className="muted small">{layer.add?.kind === 'wms' ? 'WMS GetMap in EPSG:3857' : layer.add?.kind === 'mvt' ? `Vector tiles${typeof layer.add.minzoom === 'number' ? `, zoom ${layer.add.minzoom}–${layer.add.maxzoom}` : ''}, drawn here from the data` : layer.add ? `Tiles${typeof layer.add.minzoom === 'number' ? `, zoom ${layer.add.minzoom}–${layer.add.maxzoom}` : ''}${typeof layer.add.api === 'string' ? ` (${layer.add.api})` : ''}` : 'OGC API - Tiles (WebMercatorQuad)'}</span>
+        </div>
+      )}
+      {typeof layer.extra.vector_tilesets_url === 'string' && (
+        <div className="ogc-action">
+          <button className={`btn ${layer.add || layer.extra.tilesets_url ? '' : 'primary'}`} data-testid="ogc-add-vector" disabled={busy} onClick={() => void addToMap('vector')}><Plus size={14} /> Add vector tiles</button>
+          <span className="muted small">OGC API - Tiles, Mapbox Vector Tiles (WebMercatorQuad): drawn here from the data, one colour per source layer; identify reads the rendered features.</span>
         </div>
       )}
       {feat && <FeatureImport svc={svc} layer={layer} spec={feat} />}

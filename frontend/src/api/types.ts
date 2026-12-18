@@ -256,7 +256,7 @@ export interface AttrFilter { field: string; op: 'eq' | 'ne' | 'lt' | 'le' | 'gt
 export interface LayerItem {
   id: string;
   type: 'layer';
-  kind: 'vector' | 'raster' | 'xyz' | 'wms';
+  kind: 'vector' | 'raster' | 'xyz' | 'wms' | 'mvt';
   datasetId?: string;
   name: string;
   visible: boolean;
@@ -277,10 +277,15 @@ export interface LayerItem {
     /** Saved credential of an authenticated service: tiles and feature info then go through the server, which adds
      *  it (the secret never reaches the browser). */
     credential_id?: string | null;
+    /** Vector tiles (kind 'mvt'): the source layers, each drawn in its colour unless hidden. */
+    vector_layers?: VectorTileLayer[];
     /** Where the layer came from, when added from a service's capabilities. */
     origin?: { kind: string; capabilities: string; layer: string; title?: string | null; api?: string };
   };
 }
+
+/** A source layer of a vector-tile service: name, geometry kinds present, attribute keys, and how it is drawn. */
+export interface VectorTileLayer { id: string; title?: string | null; geometry: string[]; fields: string[]; color?: string; visible?: boolean }
 
 export interface GroupNode { id: string; type: 'group'; name: string; visible: boolean; expanded: boolean; children: LayerItem[] }
 
@@ -305,7 +310,7 @@ export type OgcKind = 'auto' | 'wms' | 'wmts' | 'wfs' | 'ogcapi' | 'stac';
 export interface OgcLayer {
   id: string; title: string; abstract: string | null; bbox_wgs84: number[] | null; crs: string[]; formats: string[];
   styles: { name: string | null; title: string | null; default?: boolean }[]; keywords: string[];
-  add: (Record<string, unknown> & { kind: 'wms' | 'xyz'; url: string }) | null;
+  add: (Record<string, unknown> & { kind: 'wms' | 'xyz' | 'mvt'; url: string }) | null;
   imports: { kind: 'wfs' | 'ogcapi-features' | 'stac-search'; type_name?: string; crs?: string | null; format?: string | null; items_url?: string; paging?: boolean; page_size?: number | null }[];
   unsupported: string | null; extra: Record<string, unknown>;
 }

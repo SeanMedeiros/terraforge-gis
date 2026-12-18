@@ -347,7 +347,7 @@ def test_ogcapi_landing(server):
     assert smp.imports == [{"kind": "ogcapi-features", "items_url": f"{server}/api/collections/samples/items"}]
     assert smp.add["url"].startswith(f"{server}/api/collections/samples/map?bbox={{bbox-epsg-3857}}")
     assert smp.extra["tilesets_url"] == f"{server}/api/collections/samples/map/tiles"
-    assert "vector tiles" in layers["mvt"].unsupported
+    assert layers["mvt"].unsupported is None and layers["mvt"].extra["vector_tilesets_url"].endswith("/api/collections/mvt/tiles")
     t = ogc.resolve_ogcapi_tiles(smp.extra["tilesets_url"])
     assert t["url"] == f"{server}/api/collections/samples/map/tiles/WebMercatorQuad/{{z}}/{{y}}/{{x}}?f=png"
 

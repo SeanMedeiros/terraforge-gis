@@ -7,6 +7,9 @@ import { labelLayers } from './labels';
 
 export const OVERLAY_PREFIX = 'ovl-';
 
+/** Default colours of vector-tile source layers (distinguishable, colour-blind aware order). */
+export const MVT_PALETTE = ['#0072b2', '#d55e00', '#009e73', '#cc79a7', '#e69f00', '#56b4e9', '#7f3c8d', '#3d6b20', '#b23a48', '#5e4fa2'];
+
 type Built = { sourceId: string; source: SourceSpecification; layers: LayerSpecification[] };
 
 const geomFilter = (types: string[]): FilterSpecification => ['in', ['geometry-type'], ['literal', types]] as FilterSpecification;
@@ -77,6 +80,37 @@ export function buildLayer(l: LayerItem, ds: Dataset | undefined, tileVersion: n
       sourceId: sid,
       source: { type: 'raster', tiles: [`${location.origin}/api/tiles/raster/${ds.id}/{z}/{x}/{y}.png?${p}`], tileSize: 256, bounds: b, maxzoom: 22 },
       layers: [{ id: `lyr-${l.id}-raster`, type: 'raster', source: sid, paint: { 'raster-opacity': l.opacity, 'raster-resampling': r.resampling === 'nearest' ? 'nearest' : 'linear', 'raster-fade-duration': 0 } }],
+    };
+  }
+  if (l.kind === 'mvt' && l.service) {
+    let url = l.service.url;
+    if (l.service.credential_id) url = proxiedTileUrl(l.service.credential_id, url);
+    const layers: LayerSpecification[] = [];
+    (l.service.vector_layers ?? []).forEach((vl, k) => {
+      if (vl.visible === false) return;
+      const color = vl.color ?? MVT_PALETTE[k % MVT_PALETTE.length];
+      const geom = vl.geometry.length ? vl.geometry : ['point', 'line', 'polygon'];
+      const common = { source: sid, 'source-layer': vl.id } as const;
+      const base = `lyr-${l.id}-mvt${k}`;
+      if (geom.includes('polygon')) {
+        layers.push({ id: `${base}-fill`, type: 'fill', ...common, filter: geomFilter(['Polygon', 'MultiPolygon']), paint: { 'fill-color': color, 'fill-opacity': 0.35 * l.opacity } });
+        layers.push({ id: `${base}-outline`, type: 'line', ...common, filter: geomFilter(['Polygon', 'MultiPolygon']), paint: { 'line-color': color, 'line-width': 1, 'line-opacity': l.opacity } });
+      }
+      if (geom.includes('line')) {
+        layers.push({ id: `${base}-line`, type: 'line', ...common, filter: geomFilter(['LineString', 'MultiLineString']), paint: { 'line-color': color, 'line-width': 1.6, 'line-opacity': l.opacity } });
+      }
+      if (geom.includes('point')) {
+        layers.push({ id: `${base}-point`, type: 'circle', ...common, filter: geomFilter(['Point', 'MultiPoint']), paint: { 'circle-color': color, 'circle-radius': 3.5, 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 0.8, 'circle-opacity': l.opacity, 'circle-stroke-opacity': l.opacity } });
+      }
+    });
+    return {
+      sourceId: sid,
+      source: {
+        type: 'vector', tiles: [url], attribution: l.service.attribution,
+        minzoom: l.service.minzoom ?? 0, maxzoom: l.service.maxzoom ?? 22,
+        ...(validBounds(l.service.bounds) ? { bounds: l.service.bounds as [number, number, number, number] } : {}),
+      },
+      layers,
     };
   }
   if ((l.kind === 'xyz' || l.kind === 'wms') && l.service) {

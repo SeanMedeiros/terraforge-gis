@@ -11,7 +11,7 @@ import { useStore } from '../store/store';
 
 function kindIcon(l: LayerItem, gt: string | null | undefined) {
   if (l.kind === 'raster') return <Grid3x3 size={14} />;
-  if (l.kind === 'xyz' || l.kind === 'wms') return <Globe size={14} />;
+  if (l.kind === 'xyz' || l.kind === 'wms' || l.kind === 'mvt') return <Globe size={14} />;
   if ((gt ?? '').includes('Point')) return <MapPin size={14} />;
   if ((gt ?? '').includes('Line')) return <Minus size={14} />;
   return <Pentagon size={14} />;

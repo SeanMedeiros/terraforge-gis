@@ -7,7 +7,7 @@ import type {
   ProjectSummary, Run, UploadResult, InspectItem, AuthStatus, AuthUser, MembersDoc, AuditRow, ProjectRole,
   LasInspectFile, LasImportResult, BhCurve, BhEditResult, BhHistoryEntry,
   EmProfile, EmSounding, GmPreview, GmScene, GmSpec, ErtModel, ErtPseudo, GeoProfile, GeoQC, GeoSurveyMeta, SectionData, SectionTies, SectionDoc, SectionDisplay, SectionSettings, InterpFeature,
-  OgcCredential, OgcKind, OgcService, StacSearchResult, IgrfPoint,
+  OgcCredential, OgcKind, VectorTileLayer, OgcService, StacSearchResult, IgrfPoint,
 } from './types';
 
 export class ApiError extends Error {
@@ -97,8 +97,10 @@ export const api = {
     req<{ format: string; url: string; features: WmsInfoResult['features']; text: string | null }>('POST', '/api/ogc/featureinfo', body),
   ogcWmtsFeatureInfo: (body: Record<string, unknown>) =>
     req<{ format: string; url: string; features: WmsInfoResult['features']; text: string | null }>('POST', '/api/ogc/wmts-featureinfo', body),
-  ogcTiles: (tilesetsUrl: string, credentialId?: string | null) =>
-    req<Record<string, unknown> & { kind: 'xyz'; url: string }>('POST', '/api/ogc/tiles', { tilesets_url: tilesetsUrl, credential_id: credentialId || null }),
+  ogcTiles: (tilesetsUrl: string, credentialId?: string | null, dataType: 'map' | 'vector' = 'map', center?: number[] | null) =>
+    req<Record<string, unknown> & { kind: 'xyz' | 'mvt'; url: string }>('POST', '/api/ogc/tiles', { tilesets_url: tilesetsUrl, credential_id: credentialId || null, data_type: dataType, center: center ?? null }),
+  ogcVectorLayers: (body: { url: string; center?: number[] | null; minzoom?: number; maxzoom?: number; credential_id?: string | null }) =>
+    req<{ vector_layers: VectorTileLayer[]; layers_from: string }>('POST', '/api/ogc/vector-layers', body),
   stacSearch: (body: Record<string, unknown>) => req<StacSearchResult>('POST', '/api/ogc/stac/search', body),
   ogcImport: (projectId: string, body: Record<string, unknown>) =>
     req<Dataset & { import_warnings: string[] }>('POST', `/api/projects/${projectId}/ogc/import`, body),

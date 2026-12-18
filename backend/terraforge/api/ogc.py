@@ -46,6 +46,16 @@ class InspectBody(BaseModel):
 class TilesBody(BaseModel):
     credential_id: str | None = Field(None, max_length=64, description="Saved credential to send to this service's origin")
     tilesets_url: str = Field(min_length=8, max_length=4000)
+    data_type: Literal["map", "vector"] = "map"
+    center: list[float] | None = Field(None, description="[lon, lat] near the data, for sampling vector tiles")
+
+
+class VectorLayersBody(BaseModel):
+    credential_id: str | None = Field(None, max_length=64)
+    url: str = Field(min_length=8, max_length=4000, description="Vector-tile URL template with {z} {x} {y}")
+    center: list[float] | None = None
+    minzoom: int = Field(0, ge=0, le=24)
+    maxzoom: int = Field(22, ge=0, le=24)
 
 
 class StacSearchBody(BaseModel):
@@ -326,10 +336,25 @@ def tiles(body: TilesBody, request: Request, db: Session = Depends(get_db)):
     """Tile URL template of an OGC API - Tiles collection (WebMercatorQuad map tiles)."""
     with _credential(request, db, body.credential_id, body.tilesets_url):
         try:
-            out = ogc.resolve_ogcapi_tiles(body.tilesets_url)
+            c = tuple(body.center[:2]) if body.center and len(body.center) >= 2 else None
+            out = ogc.resolve_ogcapi_tiles(body.tilesets_url, body.data_type, c)
         except ogc.OGCError as exc:
             raise _fail(exc, 502) from exc
         return ogc.redact(out) if body.credential_id else out
+
+
+@router.post("/api/ogc/vector-layers")
+def vector_layers(body: VectorLayersBody, request: Request, db: Session = Depends(get_db)):
+    """Source layers of a vector-tile service (names, geometry types, attribute keys), read from sample tiles."""
+    if not all(k in body.url for k in ("{z}", "{x}", "{y}")):
+        raise HTTPException(422, "The URL template needs {z}, {x} and {y}")
+    with _credential(request, db, body.credential_id, body.url):
+        c = tuple(body.center[:2]) if body.center and len(body.center) >= 2 else None
+        try:
+            layers, where = ogc.discover_mvt_layers(body.url, c, body.minzoom, max(body.minzoom, body.maxzoom))
+        except ogc.OGCError as exc:
+            raise _fail(exc, 502) from exc
+        return {"vector_layers": layers, "layers_from": f"sample tile {where['tile']}"}
 
 
 @router.post("/api/ogc/stac/search")
