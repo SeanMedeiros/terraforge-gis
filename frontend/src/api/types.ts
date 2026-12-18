@@ -296,7 +296,7 @@ export interface OgcLayer {
   id: string; title: string; abstract: string | null; bbox_wgs84: number[] | null; crs: string[]; formats: string[];
   styles: { name: string | null; title: string | null; default?: boolean }[]; keywords: string[];
   add: (Record<string, unknown> & { kind: 'wms' | 'xyz'; url: string }) | null;
-  imports: { kind: 'wfs' | 'ogcapi-features' | 'stac-search'; type_name?: string; crs?: string | null; format?: string | null; items_url?: string }[];
+  imports: { kind: 'wfs' | 'ogcapi-features' | 'stac-search'; type_name?: string; crs?: string | null; format?: string | null; items_url?: string; paging?: boolean; page_size?: number | null }[];
   unsupported: string | null; extra: Record<string, unknown>;
 }
 

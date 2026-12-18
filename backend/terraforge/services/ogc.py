@@ -14,6 +14,7 @@ redirect.
 
 from __future__ import annotations
 
+import hashlib
 import ipaddress
 import json
 import math
@@ -656,6 +657,21 @@ def parse_wfs(root: ET.Element, url: str) -> Service:
         rf = _child(gf, "ResultFormat")
         global_formats = [_ln(f.tag) for f in (list(rf) if rf is not None else [])]
     s.extra["getfeature_url"] = getfeature_url or s.url
+    # WFS 2.0 result paging (ISO 19142 §7.7.4.4): STARTINDEX/COUNT are honoured only where the server declares
+    # ImplementsResultPaging; CountDefault is the most features it returns for one request.
+    paging, count_default = False, None
+    om = _child(root, "OperationsMetadata")
+    # Service-level constraints, then those of the GetFeature operation (GeoServer puts CountDefault there).
+    gf_op = next((op for op in _children(om, "Operation") if op.attrib.get("name") == "GetFeature"), None)
+    for c in _children(om, "Constraint") + _children(gf_op, "Constraint"):
+        name = c.attrib.get("name", "")
+        val = _text(c, "DefaultValue")
+        if name == "ImplementsResultPaging":
+            paging = (val or "").strip().upper() == "TRUE"
+        elif name == "CountDefault" and val and val.strip().isdigit():
+            count_default = int(val.strip())
+    paging = paging and version.startswith("2.")
+    s.extra["paging"], s.extra["count_default"] = paging, count_default
     for ft in _children(_child(root, "FeatureTypeList"), "FeatureType"):
         name = _text(ft, "Name") or ""
         default_crs = _text(ft, "DefaultCRS") or _text(ft, "DefaultSRS") or _text(ft, "SRS")
@@ -677,7 +693,8 @@ def parse_wfs(root: ET.Element, url: str) -> Service:
         lyr = Layer(name, _text(ft, "Title") or name, _text(ft, "Abstract"), bbox,
                     [c for c in [default_crs, *other] if c], formats,
                     keywords=[k.text.strip() for k in _children(_child(ft, "Keywords"), "Keyword") if k.text])
-        lyr.imports = [{"kind": "wfs", "type_name": name, "crs": default_crs, "format": _wfs_format(formats, version)}]
+        lyr.imports = [{"kind": "wfs", "type_name": name, "crs": default_crs, "format": _wfs_format(formats, version),
+                        "paging": paging, "page_size": count_default}]
         s.layers.append(lyr)
     return s
 
@@ -696,13 +713,15 @@ def _wfs_format(formats: list[str], version: str) -> str | None:
 
 
 def wfs_getfeature_params(version: str, type_name: str, crs: str | None, fmt: str | None, max_features: int,
-                          bbox_wgs84: list[float] | None) -> dict:
+                          bbox_wgs84: list[float] | None, start_index: int | None = None) -> dict:
     """GetFeature KVP. A bounding box is given in WGS 84; WFS 1.1/2.0 take it with the EPSG URN, whose axis order is
     latitude, longitude."""
     p: dict[str, Any] = {"SERVICE": "WFS", "REQUEST": "GetFeature", "VERSION": version}
     if version.startswith("2."):
         p["TYPENAMES"] = type_name
         p["COUNT"] = str(max_features)
+        if start_index is not None:
+            p["STARTINDEX"] = str(start_index)
     else:
         p["TYPENAME"] = type_name
         p["MAXFEATURES"] = str(max_features)
@@ -998,14 +1017,11 @@ def now_iso() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
 
 
-def download_wfs(base_url: str, version: str, type_name: str, crs: str | None, fmt: str | None, max_features: int,
-                 bbox_wgs84: list[float] | None, dest_dir: Path) -> tuple[Path, dict, list[str]]:
-    params = wfs_getfeature_params(version, type_name, crs, fmt, max_features, bbox_wgs84)
-    is_json = bool(fmt) and any(j in fmt.lower() for j in ("json",))
-    safe = re.sub(r"[^\w.-]+", "_", type_name)[:80] or "features"
-    path = dest_dir / f"{safe}.{'geojson' if is_json else 'gml'}"
-    r = fetch(base_url, params=params, to_file=path, limit=get_settings().max_upload_bytes,
-              accept="application/json" if is_json else "application/gml+xml, text/xml")
+WFS_PAGE_SIZE = 5000  # features per GetFeature request when paging (lowered to the server's CountDefault)
+WFS_MAX_PAGES = 2000
+
+
+def _wfs_check_exception(path: Path) -> None:
     head = path.read_bytes()[:4096].lstrip()
     if head.startswith(b"<"):
         try:
@@ -1015,16 +1031,190 @@ def download_wfs(base_url: str, version: str, type_name: str, crs: str | None, f
         msg = exception_message(root) if root is not None else None
         if msg:
             raise OGCError(f"WFS GetFeature failed: {msg}")
+
+
+def _number_matched(value: Any) -> int | None:
+    """numberMatched of a WFS 2.0 response ("unknown" is allowed by the standard)."""
+    if isinstance(value, int) and value >= 0:
+        return value
+    if isinstance(value, str) and value.strip().isdigit():
+        return int(value.strip())
+    return None
+
+
+def _gml_page(path: Path) -> tuple[ET.Element, list[ET.Element], int | None, dict[str, str]]:
+    """Root, member elements and numberMatched of one GML GetFeature page, with the namespace prefixes it declares
+    (so a merged document keeps them)."""
+    ns: dict[str, str] = {}
+    for _ev, (prefix, uri) in ET.iterparse(path, events=("start-ns",)):
+        ns.setdefault(prefix, uri)
+    root = _xml(path.read_bytes())
+    members: list[ET.Element] = []
+    for el in list(root):
+        if _ln(el.tag) in ("member", "featureMember"):
+            members.append(el)
+        elif _ln(el.tag) == "featureMembers":
+            members += list(el)
+    return root, members, _number_matched(root.attrib.get("numberMatched")), ns
+
+
+def _gml_id(member: ET.Element) -> str | None:
+    feat = next(iter(member), member) if _ln(member.tag) in ("member", "featureMember") else member
+    for k, v in feat.attrib.items():
+        if _ln(k) in ("id", "fid"):
+            return v
+    return None
+
+
+def download_wfs(base_url: str, version: str, type_name: str, crs: str | None, fmt: str | None, max_features: int,
+                 bbox_wgs84: list[float] | None, dest_dir: Path, *, paging: bool = False,
+                 page_size: int | None = None) -> tuple[Path, dict, list[str]]:
+    """GetFeature for one feature type. With `paging` (a WFS 2.0 server that declares ImplementsResultPaging) the
+    features are requested page by page with STARTINDEX/COUNT until the server has no more or `max_features` is
+    reached, and the pages are merged into one file; otherwise one request up to `max_features`."""
+    is_json = bool(fmt) and "json" in fmt.lower()
+    safe = re.sub(r"[^\w.-]+", "_", type_name)[:80] or "features"
+    path = dest_dir / f"{safe}.{'geojson' if is_json else 'gml'}"
+    accept = "application/json" if is_json else "application/gml+xml, text/xml"
+    limit = get_settings().max_upload_bytes
+    paging = paging and version.startswith("2.")
+    if not paging:
+        params = wfs_getfeature_params(version, type_name, crs, fmt, max_features, bbox_wgs84)
+        r = fetch(base_url, params=params, to_file=path, limit=limit, accept=accept)
+        _wfs_check_exception(path)
+        warnings = []
+        n = _count_features(path, is_json)
+        if n is not None and n >= max_features:
+            warnings.append(f"The service returned {n} features, the requested maximum: the layer may contain more. "
+                            "Raise the limit or restrict the area to get all of them."
+                            + ("" if version.startswith("2.") else " (This WFS version has no standard paging.)"))
+        if n == 0:
+            warnings.append("The service returned no features for this request.")
+        request = {"url": with_params(base_url, params), "service": "WFS", "version": version, "type_name": type_name,
+                   "srs_name": crs, "output_format": fmt or "(server default)", "max_features": max_features,
+                   "bbox_wgs84": bbox_wgs84, "retrieved": now_iso(), "final_url": r.url, "paging": False}
+        return path, request, warnings
+
+    size = max(1, min(page_size or WFS_PAGE_SIZE, WFS_PAGE_SIZE))
+    pages: list[dict] = []
+    json_features: list[dict] = []
+    gml_root: ET.Element | None = None
+    gml_members: list[ET.Element] = []
+    gml_ns: dict[str, str] = {}
+    seen: set[str] = set()
+    duplicates = 0
+    matched: int | None = None
+    total_bytes = 0
+    start = 0
+    exhausted = False
+    first_params = None
+    head: dict = {}
+    while start < max_features and len(pages) < WFS_MAX_PAGES:
+        count = min(size, max_features - start)
+        params = wfs_getfeature_params(version, type_name, crs, fmt, count, bbox_wgs84, start_index=start)
+        first_params = first_params or params
+        page_path = dest_dir / f".page-{len(pages):05d}"
+        fetch(base_url, params=params, to_file=page_path, limit=limit, accept=accept)
+        _wfs_check_exception(page_path)
+        data = page_path.read_bytes()
+        total_bytes += len(data)
+        if total_bytes > limit:
+            raise OGCError(f"The paged download exceeds the limit of {limit / 1e6:.0f} MB")
+        if is_json:
+            try:
+                doc = json.loads(data)
+            except ValueError as exc:
+                raise OGCError(f"Page {len(pages) + 1} is not valid JSON") from exc
+            if doc.get("type") != "FeatureCollection":
+                raise OGCError("The GetFeature response is not a GeoJSON FeatureCollection")
+            feats = doc.get("features") or []
+            m = _number_matched(doc.get("numberMatched", doc.get("totalFeatures")))
+            for f in feats:
+                fid = f.get("id")
+                if fid is not None and str(fid) in seen:
+                    duplicates += 1
+                    continue
+                if fid is not None:
+                    seen.add(str(fid))
+                json_features.append(f)
+            returned = len(feats)
+            if not pages:
+                head = {k: v for k, v in doc.items() if k not in ("features", "numberReturned", "links")}
+        else:
+            root, members, m, ns = _gml_page(page_path)
+            for prefix, uri in ns.items():
+                gml_ns.setdefault(prefix, uri)
+            if gml_root is None:
+                gml_root = root
+                for el in list(root):
+                    if _ln(el.tag) in ("member", "featureMember", "featureMembers"):
+                        root.remove(el)
+            for el in members:
+                fid = _gml_id(el)
+                if fid is not None and fid in seen:
+                    duplicates += 1
+                    continue
+                if fid is not None:
+                    seen.add(fid)
+                gml_members.append(el)
+            returned = len(members)
+        matched = m if m is not None else matched
+        pages.append({"start_index": start, "count": count, "returned": returned,
+                      "sha256": hashlib.sha256(data).hexdigest(), "url": with_params(base_url, params)})
+        page_path.unlink()
+        start += returned
+        if returned == 0:
+            exhausted = True
+            break
+        if matched is not None and start >= matched:
+            exhausted = True
+            break
+        if matched is None and returned < count:
+            exhausted = True  # a short page with no numberMatched: the server had no more
+            break
+
+    if is_json:
+        doc = dict(head)
+        doc["type"] = "FeatureCollection"
+        doc["features"] = json_features
+        doc.pop("numberMatched", None)
+        doc.pop("totalFeatures", None)
+        path.write_text(json.dumps(doc))
+        n = len(json_features)
+    else:
+        for prefix, uri in gml_ns.items():
+            if prefix and not re.match(r"ns\d+$", prefix):
+                ET.register_namespace(prefix, uri)
+        assert gml_root is not None
+        for el in gml_members:
+            gml_root.append(el)
+        for k in list(gml_root.attrib):
+            if _ln(k) in ("numberReturned", "numberMatched", "next", "previous"):
+                del gml_root.attrib[k]
+        gml_root.set("numberReturned", str(len(gml_members)))
+        gml_root.set("numberMatched", str(len(gml_members)))
+        ET.ElementTree(gml_root).write(path, encoding="utf-8", xml_declaration=True)
+        n = len(gml_members)
+
     warnings = []
-    n = _count_features(path, is_json)
-    if n is not None and n >= max_features:
-        warnings.append(f"The service returned {n} features, the requested maximum: the layer may contain more. "
-                        "Raise the limit or restrict the area to get all of them.")
+    if duplicates:
+        warnings.append(f"{duplicates} features appeared on more than one page and were kept once: the server's order "
+                        "changed between requests, so features may also be missing. Compare the count with the "
+                        "service or restrict the area to fit one page.")
+    if matched is not None and n < min(matched, max_features) and not duplicates:
+        warnings.append(f"The service reported {matched} matching features but returned {n}.")
+    if not exhausted:
+        more = f"of {matched} " if matched is not None else ""
+        warnings.append(f"Stopped at {n} features {more}(the requested maximum): the layer has more. Raise the limit "
+                        "or restrict the area to get all of them.")
     if n == 0:
         warnings.append("The service returned no features for this request.")
-    request = {"url": with_params(base_url, params), "service": "WFS", "version": version, "type_name": type_name,
-               "srs_name": crs, "output_format": fmt or "(server default)", "max_features": max_features,
-               "bbox_wgs84": bbox_wgs84, "retrieved": now_iso(), "final_url": r.url}
+    request = {"url": with_params(base_url, first_params or {}), "service": "WFS", "version": version,
+               "type_name": type_name, "srs_name": crs, "output_format": fmt or "(server default)",
+               "max_features": max_features, "bbox_wgs84": bbox_wgs84, "retrieved": now_iso(), "paging": True,
+               "page_size": size, "number_matched": matched, "features_merged": n, "duplicates_dropped": duplicates,
+               "pages": pages,
+               "note": "The imported file is the merge of the pages listed (each with the SHA-256 of the response)."}
     return path, request, warnings
 
 

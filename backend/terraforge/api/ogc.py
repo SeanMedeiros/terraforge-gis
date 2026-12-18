@@ -61,6 +61,8 @@ class ImportBody(BaseModel):
     type_name: str | None = None
     crs: str | None = None
     format: str | None = None
+    paging: bool = False  # the server declares ImplementsResultPaging (from the capabilities)
+    page_size: int | None = Field(None, ge=1, le=1_000_000)  # its CountDefault
     # OGC API - Features
     items_url: str | None = None
     # common
@@ -182,7 +184,8 @@ def import_from_service(body: ImportBody, project: Project = Depends(get_project
             if not body.type_name:
                 raise HTTPException(422, "type_name is required")
             path, request, warnings = ogc.download_wfs(body.service_url, body.version or "2.0.0", body.type_name,
-                                                       body.crs, body.format, body.max_features, body.bbox, files)
+                                                       body.crs, body.format, body.max_features, body.bbox, files,
+                                                       paging=body.paging, page_size=body.page_size)
             kind, name = "vector", body.name or body.type_name
         elif body.source == "ogcapi-features":
             if not body.items_url:

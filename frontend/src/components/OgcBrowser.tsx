@@ -183,7 +183,7 @@ function FeatureImport({ svc, layer, spec }: { svc: OgcService; layer: OgcLayer;
     try {
       const body: Record<string, unknown> = { source: spec.kind, service_url: svc.kind === 'wfs' ? (svc.extra.getfeature_url as string) || svc.url : svc.url, name, max_features: maxFeatures };
       if (inView && st.viewBounds) body.bbox = st.viewBounds;
-      if (spec.kind === 'wfs') Object.assign(body, { version: svc.version, type_name: spec.type_name, crs: spec.crs, format: spec.format });
+      if (spec.kind === 'wfs') Object.assign(body, { version: svc.version, type_name: spec.type_name, crs: spec.crs, format: spec.format, paging: !!spec.paging, page_size: spec.page_size ?? null });
       else body.items_url = spec.items_url;
       imported(await api.ogcImport(st.project.id, body));
     } catch (e) { st.toast('error', (e as Error).message); } finally { setBusy(false); }
@@ -198,7 +198,7 @@ function FeatureImport({ svc, layer, spec }: { svc: OgcService; layer: OgcLayer;
       </div>
       <div className="row gap">
         <button className="btn primary" data-testid="ogc-import" disabled={busy} onClick={() => void run()}>{busy ? 'Downloading…' : 'Download and import'}</button>
-        <span className="muted small">{spec.kind === 'wfs' ? `WFS GetFeature · ${spec.format ?? 'GML (server default)'} · ${spec.crs ?? 'default CRS'}` : 'OGC API - Features items (GeoJSON, CRS84), all pages up to the maximum'}</span>
+        <span className="muted small">{spec.kind === 'wfs' ? `WFS GetFeature · ${spec.format ?? 'GML (server default)'} · ${spec.crs ?? 'default CRS'} · ${spec.paging ? `paged (STARTINDEX/COUNT${spec.page_size ? `, up to ${spec.page_size} per request` : ''})` : 'one request (the server declares no paging)'}` : 'OGC API - Features items (GeoJSON, CRS84), all pages up to the maximum'}</span>
       </div>
     </div>
   );

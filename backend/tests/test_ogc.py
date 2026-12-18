@@ -93,7 +93,10 @@ WFS_200 = """<?xml version="1.0"?>
  <ows:ServiceIdentification><ows:Title>Synthetic WFS</ows:Title><ows:Fees>NONE</ows:Fees></ows:ServiceIdentification>
  <ows:OperationsMetadata><ows:Operation name="GetFeature"><ows:DCP><ows:HTTP><ows:Get xlink:href="{base}/wfs?"/></ows:HTTP></ows:DCP>
   <ows:Parameter name="outputFormat"><ows:AllowedValues><ows:Value>application/gml+xml; version=3.2</ows:Value>
-   <ows:Value>application/json</ows:Value></ows:AllowedValues></ows:Parameter></ows:Operation></ows:OperationsMetadata>
+   <ows:Value>application/json</ows:Value></ows:AllowedValues></ows:Parameter>
+   <ows:Constraint name="CountDefault"><ows:NoValues/><ows:DefaultValue>10</ows:DefaultValue></ows:Constraint></ows:Operation>
+  <ows:Constraint name="ImplementsResultPaging"><ows:NoValues/><ows:DefaultValue>TRUE</ows:DefaultValue></ows:Constraint>
+ </ows:OperationsMetadata>
  <wfs:FeatureTypeList>
   <wfs:FeatureType><wfs:Name>geo:outcrops</wfs:Name><wfs:Title>Outcrops</wfs:Title>
    <wfs:DefaultCRS>urn:ogc:def:crs:EPSG::4326</wfs:DefaultCRS><wfs:OtherCRS>urn:ogc:def:crs:EPSG::31983</wfs:OtherCRS>
@@ -141,6 +144,27 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def _paged(self, q: dict):
+        """23 features served with STARTINDEX/COUNT, capped at CountDefault (10). 'geo:unstable' shifts its order by
+        one after the first page, as a server without a stable sort can."""
+        total, start = 23, int(q.get("startindex", 0))
+        count = min(int(q.get("count", 10)), 10)
+        order = list(range(total))
+        if q["typenames"] == "geo:unstable" and start > 0:
+            order = order[1:] + order[:1]
+        ids = order[start:start + count]
+        if "gml" in q.get("outputformat", "").lower():
+            members = "".join(f"""<wfs:member><geo:many gml:id="many.{i}"><geo:n>{i}</geo:n><geo:geom>
+ <gml:Point srsName="urn:ogc:def:crs:EPSG::4326" gml:id="pt.{i}"><gml:pos>-23 {-45 + i * 0.01:.2f}</gml:pos></gml:Point>
+ </geo:geom></geo:many></wfs:member>""" for i in ids)
+            return self._send(f"""<?xml version="1.0"?><wfs:FeatureCollection xmlns:wfs="http://www.opengis.net/wfs/2.0"
+ xmlns:gml="http://www.opengis.net/gml/3.2" xmlns:geo="http://example.org/geo" numberMatched="{total}"
+ numberReturned="{len(ids)}">{members}</wfs:FeatureCollection>""", "application/gml+xml; version=3.2")
+        feats = [{"type": "Feature", "id": f"many.{i}", "geometry": {"type": "Point", "coordinates": [-45 + i * 0.01, -23]},
+                  "properties": {"n": i}} for i in ids]
+        return self._send(json.dumps({"type": "FeatureCollection", "features": feats, "numberMatched": total,
+                                      "numberReturned": len(ids)}), "application/json")
+
     def do_POST(self):
         n = int(self.headers.get("Content-Length", 0))
         body = json.loads(self.rfile.read(n) or b"{}")
@@ -165,6 +189,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(EXCEPTION, "text/xml", 400)
             if q.get("typenames") == "geo:gmlonly":
                 return self._send(GML_32, "application/gml+xml; version=3.2")
+            if q.get("typenames") in ("geo:many", "geo:unstable"):
+                return self._paged(q)
             count = int(q.get("count", 100))
             feats = [{"type": "Feature", "id": f"outcrops.{i}", "geometry": {"type": "Point", "coordinates": [lon, lat]},
                       "properties": {"lith": lith}} for i, (lon, lat, lith) in enumerate(OUTCROPS)][:count]
@@ -300,7 +326,8 @@ def test_wfs_capabilities_and_formats(server):
     assert (s.kind, s.version, s.extra["getfeature_url"]) == ("wfs", "2.0.0", f"{server}/wfs?")
     layers = {lyr.id: lyr for lyr in s.layers}
     assert layers["geo:outcrops"].imports == [{"kind": "wfs", "type_name": "geo:outcrops",
-                                               "crs": "urn:ogc:def:crs:EPSG::4326", "format": "application/json"}]
+                                               "crs": "urn:ogc:def:crs:EPSG::4326", "format": "application/json",
+                                              "paging": True, "page_size": 10}]
     assert layers["geo:outcrops"].bbox_wgs84 == [-46, -24, -44, -22]
     assert layers["geo:gmlonly"].imports[0]["format"] == "application/gml+xml; version=3.2"
 
@@ -413,6 +440,57 @@ def test_import_wfs_gml_latitude_first(client, project, server):
     expected = sorted((lith, [lon, lat]) for lon, lat, lith in OUTCROPS)
     for (l1, c1), (l2, c2) in zip(pts, expected, strict=True):
         assert l1 == l2 and math.isclose(c1[0], c2[0], abs_tol=1e-9) and math.isclose(c1[1], c2[1], abs_tol=1e-9)
+
+
+def _wfs_many(client, project, **kw) -> dict:
+    body = {"source": "wfs", "service_url": f"{kw.pop('server')}/wfs?", "version": "2.0.0", "type_name": "geo:many",
+            "crs": "urn:ogc:def:crs:EPSG::4326", "format": "application/json", "paging": True, "page_size": 10}
+    body.update(kw)
+    r = client.post(f"/api/projects/{project['id']}/ogc/import", json=body)
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+def test_wfs_paging_capabilities(server):
+    s = ogc.inspect_service(f"{server}/wfs?service=WFS&request=GetCapabilities", "wfs")
+    assert s.extra["paging"] is True and s.extra["count_default"] == 10
+    assert s.layers[0].imports[0]["paging"] is True and s.layers[0].imports[0]["page_size"] == 10
+
+
+def test_import_wfs_paged_geojson(client, project, server):
+    Handler.log.clear()
+    ds = _wfs_many(client, project, server=server, max_features=1000)
+    assert ds["feature_count"] == 23 and ds["import_warnings"] == []
+    starts = sorted(int(parse_qs(urlsplit(x[4:]).query)["STARTINDEX"][0]) for x in Handler.log if "geo%3Amany" in x)
+    assert starts == [0, 10, 20]  # three pages; stops once numberMatched (23) is reached
+    req = _lineage_params(client, ds["id"])
+    text = json.dumps(req)
+    assert '"number_matched": 23' in text and '"features_merged": 23' in text and text.count('"sha256"') >= 3
+    ns = sorted(f["properties"]["n"] for f in client.get(f"/api/datasets/{ds['id']}/features",
+                                                          params={"limit": 100}).json()["features"])
+    assert ns == list(range(23))
+
+
+def test_import_wfs_paged_stops_at_maximum(client, project, server):
+    ds = _wfs_many(client, project, server=server, max_features=15)
+    assert ds["feature_count"] == 15
+    assert any("Stopped at 15 features of 23" in w for w in ds["import_warnings"])
+
+
+def test_import_wfs_paged_gml(client, project, server):
+    ds = _wfs_many(client, project, server=server, format="application/gml+xml; version=3.2", max_features=1000)
+    assert ds["feature_count"] == 23 and ds["import_warnings"] == []
+    fc = client.get(f"/api/datasets/{ds['id']}/features", params={"limit": 100, "geometry": True}).json()
+    by_n = {int(f["properties"]["n"]): f["geometry"]["coordinates"] for f in fc["features"]}
+    assert sorted(by_n) == list(range(23))
+    assert math.isclose(by_n[7][0], -44.93, abs_tol=1e-9) and math.isclose(by_n[7][1], -23, abs_tol=1e-9)  # lat first
+
+
+def test_import_wfs_paged_unstable_order_is_reported(client, project, server):
+    ds = _wfs_many(client, project, server=server, type_name="geo:unstable", max_features=1000)
+    # Pages 2 and 3 are shifted by one: feature 10 is skipped and feature 0 comes again at the end.
+    assert ds["feature_count"] == 22
+    assert any("more than one page" in w for w in ds["import_warnings"])
 
 
 def test_import_wfs_exception_is_reported(client, project, server):
