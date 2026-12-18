@@ -22,12 +22,16 @@ A JSON document. It holds **references** to datasets, never the data itself.
         "filter": { "field": "dip", "op": "gt", "value": "50" } },
       { "id": "r1", "type": "layer", "kind": "raster", "datasetId": "uuid", "name": "DEM", "visible": true, "opacity": 1,
         "rasterStyle": { "mode": "pseudocolor|rgb", "bands": [1], "cmap": "terrain", "vmin": [700], "vmax": [1100], "resampling": "bilinear" } },
-      { "id": "s1", "type": "layer", "kind": "xyz|wms", "name": "OSM", "visible": true, "opacity": 1,
-        "service": { "url": "...", "layers": "...", "attribution": "...", "version": "1.3.0" } }
+      { "id": "s1", "type": "layer", "kind": "xyz|wms|mvt", "name": "OSM", "visible": true, "opacity": 1,
+        "service": { "url": "...", "layers": "...", "attribution": "...", "version": "1.3.0",
+                     "credential_id": "uuid",            // optional: a credential stored (encrypted) on the server
+                     "vector_layers": [{ "id": "units", "geometry": ["polygon"], "fields": ["unit"],
+                                         "color": "#0072b2", "visible": true }] } }   // kind "mvt" only
     ],
     "view": { "center": [lon, lat], "zoom": 12.5, "bearing": 0, "pitch": 0 },
     "bookmarks": [{ "id": "b1", "name": "...", "view": { /* as above */ } }],
-    "connections": [{ "id": "c1", "name": "SGB/CPRM WMS Server", "url": "https://…/geoserver/wms", "kind": "wms" }],
+    "connections": [{ "id": "c1", "name": "SGB/CPRM WMS Server", "url": "https://…/geoserver/wms", "kind": "wms",
+                      "credential_id": null }],
     "layouts": [{ "id": "l1", "name": "Layout 1", "page": { "size": "A3", "orientation": "landscape" },
                   "center": [lon, lat], "scale": 25000, "title": "...", "subtitle": "", "author": "", "organization": "",
                   "date": "2026-11-24", "notes": "", "sources": "...",
@@ -58,5 +62,10 @@ A JSON document. It holds **references** to datasets, never the data itself.
 - Readers reject files whose `format_version` is newer than they support.
 - When a project file is imported, the datasets it references that are missing on the server are reported as `missing_datasets`. Layers that reference them fail validation until the data is re-imported.
 - The size of the state is limited to 5 MB. Large data belongs in datasets.
+- Service credentials are never part of the state: `credential_id` names a credential stored encrypted on the server
+  (see [web-services.md](web-services.md#authenticated-services)). On another server the id names nothing and the
+  layer stays empty until a credential is entered again.
+- A WMTS layer on a non-Web-Mercator grid has a same-origin `url` (`/api/ogc/wmts-warp/{z}/{x}/{y}.png?c=…&l=…&m=…`):
+  the server reprojects its tiles.
 - Sections (definition and interpretation) are small project objects and are embedded. They are recreated when a file is imported as a new project. Their dataset references may then be reported as missing.
 - Version history: v1 (2026-11): initial format; `sections` added (optional, ignored by older readers).

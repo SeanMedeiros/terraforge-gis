@@ -70,7 +70,7 @@ def _check_host(url: str) -> None:
     if not parts.hostname:
         raise OGCError("The URL has no host name")
     if parts.username or parts.password:
-        raise OGCError("Credentials in the URL are not supported")
+        raise OGCError("A user name or password in the URL is not supported: save a credential for the service instead")
     if allow_private_networks():
         return
     try:

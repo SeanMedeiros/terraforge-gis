@@ -137,3 +137,8 @@ geomodel_uncertainty and pointcloud.
 `variogram_models` holds saved variogram models: `id`, `project_id` (cascade), `name`, `version` (unique per project
 and name), `dataset_id` (set null), `source`, `model`, `experimental`, `fit` (JSONB), `notes`, `created_by`,
 `software_version` and `created_at`. Saving under an existing name inserts a new version; rows are never updated.
+
+`service_credentials` (migration 0012) holds credentials for authenticated web services: `id`, `project_id`
+(cascade), `label`, `origin` (scheme://host:port), `auth_type` (`basic`, `bearer`, `header`, `query`), `username`,
+`param_name` (header or query-parameter name), `secret_enc` (the secret encrypted with Fernet; the key is outside the
+database), `created_by`, `created_at`, `last_used_at`. The API never returns `secret_enc` or the secret.

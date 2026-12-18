@@ -75,8 +75,23 @@ Operational details: [docs/operations.md](docs/operations.md).
 - Unknown `/api` paths answer 404. They never fall through to the web client.
 
 **Data sovereignty and integrity**
-- The server makes no outbound calls; scientific data is never sent to external services. External tile and WMS
-  layers are requested by the browser only when the user adds them.
+- Scientific data is never sent to external services. The server contacts a web service only when the user asks
+  for one: reading capabilities, downloading features or assets, feature info, and the tiles of authenticated or
+  reprojected layers. Other external tile and WMS layers are requested by the browser, only when the user adds them.
+- **Server-side request forgery**: on multi-user servers, requests to private, loopback and link-local addresses are
+  refused, each redirect is re-checked, and sizes and timeouts are bounded (see
+  [docs/web-services.md](docs/web-services.md#security)).
+
+**Web-service credentials**
+- **Encrypted at rest** with Fernet (AES-128-CBC + HMAC-SHA256). The key is kept outside the database:
+  `TERRAFORGE_CREDENTIALS_KEY`, or a 0600 file in the data directory. It is not included in backups.
+- **Bound to one origin**: the credential is never sent to another host, including on redirects.
+- **Never returned by the API, never in project files, provenance or audit details**. Query-string keys and the
+  signatures of pre-signed URLs are masked in recorded addresses.
+- **Never in the browser**: tiles go through a same-origin proxy, which only accepts URLs on the credential's
+  origin and only image or vector-tile answers.
+- **Scoped to a project**: any member may use a credential; only editors and owners may create or delete one. A
+  test checks that a non-member gets "not found".
 - Originals are preserved and checksummed (multi-file sources included); processing never overwrites inputs.
   Feature edits are recorded in an append-only edit log.
 - Migrations are managed by Alembic.

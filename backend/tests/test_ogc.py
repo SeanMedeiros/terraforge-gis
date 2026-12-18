@@ -395,7 +395,7 @@ def test_private_addresses_refused_on_multi_user_servers(monkeypatch):
             ogc._check_host(url)
     with pytest.raises(ogc.OGCError, match="http"):
         ogc._check_host("file:///etc/passwd")
-    with pytest.raises(ogc.OGCError, match="Credentials"):
+    with pytest.raises(ogc.OGCError, match="save a credential"):
         ogc._check_host("http://user:pw@example.org/")
     monkeypatch.setattr(ogc, "get_settings", lambda: Settings(auth_mode="local", ogc_allow_private=True))
     ogc._check_host("http://127.0.0.1:8000/wms")  # explicitly allowed by the operator

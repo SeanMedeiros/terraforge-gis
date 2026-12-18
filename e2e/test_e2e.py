@@ -2211,6 +2211,196 @@ def test_ogc_services_workflow(page: Page):
         srv.shutdown()
 
 
+def _protected_and_vector_server(tmp: Path):
+    """SYNTHETIC services: a WMTS on a UTM zone 23S grid behind HTTP Basic authentication (user geo, password
+    e2e-secret-77), and an OGC API with vector tiles written by GDAL's MVT driver (two made-up units and a fault)."""
+    import base64 as _b64
+    import io
+    import json as _json
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from typing import ClassVar
+
+    import geopandas as gpd
+    import numpy as np
+    import pyogrio
+    from PIL import Image
+    from shapely.geometry import LineString, Polygon
+
+    opts = {"MINZOOM": "6", "MAXZOOM": "6", "COMPRESS": "NO", "FORMAT": "DIRECTORY"}
+    units = gpd.GeoDataFrame({"unit": ["Granite (synthetic)", "Schist (synthetic)"]}, crs=4326, geometry=[
+        Polygon([(-45.2, -23.2), (-44.9, -23.2), (-44.9, -22.9), (-45.2, -22.9)]),
+        Polygon([(-44.9, -23.2), (-44.8, -23.2), (-44.8, -22.9), (-44.9, -22.9)])])
+    faults = gpd.GeoDataFrame({"name": ["F1"]}, crs=4326, geometry=[LineString([(-45.1, -23.1), (-44.85, -22.95)])])
+    pyogrio.write_dataframe(units, tmp / "u", driver="MVT", layer="units", dataset_options=opts)
+    pyogrio.write_dataframe(faults, tmp / "f", driver="MVT", layer="faults", dataset_options=opts)
+    mvt = {}
+    for f in (tmp / "u").rglob("*.pbf"):
+        other = tmp / "f" / f.relative_to(tmp / "u")
+        mvt[str(f.relative_to(tmp / "u"))] = f.read_bytes() + (other.read_bytes() if other.exists() else b"")
+
+    auth_ok = "Basic " + _b64.b64encode(b"geo:e2e-secret-77").decode()
+    res = [512.0, 128.0, 32.0, 8.0]
+    caps = ("""<?xml version="1.0"?><Capabilities xmlns="http://www.opengis.net/wmts/1.0" xmlns:ows="http://www.opengis.net/ows/1.1"
+ version="1.0.0"><ows:ServiceIdentification><ows:Title>Protected UTM WMTS (synthetic)</ows:Title></ows:ServiceIdentification>
+ <Contents><Layer><ows:Title>Survey grid UTM 23S</ows:Title><ows:Identifier>survey</ows:Identifier>
+ <ows:WGS84BoundingBox><ows:LowerCorner>-46 -24</ows:LowerCorner><ows:UpperCorner>-44 -22</ows:UpperCorner></ows:WGS84BoundingBox>
+ <Style isDefault="true"><ows:Identifier>default</ows:Identifier></Style><Format>image/png</Format>
+ <TileMatrixSetLink><TileMatrixSet>utm23s</TileMatrixSet></TileMatrixSetLink>
+ <ResourceURL format="image/png" resourceType="tile" template="{b}/wmts/t/{TileMatrix}/{TileRow}/{TileCol}.png"/></Layer>
+ <TileMatrixSet><ows:Identifier>utm23s</ows:Identifier><ows:SupportedCRS>urn:ogc:def:crs:EPSG::31983</ows:SupportedCRS>"""
+            + "".join(f"""<TileMatrix><ows:Identifier>{i}</ows:Identifier><ScaleDenominator>{r / 0.00028!r}</ScaleDenominator>
+ <TopLeftCorner>100000 7600000</TopLeftCorner><TileWidth>256</TileWidth><TileHeight>256</TileHeight>
+ <MatrixWidth>{4 ** (i + 1)}</MatrixWidth><MatrixHeight>{4 ** (i + 1)}</MatrixHeight></TileMatrix>""" for i, r in enumerate(res))
+            + "</TileMatrixSet></Contents></Capabilities>")
+
+    def utm_tile(lvl: int, row: int, col: int) -> bytes:
+        r = res[lvl]
+        j, i = np.mgrid[0:256, 0:256]
+        e = 100000 + (col * 256 + i + 0.5) * r
+        n = 7600000 - (row * 256 + j + 0.5) * r
+        grid = ((np.floor(e / 10000) + np.floor(n / 10000)) % 2).astype(bool)  # 10 km UTM checkerboard
+        img = np.zeros((256, 256, 4), np.uint8)
+        img[...] = (230, 196, 120, 170)
+        img[grid] = (150, 110, 60, 170)
+        buf = io.BytesIO()
+        Image.fromarray(img, "RGBA").save(buf, "PNG")
+        return buf.getvalue()
+
+    class H(BaseHTTPRequestHandler):
+        seen: ClassVar[list[tuple[str, bool]]] = []
+
+        def log_message(self, *a):
+            pass
+
+        def _send(self, body: bytes, ctype: str, status: int = 200, extra: dict | None = None):
+            self.send_response(status)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            for k, v in (extra or {}).items():
+                self.send_header(k, v)
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):  # noqa: N802
+            from urllib.parse import urlsplit
+            path = urlsplit(self.path).path
+            b = f"http://127.0.0.1:{srv.server_port}"
+            if path.startswith("/wmts"):
+                ok = self.headers.get("Authorization") == auth_ok
+                H.seen.append((path, ok))
+                if not ok:
+                    return self._send(b"Unauthorized", "text/plain", 401, {"WWW-Authenticate": 'Basic realm="survey"'})
+                if path == "/wmts":
+                    return self._send(caps.replace("{b}", b).encode(), "application/xml")
+                lvl, row, col = path[len("/wmts/t/"):-4].split("/")
+                return self._send(utm_tile(int(lvl), int(row), int(col)), "image/png")
+            tms = "http://www.opengis.net/def/tilematrixset/OGC/1.0/WebMercatorQuad"
+            if path == "/api":
+                return self._send(_json.dumps({"title": "Synthetic vector tiles", "links": [
+                    {"rel": "data", "href": f"{b}/api/collections"}]}).encode(), "application/json")
+            if path == "/api/collections":
+                return self._send(_json.dumps({"collections": [{"id": "geology", "title": "Geology vector tiles (synthetic)",
+                    "extent": {"spatial": {"bbox": [[-45.2, -23.2, -44.8, -22.9]]}}, "links": [
+                    {"rel": "http://www.opengis.net/def/rel/ogc/1.0/tilesets-vector", "href": f"{b}/api/collections/geology/tiles"}]}]}).encode(),
+                    "application/json")
+            if path == "/api/collections/geology/tiles":
+                return self._send(_json.dumps({"tilesets": [{"dataType": "vector", "tileMatrixSetURI": tms,
+                    "tileMatrixSetLimits": [{"tileMatrix": "6"}], "links": [{"rel": "item", "type": "application/vnd.mapbox-vector-tile",
+                    "href": f"{b}/mvt/{{tileMatrix}}/{{tileRow}}/{{tileCol}}"}]}]}).encode(), "application/json")
+            if path.startswith("/mvt/"):
+                z, row, col = path.split("/")[2:5]
+                data = mvt.get(f"{z}/{col}/{row}.pbf")
+                if data is None:
+                    return self._send(b"", "application/vnd.mapbox-vector-tile", 404)
+                return self._send(data, "application/vnd.mapbox-vector-tile", 200, {"Access-Control-Allow-Origin": "*"})
+            self._send(b"", "text/plain", 404)
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+    srv.seen = H.seen
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv, f"http://127.0.0.1:{srv.server_port}"
+
+
+def test_authenticated_reprojected_and_vector_services(page: Page, tmp_path):
+    """A WMTS behind HTTP Basic on a UTM grid: refused without a credential; with one saved (encrypted on the server)
+    its tiles are reprojected to Web Mercator by the server, and the browser never contacts the service nor sees the
+    password. An OGC API collection served as vector tiles is drawn per source layer and identified."""
+    srv, base = _protected_and_vector_server(tmp_path)
+    browser_hits: list[str] = []
+    page.on("request", lambda r: browser_hits.append(r.url) if r.url.startswith(base) else None)
+    try:
+        name = f"E2E services {int(time.time())}"
+        open_app(page)
+        page.get_by_test_id("new-project-name").fill(name)
+        pick_crs(page, ".start .crs-picker", "EPSG:31983")
+        page.get_by_test_id("create-project").click()
+        expect(page.get_by_test_id("project-title")).to_contain_text(name)
+
+        page.get_by_test_id("menu-layer").click()
+        page.get_by_test_id("menu-ogc").click()
+        dlg = page.get_by_test_id("ogc-dialog")
+        page.get_by_test_id("ogc-url").fill(base + "/wmts")
+        page.get_by_test_id("ogc-connect").click()
+        expect(page.get_by_test_id("ogc-error")).to_contain_text("requires authentication")
+
+        page.get_by_test_id("ogc-credential").select_option("+")
+        form = page.get_by_test_id("ogc-credential-form")
+        expect(form).to_contain_text(base)  # sent only to this origin
+        form.get_by_role("textbox").first.fill("Survey server")
+        page.get_by_test_id("ogc-cred-user").fill("geo")
+        page.get_by_test_id("ogc-cred-secret").fill("e2e-secret-77")
+        page.get_by_test_id("ogc-cred-save").click()
+        expect(page.get_by_test_id("ogc-credential")).to_contain_text("Survey server")
+        page.get_by_test_id("ogc-connect").click()
+        expect(page.get_by_test_id("ogc-detail")).to_contain_text("Survey grid UTM 23S")
+        expect(page.get_by_test_id("ogc-detail")).to_contain_text("reprojected to Web Mercator")
+        dlg.get_by_role("button", name="Save").click()
+        shot(page, "18c_ogc_credential")
+        page.get_by_test_id("ogc-add").click()
+        expect(page.get_by_test_id("layer-tree")).to_contain_text("Survey grid UTM 23S")
+        page.keyboard.press("Escape")
+        page.evaluate("() => window.__tfMap.jumpTo({ center: [-45.0, -23.05], zoom: 10, bearing: 0 })")
+        page.wait_for_function("() => window.__tfMap.areTilesLoaded()", timeout=60000)
+        tiles = [p for p, ok in srv.seen if p.startswith("/wmts/t/")]
+        assert tiles and all(ok for p, ok in srv.seen if p.startswith("/wmts/t/")), srv.seen[-5:]
+
+        # Vector tiles from an OGC API collection
+        page.get_by_test_id("menu-layer").click()
+        page.get_by_test_id("menu-ogc").click()
+        page.get_by_test_id("ogc-credential").select_option("")
+        page.get_by_test_id("ogc-url").fill(base + "/api")
+        page.get_by_test_id("ogc-connect").click()
+        expect(page.get_by_test_id("ogc-detail")).to_contain_text("Geology vector tiles (synthetic)")
+        page.get_by_test_id("ogc-add-vector").click()
+        expect(page.get_by_test_id("layer-tree")).to_contain_text("Geology vector tiles (synthetic)")
+        page.keyboard.press("Escape")
+        page.evaluate("() => window.__tfMap.jumpTo({ center: [-45.0, -23.05], zoom: 10, bearing: 0 })")
+        page.wait_for_function("() => window.__tfMap.areTilesLoaded()", timeout=60000)
+        shot(page, "18d_reprojected_and_vector_tiles")
+        page.get_by_test_id("tb-identify").click()
+        pt = page.evaluate("() => { const p = window.__tfMap.project([-45.1, -23.15]); return [p.x, p.y]; }")
+        box = page.get_by_test_id("map").bounding_box()
+        page.mouse.click(box["x"] + pt[0], box["y"] + pt[1])
+        ident = page.get_by_test_id("identify-wms").filter(has_text="Vector tiles")
+        expect(ident).to_contain_text("Granite (synthetic)")
+        expect(ident).to_contain_text("units")
+        page.keyboard.press("Escape")
+
+        # The protected service was reached only by the server; the password never reached the page.
+        assert not [u for u in browser_hits if "/wmts" in u], browser_hits[:5]
+        html = page.content()
+        assert "e2e-secret-77" not in html
+        page.get_by_test_id("tb-save").click()
+        page.wait_for_timeout(800)
+        state = page.evaluate("async () => (await (await fetch('/api/projects')).json())")
+        pid = next(p["id"] for p in state if p["name"] == name)
+        doc = page.evaluate(f"async () => JSON.stringify(await (await fetch('/api/projects/{pid}')).json())")
+        assert "e2e-secret-77" not in doc and "credential_id" in doc
+    finally:
+        srv.shutdown()
+
+
 def test_levelling_workflow(page: Page):
     """Base-station record imported as an attribute table (wizard), diurnal correction and tie-line levelling from the
     Processing toolbox, results compared with the known synthetic field."""

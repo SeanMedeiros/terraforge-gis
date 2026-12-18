@@ -181,6 +181,10 @@ How it behaves:
 - **Uploads**: files that were uploaded but never imported are not backed up.
 - **Contents**: backups contain password hashes and all project data. They are written with mode 0700/0600;
   store them encrypted and off-site.
+- **Web-service credentials**: the database holds them encrypted. Their key, `<data dir>/secrets/service-credentials.key`
+  or `TERRAFORGE_CREDENTIALS_KEY`, is deliberately not in the backup, so a stolen backup does not reveal them. Keep a
+  copy of the key elsewhere. A restore onto a server without the key works, but every saved credential then answers
+  "cannot be decrypted" and must be entered again.
 
 **Verify a restore** in the application with *Project → Validate project* (checksums of every original file), or
 with `GET /api/projects/{id}/validate?verify_checksums=true`.
@@ -220,6 +224,7 @@ older version, restore the backup taken before the upgrade with that version's c
 - [ ] `TERRAFORGE_ADMIN_PASSWORD` removed from `.env` after the first sign-in.
 - [ ] `TERRAFORGE_FORWARDED_ALLOW_IPS` limited to the proxy.
 - [ ] `TERRAFORGE_MAX_UPLOAD_BYTES` and the proxy body limit sized for your data.
+- [ ] Web-service credential key (`<data dir>/secrets/service-credentials.key`, or `TERRAFORGE_CREDENTIALS_KEY`) copied somewhere safe, separately from the backups.
 - [ ] `TERRAFORGE_OGC_ALLOW_PRIVATE` left unset (private addresses refused) unless intranet map servers are needed; outgoing traffic from the server filtered by a firewall.
 - [ ] Daily backups copied off the host; a restore rehearsed.
 - [ ] Host firewall, OS updates, Docker updates.

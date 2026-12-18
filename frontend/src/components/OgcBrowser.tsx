@@ -86,7 +86,7 @@ export function OgcBrowserDialog({ onClose }: { onClose: () => void }) {
 
   return (
     <Modal title="Connect to OGC / STAC service" onClose={onClose} width={980} testId="ogc-dialog">
-      <div className="warn-box small">Requests go from TerraForge to the address you enter, and map tiles are loaded by your browser from that server. Your project data is not sent; only the area you choose to download is part of a request. Respect each provider's terms and attribution. Without these services the application works fully offline.</div>
+      <div className="warn-box small">Requests go from TerraForge to the address you enter, and map tiles are loaded by your browser from that server — except tiles of services with a credential and of grids reprojected to Web Mercator, which pass through TerraForge. Your project data is not sent; only the area you choose to download is part of a request. Respect each provider's terms and attribution. Without these services the application works fully offline.</div>
       <div className="ogc-connect">
         <Field label="Service address"><input data-testid="ogc-url" value={url} placeholder="https://example.org/geoserver/wms  ·  https://…/ogcapi  ·  https://…/stac" onChange={(e) => setUrl(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') void connect(); }} /></Field>
         <Field label="Type"><select value={kind} onChange={(e) => setKind(e.target.value as OgcKind)}>{Object.entries(KIND_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
