@@ -64,13 +64,18 @@ def test_demo_build_through_the_api(client):
     assert "geophysics.grid" in {r["operation"] for r in lin["runs"]}
 
     # section interpretation (labelled), layout in the project state, fitted variogram with its notes
-    sec = client.get(f"/api/projects/{pid}/sections").json()[0]
+    secs = {s["name"]: s for s in client.get(f"/api/projects/{pid}/sections").json()}
+    sec = secs["A–A′"]
     feats = client.get(f"/api/sections/{sec['id']}").json()["interpretation"]["features"]
     assert {f["role"] for f in feats} == {"fault", "contact"}
     assert all(f["properties"]["certainty"] == "inferred" and f["properties"]["basis"] for f in feats)
     fault = next(f for f in feats if f["role"] == "fault")
     (d0, z0), (d1, z1) = fault["coords"]
     assert z1 < z0 and d1 < d0  # dips towards A (apparent dip about -70° on this section)
+    # a second, bent section and the fence diagram of both: they cross once
+    assert len(secs["B–B′"]["line"]) == 3
+    fence = client.get(f"/api/projects/{pid}/fence", params={"ids": f"{sec['id']},{secs['B–B′']['id']}"}).json()
+    assert len(fence["ties"]) == 1 and len(fence["holes"]) >= 3
     assert p["state"]["layouts"][0]["name"] == "Geological map A3 (demo)"
     vg = client.get(f"/api/projects/{pid}/variograms").json()
     assert len(vg) == 1 and "block model" in vg[0]["notes"] and "none is built" in vg[0]["notes"]  # says why

@@ -4,7 +4,7 @@
 
 **Open-source GIS for geology and geophysics.** A self-hosted web GIS (React + MapLibre, FastAPI + PostGIS + GDAL/PROJ) aimed at geological surveys, universities, consultancies and exploration teams.
 
-> Status: **v0.43 (latest release: [v0.43.0](https://github.com/SeanMedeiros/terraforge-gis/releases/tag/v0.43.0)) — GIS core (Phase 2) with OGC/STAC web services (WFS paging, authenticated services, vector tiles, WMTS on any tile grid), geological mapping, structural geology and map layouts (Phase 3), drillholes with downhole logs and editing, and geological cross-sections (Phase 4), magnetics with diurnal correction (including a distant base station), tie-line levelling, heading and lag corrections, micro-levelling, drape-to-level and level-to-drape continuation (equivalent sources) and IGRF-14, gravity (Earth tide, ocean loading, geoid model and indirect effect, marine and airborne Bouguer), resistivity/IP, radiometrics, 2-D seismic display and electromagnetics (Phase 5), 3-D implicit geological modelling (Phase 6), lidar point clouds and raster tools (Phase 7), and production readiness (Phase 8): multi-user accounts with private projects and roles, an audit log, verified Docker Compose deployment, and checksummed backup/restore.** See [CHECKLIST.md](CHECKLIST.md) for the honest, per-feature status.
+> Status: **v0.44 (latest release: [v0.44.0](https://github.com/SeanMedeiros/terraforge-gis/releases/tag/v0.44.0)) — GIS core (Phase 2) with OGC/STAC web services (WFS paging, authenticated services, vector tiles, WMTS on any tile grid), geological mapping, structural geology and map layouts (Phase 3), drillholes with downhole logs and editing, and geological cross-sections with fence diagrams in 3-D (Phase 4), magnetics with diurnal correction (including a distant base station), tie-line levelling, heading and lag corrections, micro-levelling, drape-to-level and level-to-drape continuation (equivalent sources) and IGRF-14, gravity (Earth tide, ocean loading, geoid model and indirect effect, marine and airborne Bouguer), resistivity/IP, radiometrics, 2-D seismic display and electromagnetics (Phase 5), 3-D implicit geological modelling (Phase 6), lidar point clouds and raster tools (Phase 7), and production readiness (Phase 8): multi-user accounts with private projects and roles, an audit log, verified Docker Compose deployment, and checksummed backup/restore.** See [CHECKLIST.md](CHECKLIST.md) for the honest, per-feature status.
 
 ![Demo project (synthetic data)](docs/img/demo-project.png)
 
@@ -111,6 +111,7 @@ the Docker image include the sample data.
   - Interpretation editor (contacts, faults, unit polygons, snapping, undo), stored apart from observed data.
   - SVG/PDF export and 3-D GeoJSON of the interpretation.
   - Sections compared side by side at one scale, with **ties** where the lines cross (also across CRSs) and a mis-tie table of the interpreted lines.
+  - **Fence diagrams**: up to 12 sections in 3-D, folded at their bends, with interpretation, topography, drillholes at their true positions, ties and a DEM surface; sections can also be shown inside the 3-D geological model.
 - **Resistivity / IP**:
   - Unified data format import with explicit georeferencing and elevation source.
   - Geometric factors and Edwards median depths verified against closed forms.
@@ -219,9 +220,9 @@ Details: [docs/installation.md](docs/installation.md) · Development: [docs/deve
 
 | Suite | Command | Count |
 |---|---|---|
-| Backend (real PostGIS) | `cd backend && pytest` | 545 |
-| Frontend unit | `cd frontend && npm test` | 115 |
-| Browser end-to-end | `pytest e2e/` (server running; the multi-user test starts its own) | 26 workflows (demo project and guided tour, GIS core, multiple map views, web services (OGC), authenticated, reprojected and vector-tile services, geology, layouts, drillholes, downhole logs, drillhole editing, compositing, grade statistics, variography, block models, cross-sections, magnetics, magnetic levelling, micro-levelling and IGRF removal, gravity, resistivity/IP, radiometrics, seismic, electromagnetics, 3-D model, point clouds, raster tools, multi-user accounts and sharing); fails on any CSP violation |
+| Backend (real PostGIS) | `cd backend && pytest` | 550 |
+| Frontend unit | `cd frontend && npm test` | 119 |
+| Browser end-to-end | `pytest e2e/` (server running; the multi-user test starts its own) | 26 workflows (demo project and guided tour, GIS core, multiple map views, web services (OGC), authenticated, reprojected and vector-tile services, geology, layouts, drillholes, downhole logs, drillhole editing, compositing, grade statistics, variography, block models, cross-sections and fence diagrams, magnetics, magnetic levelling, micro-levelling and IGRF removal, gravity, resistivity/IP, radiometrics, seismic, electromagnetics, 3-D model, point clouds, raster tools, multi-user accounts and sharing); fails on any CSP violation |
 
 The scientific tests check numbers, not just that code runs. Examples:
 - The UTM central meridian on the equator must land at exactly (500000, 10000000).

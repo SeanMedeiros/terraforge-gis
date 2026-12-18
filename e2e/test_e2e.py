@@ -2714,7 +2714,7 @@ def test_demo_project_and_tour(page: Page):
 
     expects = {  # what each step must open (None: only layers change)
         "map": None, "stereonet": "structural-panel", "drillholes": "bh-panel", "variogram": "vg-dialog",
-        "section": "section-viewer", "model3d": "gm-viewer", "magnetics": "geo-panel", "kriging": "geo-panel",
+        "section": "section-viewer", "fence": "fence-viewer", "model3d": "gm-viewer", "magnetics": "geo-panel", "kriging": "geo-panel",
         "levelling": None, "gravity": None, "ert": "ert-viewer", "radiometrics": None, "seismic": "seis-viewer",
         "em": "em-viewer", "lidar": "pc-viewer", "layout": "layout-composer", "history": "layer-props",
     }
@@ -2727,8 +2727,19 @@ def test_demo_project_and_tour(page: Page):
         if target:
             expect(page.get_by_test_id(target)).to_be_visible(timeout=30000)
         page.wait_for_timeout(1500)
+        if sid == "fence":
+            expect(page.get_by_test_id("fence-legend")).to_contain_text("tie between sections", timeout=60000)
+            page.wait_for_timeout(1500)
+            names = page.evaluate("() => { const n = []; window.__tfFence.traverse((o) => n.push(o.name)); return n; }")
+            assert {"panel:A–A′", "panel:B–B′", "terrain-surface"} <= set(names), names[:20]
+            assert any(n.startswith("line:A–A′:") for n in names) and any(n.startswith("interval:") for n in names)
+            px = page.evaluate("""() => { const c = document.querySelector('[data-testid=fence-canvas] canvas');
+                const g = c.getContext('webgl2') || c.getContext('webgl'); const a = new Uint8Array(4 * 64);
+                g.readPixels(Math.floor(c.width / 2) - 32, Math.floor(c.height / 2), 64, 1, g.RGBA, g.UNSIGNED_BYTE, a);
+                return new Set(Array.from(a)).size; }""")
+            assert px > 4, "the fence canvas is blank"
         shot(page, f"t2_tour_{sid}")
-        if target in ("vg-dialog", "section-viewer", "gm-viewer", "ert-viewer", "seis-viewer", "em-viewer", "pc-viewer",
+        if target in ("vg-dialog", "section-viewer", "fence-viewer", "gm-viewer", "ert-viewer", "seis-viewer", "em-viewer", "pc-viewer",
                       "layout-composer", "layer-props"):
             # each window's own close button (some viewers keep Escape for their editing tools)
             page.get_by_test_id(target).locator("button[aria-label='Close'], button[title='Close']").first.click()

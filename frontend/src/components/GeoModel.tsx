@@ -8,6 +8,8 @@ import { useStore } from '../store/store';
 import { trackJob } from './ProcessingPanel';
 import { UncertaintySummary } from './GeoModelUncertainty';
 import { Field, Modal, downloadUrl, fmtNum } from './ui';
+import { buildFence, type Fence } from '../utils/fence';
+import { MAX_FENCE } from '../utils/sectionGeom';
 
 const fieldsOf = (d?: Dataset) => (d?.metadata.fields ?? []).map((f) => f.name);
 const isPoly = (d: Dataset) => d.kind === 'vector' && /Polygon/.test(d.geometry_type ?? '');
@@ -273,7 +275,14 @@ export function GeoModelViewer({ payload, onClose }: { payload: { id: string; un
   const [scene, setScene] = useState<GmScene | null>(null);
   const [block, setBlock] = useState<Uint8Array | null>(null);
   const [ve, setVe] = useState(2);
-  const [show, setShow] = useState({ topo: true, surfaces: true, faults: true, points: true, orientations: true, holes: true, slice: false, box: true });
+  const [show, setShow] = useState({ topo: true, surfaces: true, faults: true, points: true, orientations: true, holes: true, slice: false, box: true, sections: false });
+  const [fence, setFence] = useState<Fence | null>(null);
+  const sectionIds = st.sections.map((s) => s.id);
+  useEffect(() => {
+    if (!show.sections || !scene || !st.project || !sectionIds.length) { setFence(null); return; }
+    api.fence(st.project.id, sectionIds.slice(0, MAX_FENCE), { crs: scene.crs_code ?? null })
+      .then(setFence).catch((e: Error) => { st.toast('error', e.message); setShow((x) => ({ ...x, sections: false })); });
+  }, [show.sections, scene, st.project?.id, sectionIds.join(',')]);
   const [opacity, setOpacity] = useState(0.85);
   const [slice, setSlice] = useState<{ axis: 'x' | 'y' | 'z'; index: number }>({ axis: 'y', index: 0 });
   const uncs = Object.values(st.datasets).filter((d) => d.kind === 'geomodel_uncertainty' && (d.metadata as any).uncertainty?.model_id === payload?.id);
@@ -469,7 +478,15 @@ export function GeoModelViewer({ payload, onClose }: { payload: { id: string; un
       const north = new THREE.ArrowHelper(new THREE.Vector3(0, 1, 0), P(x0, y1, z1), (y1 - y0) * 0.12, 0x1d2a33);
       group.add(north);
     }
-  }, [scene, block, ve, show, opacity, slice, centre, field, colourBy]);
+    if (show.sections && fence) {
+      // geological sections in place: their interpretation, on the vertical plane of each section (section-to-3-D)
+      const resolution = new THREE.Vector2();
+      three.current.renderer.getSize(resolution);
+      const span = Math.max(scene.extent[1] - scene.extent[0], scene.extent[3] - scene.extent[2]);
+      group.add(buildFence(fence, P, { show: { panels: true, interpretation: true, topography: false, holes: false, ties: false, terrain: false },
+        terrainOpacity: 1, ve, holeRadius: 1, fat: { resolution, dashScale: span / 150 } }));
+    }
+  }, [scene, block, ve, show, opacity, slice, centre, field, colourBy, fence]);
 
   if (!ds) return null;
   const savePng = () => {
@@ -494,6 +511,7 @@ export function GeoModelViewer({ payload, onClose }: { payload: { id: string; un
       </div>
       <div className="row gap wrap small" style={{ padding: '6px 12px', alignItems: 'center', borderBottom: '1px solid var(--border, #ddd)' }}>
         {tog('topo', 'Topography (modelled map)')}{tog('surfaces', 'Unit bases')}{tog('faults', 'Faults')}{tog('points', 'Interface points')}{tog('orientations', 'Orientations')}{tog('holes', 'Drillholes')}{tog('box', 'Box & north')}
+        {!!st.sections.length && tog('sections', `Sections (${Math.min(st.sections.length, MAX_FENCE)})`)}
         <label className="check small">V.E. ×<input type="number" min={1} max={10} step={0.5} value={ve} onChange={(e) => setVe(Math.max(1, +e.target.value))} style={{ width: 52 }} data-testid="gm-ve" /></label>
         <label className="check small">Opacity <input type="range" min={0.2} max={1} step={0.05} value={opacity} onChange={(e) => setOpacity(+e.target.value)} /></label>
         {tog('slice', 'Block slice')}

@@ -1,3 +1,4 @@
+import type { Fence } from '../utils/fence';
 import type {
   DemoStatus,
   SurveyVariogram,
@@ -188,6 +189,8 @@ export const api = {
   patchSection: (id: string, body: { name?: string; width?: number; settings?: SectionSettings; display?: SectionDisplay }) => req<SectionDoc>('PATCH', `/api/sections/${id}`, body),
   deleteSection: (id: string) => req<void>('DELETE', `/api/sections/${id}`),
   sectionData: (id: string) => req<SectionData>('GET', `/api/sections/${id}/data`),
+  fence: (pid: string, ids: string[], opts: { demId?: string | null; crs?: string | null } = {}) =>
+    req<Fence>('GET', `/api/projects/${pid}/fence?ids=${ids.map(encodeURIComponent).join(',')}${opts.demId ? `&dem_id=${encodeURIComponent(opts.demId)}` : ''}${opts.crs ? `&crs=${encodeURIComponent(opts.crs)}` : ''}`),
   sectionTies: (pid: string, ids: string[]) => req<SectionTies>('GET', `/api/projects/${pid}/sections/ties?ids=${ids.map(encodeURIComponent).join(',')}`),
   saveInterpretation: (id: string, base_version: number, features: InterpFeature[]) =>
     req<{ interpretation_version: number; warnings: string[]; n_features: number }>('PUT', `/api/sections/${id}/interpretation`, { base_version, features }),

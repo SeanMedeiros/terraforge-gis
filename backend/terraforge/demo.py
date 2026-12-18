@@ -474,6 +474,27 @@ def build_demo(c, samples: Path, progress: Callable[[int, int, str], None] | Non
         raise DemoError(f"Section interpretation rejected: {r.text}")
     log(f"Section {sec['name']}: {data['length']:.0f} m, {len(data['boreholes'])} holes, {len(data['structures'])} measurements, "
           f"{len(data['line_crossings'])} crossings; interpretation: {len(feats)} feature(s), labelled interpreted")
+
+    step("Cross-section B–B′ and a fence diagram")
+    # B-B' bends once: from SYN-DH-05 north-east to a turning point, then east to SYN-DH-06; it crosses A-A'.
+    h5, h6 = (604300.0, 7794400.0), (607400.0, 7797900.0)
+    line_b = [[h5[0] - 300.0, h5[1] - 400.0], [605900.0, 7796300.0], [h6[0] + 300.0, h6[1] + 150.0]]
+    sec_b = c.post(f"/api/projects/{pid}/sections", json={
+        "name": "B–B′", "crs": "EPSG:31983", "line_crs": "EPSG:31983", "line": line_b, "width": 600,
+        "settings": {"dem_id": dem["id"], "layer_ids": [units["id"], faults["id"], struct["id"]], "borehole_dataset_ids": [bh["id"]],
+                     "interval_table": "lithology", "interval_field": "LITH", "azimuth_reference_default": "true_north"},
+        "display": {"ve": 2}}).raise_for_status().json()
+    data_b = c.get(f"/api/sections/{sec_b['id']}/data").raise_for_status().json()
+    feats_b = _interpretation(data_b, line_b, samples)
+    if feats_b:
+        r = c.put(f"/api/sections/{sec_b['id']}/interpretation", json={"base_version": sec_b.get("interpretation_version", 0),
+                                                                        "features": feats_b})
+        if r.status_code >= 400:
+            raise DemoError(f"Section interpretation rejected: {r.text}")
+    fence = c.get(f"/api/projects/{pid}/fence", params={"ids": f"{sec['id']},{sec_b['id']}", "dem_id": dem["id"]})
+    fence.raise_for_status()
+    log(f"Section {sec_b['name']}: {data_b['length']:.0f} m, {len(data_b['boreholes'])} holes; interpretation: "
+        f"{len(feats_b)} feature(s); fence diagram with {len(fence.json()['ties'])} tie(s)")
     return pid
 
 
@@ -497,8 +518,12 @@ def _interpretation(data: dict, line: list[list[float]], samples: Path) -> list[
 
     from .geology.sections import apparent_dip
 
-    (x0, y0), (x1, y1) = line[0], line[-1]
-    sec_az = math.degrees(math.atan2(x1 - x0, y1 - y0)) % 360  # grid azimuth of A→A′
+    def sec_az(d: float) -> float:
+        """Grid azimuth of the section segment at chainage d (sections may bend)."""
+        for sg in data["segments"]:
+            if sg["d0"] <= d <= sg["d1"]:
+                return float(sg["azimuth_grid"])
+        return float(data["segments"][-1]["azimuth_grid"])
     topo = data["topography"]
 
     def z_at(d: float) -> float:
@@ -512,7 +537,7 @@ def _interpretation(data: dict, line: list[list[float]], samples: Path) -> list[
     for x in data["line_crossings"]:
         if str((x.get("properties") or {}).get("fault_id")) != "F1":
             continue
-        ad = apparent_dip(float(ert["azimuth_grid_deg"]), float(fz["dip_deg"]), sec_az)
+        ad = apparent_dip(float(ert["azimuth_grid_deg"]), float(fz["dip_deg"]), sec_az(x["d"]))
         feats.append({"id": "demo-fault-f1", "kind": "line", "role": "fault",
                       "coords": _down_dip(x["d"], x["z_surface"], ad, 600.0),
                       "properties": {"label": "F1 (normal)", "certainty": "inferred",
@@ -553,4 +578,5 @@ STEPS = [
     'Layers, styles and map view',
     'Cross-section A–A′',
     "Cross-section A–A′: interpreted fault and contact",
+    "Cross-section B–B′ and a fence diagram",
 ]

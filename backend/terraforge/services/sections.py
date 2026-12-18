@@ -522,6 +522,9 @@ def section_data(db: Session, sec: Section) -> dict:
                     "md": [_r(m) for m in mds],
                     "min_abs_offset": _r(float(np.min(np.abs(loc.offset)))), "max_abs_offset": _r(float(np.max(np.abs(loc.offset)))),
                     "fraction_in_corridor": _r(float(inside.mean()), 3), "intervals": []}
+            # true positions (section CRS), for 3-D views such as fence diagrams
+            X, Y = (xyz[:, 0], xyz[:, 1]) if tr is None else tr.transform(xyz[:, 0], xyz[:, 1])
+            hole["xyz"] = [[_r(a), _r(b), _r(c)] for a, b, c in zip(X, Y, xyz[:, 2])]
             for r in ivs.get(c.id, []):
                 f, t = r.depth_from, min(r.depth_to, c.total_depth)
                 if not (math.isfinite(f) and math.isfinite(t)) or t <= f:
@@ -531,7 +534,9 @@ def section_data(db: Session, sec: Section) -> dict:
                 pxyz = dv.positions_at(m)
                 li = proj(pxyz)
                 val = r.properties.get(st.interval_field) if st.interval_field else None
+                IX, IY = (pxyz[:, 0], pxyz[:, 1]) if tr is None else tr.transform(pxyz[:, 0], pxyz[:, 1])
                 hole["intervals"].append({"from": f, "to": r.depth_to, "value": val, "path": [[_r(a), _r(b)] for a, b in zip(li.d, pxyz[:, 2])],
+                                          "xyz": [[_r(a), _r(b), _r(c)] for a, b, c in zip(IX, IY, pxyz[:, 2])],
                                           "offset_mean": _r(float(np.mean(li.offset))), "properties": r.properties})
             if st.log_curve:
                 q = select(BoreholeLog).where(BoreholeLog.collar_id == c.id, BoreholeLog.mnemonic == st.log_curve)

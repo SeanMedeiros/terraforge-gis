@@ -18,6 +18,8 @@ export const MT = 92;
 export const PROF_H = 96;
 /** Sections that can be drawn together in the comparison window. */
 export const MAX_COMPARE = 4;
+/** Sections in one fence diagram (the server's limit). */
+export const MAX_FENCE = 12;
 const MAX_COMPARE_PLOT_H = 520;
 
 /**

@@ -87,7 +87,8 @@ def scene(ds: Dataset = Depends(get_dataset), db: Session = Depends(get_db)):
     out = {"name": ds.name, "extent": g["extent"], "resolution": g["resolution"], "cell_size": g["cell_size"], "units": g["unit_ids"],
            "colors": g["colors"], "axes": {"x": x.round(3).tolist(), "y": y.round(3).tolist(), "z": z.round(3).tolist()},
            "surfaces": json.loads((d / "surfaces.json").read_text()), "points": inputs["points"], "orientations": inputs["orientations"],
-           "topography": None, "boreholes": [], "crs": ds.crs_name}
+           "topography": None, "boreholes": [], "crs": ds.crs_name,
+           "crs_code": f"EPSG:{ds.crs_epsg}" if ds.crs_epsg else ds.crs_wkt}  # usable as a CRS parameter
     if topo.size:
         out["topography"] = {"x": x.round(3).tolist(), "y": y.round(3).tolist(), "z": [[None if not np.isfinite(v) else round(float(v), 2) for v in row] for row in topo]}
     # drillholes used as sources: desurveyed traces with mapped intervals

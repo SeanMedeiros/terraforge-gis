@@ -90,6 +90,11 @@ export function buildTour(datasets: Dataset[], layers: LayerNode[], sections: Se
     'Topography, the mapped units, drillholes projected onto the section, structural measurements at their apparent dips and geophysical profiles. The fault and the contact drawn below the surface are an interpretation (shown as such), each with the basis it was drawn from.',
     ['s:A–A′'],
     () => ({ panel: 'sections', dialog: { kind: 'section-view', payload: { id: sec!.id } } }));
+  const secB = sections.find((s) => s.name === 'B–B′');
+  add('fence', 'Fence diagram: both sections in 3-D',
+    'A–A′ and a second section, B–B′, which bends once, standing in 3-D over the terrain. Each interpretation stays on the vertical plane of its section, the drillholes are at their true positions, and an orange line marks where the two sections cross. Rotate it and change the vertical exaggeration.',
+    ['s:A–A′', 's:B–B′'],
+    () => ({ panel: 'sections', dialog: { kind: 'fence-view', payload: { ids: [sec!.id, secB!.id] } } }));
   add('model3d', '3-D geological model',
     'A GemPy model computed from the mapped contacts and the foliation measurements, with the drillholes and the terrain. Rotate, clip and change the vertical exaggeration.',
     ['d:3-D model — metamorphic pile (synthetic)'],

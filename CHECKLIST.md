@@ -151,7 +151,7 @@ Last update: 2026-12-16 (session 65: release 0.40.0; Bingham statistics).
 | Sections in project export file, project import and duplication (dataset ids remapped) | ✅ | |
 | Section line overlay on the map (A / A′ labels, corridor) | ☑️ | E2E |
 | Sections compared side by side (2–4; one horizontal scale, V.E. and elevation window; ties where lines cross, also across CRSs; mis-ties of interpreted lines by role and name; combined SVG) | ✅ | intersections vs shapely (200 random polylines); tie found in either CRS agrees within 1 cm (UTM vs Polyconic); geodesic angle; analytic mis-tie 7.5 m; E2E (scale ratio, tie positions, flag) |
-| Fence diagrams, section-to-3D | ⬜ | Phase 6 |
+| Fence diagrams and sections in 3-D: up to 12 sections as vertical panels folded at their bends (lines get a vertex at each bend; polygons cut per panel segment and triangulated in their own plane), topography, drillholes at true positions with interval colours, ties, DEM surface, V.E., PNG; sections shown inside the 3-D model viewer | ✅ | API tests with analytic answers (bend vertex, split area, planar topography, hole ends, tie, DEM, CRS change within 1 mm); vitest (triangulation with holes, placement, colours, toggles); E2E: demo tour step (scene contents and non-blank canvas); demo: second, bent section B–B′ |
 | 3D drillhole visualisation | ☑️ | in the 3-D model viewer, for drillhole sets used as model constraints |
 
 ## Phase 5 — Geophysics

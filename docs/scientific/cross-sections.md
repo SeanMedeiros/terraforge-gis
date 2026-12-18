@@ -175,13 +175,59 @@ Two to four sections can be drawn together (*Cross-sections* panel ▸ tick the 
     or vertical datums.
 - The comparison can be exported as one SVG with all drawings, one above the other.
 
+## Fence diagrams and sections in 3-D
+
+![Fence diagram of two sections of the demo project (synthetic data, V.E. ×2)](../img/fence-diagram.png)
+
+A section is drawn in its own plane of chainage d and elevation z. In map space that plane is a vertical
+"fence" standing on the section line and folded at each of its bends. *Cross-sections* panel ▸ tick 1 to 12
+sections ▸ *Fence diagram (3-D)* shows the ticked sections together in 3-D. The 3-D model viewer can also show
+every section of the project inside the model (*Sections* box).
+
+- **Placement.** A point (d, z) of a section is placed at the point of the section line at chainage d, at its
+  own elevation. This is the same mapping as the 3-D GeoJSON export. Nothing is re-projected or re-interpreted:
+  the 3-D view shows exactly what was drawn on each section.
+- **Bends.**
+  - An interpreted line gets an extra vertex wherever it crosses the chainage of a bend, with the elevation
+    interpolated linearly in d, so it follows the folded panel. Joining its original vertices directly in map
+    space would cut across the corner.
+  - A unit polygon is cut at the bends into pieces, one for each flat panel segment (shapely intersection with
+    the strip between two bend chainages). Each piece is triangulated in its own (d, z) plane and then placed in
+    3-D. The pieces add up to the original area exactly.
+- **One CRS.**
+  - All sections are shown in one projected CRS: the first section's, or the model's in the model viewer.
+  - When a section uses another CRS, its line and the edges of its interpretation are densified every 25 m
+    before they are transformed, as for ties.
+  - Checked: a dogleg section in UTM 23S shown in UTM 24S puts its bend vertex at the exact transform of the
+    bend, within 1 mm.
+- **What is shown.**
+  - Each section's plane, between the elevation limits of its view.
+  - Unit polygons in the unit's colour, and lines by role. Inferred or uncertain lines are dashed.
+  - The topographic profile.
+  - The drillholes of each section's data selection, at their true desurveyed positions. Each hole is shown once,
+    even when it is used by several sections. A hole can lie off the section planes, within the projection width,
+    which is why the 2-D section shows it projected.
+  - The interval values of the drillholes, as coloured tubes.
+  - A vertical orange line at each tie between two sections, found as described above.
+  - Optionally, a DEM surface around the fence, sampled bilinearly on a grid of at most 160 × 160 nodes.
+- **Vertical exaggeration** applies to the whole scene.
+- **Tests** (synthetic data with analytic answers):
+  - A fault drawn across a bend gets its vertex exactly at the bend, at the interpolated elevation.
+  - A unit polygon spanning the bend becomes two pieces, one on each leg, and their total area equals the
+    original.
+  - Topography on both legs equals the planar DEM to within 1 mm.
+  - A vertical hole and a hole inclined 60° towards 180° end at their analytic positions.
+  - The tie of two crossing sections lies at the crossing point.
+  - The DEM surface equals the plane.
+
 
 - Orthogonal projection only. Projection along the fold axis or the structural plunge is not implemented.
 - The vertical datums of the DEM and drillholes are assumed identical. A misfit above 5 m raises a warning.
 - Map line crossings without orientation attributes show position only. No dip is assumed.
 - One interval table and colour field per section view at a time.
-- Sections can be compared side by side (above), but fence diagrams and 3-D viewing of sections are not
-  implemented yet.
+- Fence diagrams show the interpretation as drawn on each section. They do not build surfaces between sections:
+  joining interpreted lines across sections into surfaces is a modelling step. Use the 3-D geological model, with
+  the section interpretation as a source.
 - Mis-ties are checked only where section lines cross. Sections that do not cross cannot be tied.
 
 ## References

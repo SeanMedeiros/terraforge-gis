@@ -24,7 +24,7 @@ describe('demo tour', () => {
       ds('a', 'Aeromagnetic survey (synthetic)')];
     const layers = [{ id: 'grp', type: 'group', name: 'Geology', children: ['Geological units', 'Faults', 'Planar structures'].map(lyr) } as unknown as LayerNode,
       lyr('TMI ordinary kriging'), lyr('TMI kriging standard deviation')];
-    const sections = [{ id: 's1', name: 'A–A′' } as unknown as SectionDoc];
+    const sections = [{ id: 's1', name: 'A–A′' }, { id: 's2', name: 'B–B′' }] as unknown as SectionDoc[];
     const layouts = [{ id: 'y1', name: 'Geological map A3 (demo)' } as unknown as LayoutDoc];
     const steps = Object.fromEntries(buildTour(datasets, layers, sections, layouts).map((s) => [s.id, s]));
     expect(steps.map.available).toBe(true);
@@ -32,6 +32,7 @@ describe('demo tour', () => {
     expect(steps.map.action.zoomTo).toBe('u');
     expect(steps.stereonet.action).toEqual({ active: 'Planar structures', panel: 'structural' });
     expect(steps.section.action.dialog).toEqual({ kind: 'section-view', payload: { id: 's1' } });
+    expect(steps.fence.action.dialog).toEqual({ kind: 'fence-view', payload: { ids: ['s1', 's2'] } });
     expect(steps.model3d.action.dialog).toEqual({ kind: 'gm-view', payload: { id: 'g' } });
     expect(steps.ert.action.dialog).toEqual({ kind: 'ert-view', payload: { surveyId: 'e', modelId: 'm' } });
     expect(steps.kriging.available).toBe(true);

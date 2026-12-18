@@ -9,7 +9,7 @@
   - **Demo project**: build it (the first time) or open it. The demo is built from **synthetic** sample data by the
     server, running every import and processing step for real, so it takes a few minutes; a progress bar shows the
     current stage. **Rebuild** deletes the existing demo project and builds it again.
-- **Demo tour** (opens with the demo project; **Help ▸ Demo tour** reopens it): 17 steps, each with a short
+- **Demo tour** (opens with the demo project; **Help ▸ Demo tour** reopens it): 18 steps, each with a short
   explanation and a **Show me** button that turns on the right layers, zooms to them and opens the right panel or
   viewer (stereonet, drillholes, variography, cross-section, 3-D model, magnetics and kriging, levelling, gravity,
   resistivity/IP, radiometrics, seismic, electromagnetics, lidar, map layout, provenance). A step whose data are not in
@@ -316,6 +316,15 @@ See [scientific/cross-sections.md](scientific/cross-sections.md).
       and their difference (Δz). Differences larger than the tolerance you choose are flagged. Lines are matched
       by role and name, so give the same label to the same contact on every section.
     - *SVG* exports all drawings in one file.
+12. **Fence diagram (3-D).** Tick 1 to 12 sections and click *Fence diagram (3-D)*. The sections stand in 3-D on
+    their lines, folded at the bends, with:
+    - their interpretation, topographic profiles and drillholes (at their true positions, with the interval colours);
+    - the ties where sections cross;
+    - optionally, a DEM surface.
+
+    Rotate with the mouse, change the vertical exaggeration, switch each element on or off, and save a *PNG*. In
+    the 3-D model viewer, *Sections* shows the project's sections inside the model. See
+    [scientific/cross-sections.md](scientific/cross-sections.md#fence-diagrams-and-sections-in-3-d).
 
 ## 15. Magnetics
 

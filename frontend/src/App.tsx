@@ -26,6 +26,7 @@ import { GeoModelBuilder, GeoModelPanel, GeoModelViewer } from './components/Geo
 import { SeismicImportDialog, SeismicPanel, SeismicViewer } from './components/Seismic';
 import { NewSectionDialog, SectionsPanel, SectionViewer, loadSections } from './components/Sections';
 import { SectionCompare } from './components/SectionCompare';
+import { FenceViewer } from './components/FenceViewer';
 import { LayerPanel } from './components/LayerPanel';
 import { DemoTour } from './components/DemoTour';
 import { isDemoProject } from './utils/demoTour';
@@ -94,6 +95,7 @@ function DialogHost() {
     case 'section-new': return <NewSectionDialog payload={p} onClose={close} />;
     case 'section-view': return <SectionViewer payload={p} onClose={close} />;
     case 'section-compare': return <SectionCompare payload={p} onClose={close} />;
+    case 'fence-view': return <FenceViewer payload={p} onClose={close} />;
     default: return null;
   }
 }

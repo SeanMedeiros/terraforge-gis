@@ -1,6 +1,6 @@
 import { jsPDF } from 'jspdf';
 import 'svg2pdf.js';
-import { Columns2, Download, Eye, FileDown, Loader2, MousePointer2, PenLine, Pentagon, RefreshCw, Save, Spline, Trash2, Undo2, X } from 'lucide-react';
+import { Boxes, Columns2, Download, Eye, FileDown, Loader2, MousePointer2, PenLine, Pentagon, RefreshCw, Save, Spline, Trash2, Undo2, X } from 'lucide-react';
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api, ApiError } from '../api/client';
 import type { Dataset, InterpFeature, InterpRole, SectionData, SectionDisplay, SectionDoc, SectionSettings } from '../api/types';
@@ -8,7 +8,7 @@ import { LOG_W, logOffset, logScaleOf, type LogScale } from '../layout/sectionLo
 import { flattenLayers, PALETTE, useStore } from '../store/store';
 import { geodesicLength } from '../utils/geo';
 import {
-  dipSegment, displayedAngle, fitFrame, fromX, fromY, MAX_COMPARE, ML, MR, MT, padZ, pathOf, PROF_H, profileAt, runs, scaleBarLength, ticks, toX, toY, VW,
+  dipSegment, displayedAngle, fitFrame, fromX, fromY, MAX_COMPARE, MAX_FENCE, ML, MR, MT, padZ, pathOf, PROF_H, profileAt, runs, scaleBarLength, ticks, toX, toY, VW,
   type Frame,
 } from '../utils/sectionGeom';
 import { downloadSvg } from './StructuralPanel';
@@ -42,7 +42,7 @@ export function SectionsPanel() {
   useEffect(() => { void loadSections(); }, [st.project?.id]);
   const [cmp, setCmp] = useState<string[]>([]);
   const cmpIds = cmp.filter((id) => st.sections.some((s) => s.id === id));
-  const toggleCmp = (id: string, on: boolean) => setCmp((c) => (on ? [...c.filter((x) => x !== id), id].slice(-MAX_COMPARE) : c.filter((x) => x !== id)));
+  const toggleCmp = (id: string, on: boolean) => setCmp((c) => (on ? [...c.filter((x) => x !== id), id].slice(-MAX_FENCE) : c.filter((x) => x !== id)));
   const remove = async (s: SectionDoc) => {
     if (!confirm(`Delete section “${s.name}” and its interpretation?`)) return;
     try { await api.deleteSection(s.id); await loadSections(); } catch (e) { st.toast('error', (e as Error).message); }
@@ -65,7 +65,7 @@ export function SectionsPanel() {
         <table className="grid small" data-testid="sections-list"><tbody>
           {st.sections.map((s) => (
             <tr key={s.id}>
-              {st.sections.length > 1 && <td style={{ width: 18 }}><input type="checkbox" title="Select for comparison" checked={cmpIds.includes(s.id)} onChange={(e) => toggleCmp(s.id, e.target.checked)} data-testid={`section-cmp-${s.name}`} /></td>}
+              {<td style={{ width: 18 }}><input type="checkbox" title="Select for comparison or a fence diagram" checked={cmpIds.includes(s.id)} onChange={(e) => toggleCmp(s.id, e.target.checked)} data-testid={`section-cmp-${s.name}`} /></td>}
               <td><strong>{s.name}</strong><div className="muted">{fmtNum(s.length, 0)} m · ±{fmtNum(s.width, 0)} m · {s.interpretation.features.length} interp.</div></td>
               <td style={{ whiteSpace: 'nowrap', textAlign: 'right' }}>
                 <button className="icon-btn" title="Open section" onClick={() => st.openDialog('section-view', { id: s.id })} data-testid={`section-open-${s.name}`}><Eye size={14} /></button>
@@ -75,12 +75,19 @@ export function SectionsPanel() {
             </tr>
           ))}
         </tbody></table>
-        {st.sections.length > 1 && (
+        {!!st.sections.length && (
           <>
-            <button className="btn" disabled={cmpIds.length < 2} onClick={() => st.openDialog('section-compare', { ids: cmpIds })} data-testid="section-compare-btn">
-              <Columns2 size={13} /> Compare selected ({cmpIds.length})
-            </button>
-            <p className="small muted">Tick 2 to {MAX_COMPARE} sections to draw them at the same scale and check their ties.</p>
+            <div className="row gap wrap">
+              {st.sections.length > 1 && (
+                <button className="btn" disabled={cmpIds.length < 2 || cmpIds.length > MAX_COMPARE} onClick={() => st.openDialog('section-compare', { ids: cmpIds })} data-testid="section-compare-btn">
+                  <Columns2 size={13} /> Compare selected ({cmpIds.length})
+                </button>
+              )}
+              <button className="btn" disabled={!cmpIds.length} onClick={() => st.openDialog('fence-view', { ids: cmpIds })} data-testid="section-fence-btn">
+                <Boxes size={13} /> Fence diagram (3-D)
+              </button>
+            </div>
+            <p className="small muted">Tick sections: 2 to {MAX_COMPARE} to draw them at the same scale and check their ties; 1 to {MAX_FENCE} to see them in 3-D as a fence diagram.</p>
           </>
         )}
       </div>

@@ -112,6 +112,37 @@ def ties(ids: str, project: Project = Depends(get_project), db: Session = Depend
         raise HTTPException(422, str(e)) from e
 
 
+MAX_FENCE_SECTIONS = 12
+
+
+@router.get("/api/projects/{project_id}/fence")
+def fence(ids: str, crs: str | None = None, dem_id: str | None = None, project: Project = Depends(get_project),
+          db: Session = Depends(get_db)):
+    """Several sections placed in 3-D (fence diagram): panels, interpretation, topography, drillholes, ties and an
+    optional DEM surface, in one projected CRS (default: the first section's)."""
+    from ..services.fence import FenceError, build_fence
+
+    wanted = [parse_uuid(i.strip(), "section") for i in ids.split(",") if i.strip()]
+    if len(set(wanted)) != len(wanted):
+        raise HTTPException(422, "A section is listed twice")
+    if not 1 <= len(wanted) <= MAX_FENCE_SECTIONS:
+        raise HTTPException(422, f"Give between 1 and {MAX_FENCE_SECTIONS} sections")
+    found = {s.id: s for s in db.scalars(select(Section).where(Section.project_id == project.id, Section.id.in_(wanted)))}
+    missing = [str(i) for i in wanted if i not in found]
+    if missing:
+        raise HTTPException(404, f"Section(s) not found in this project: {', '.join(missing)}")
+    dem = None
+    if dem_id:
+        dem = db.get(Dataset, parse_uuid(dem_id, "dataset"))
+        if dem is None or dem.project_id != project.id or dem.kind != "raster":
+            raise HTTPException(404, "DEM not found in this project")
+    try:
+        target = parse_crs(crs) if crs else None
+        return build_fence(db, [found[i] for i in wanted], target, dem)
+    except (FenceError, sx.SectionError, CRSError) as e:
+        raise HTTPException(422, str(e)) from e
+
+
 @router.post("/api/projects/{project_id}/sections", status_code=201)
 def create_section(body: SectionCreate, project: Project = Depends(get_project), db: Session = Depends(get_db)):
     try:

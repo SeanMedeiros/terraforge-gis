@@ -628,7 +628,7 @@ export interface GmSpec { name: string; extent: number[]; resolution: number[]; 
 export interface GmPreview { ok: boolean; error: string | null; warnings: string[]; constraints: { points: Record<string, number>; orientations: Record<string, number>; by_source: Record<string, number> } | null;
   points?: { x: number; y: number; z: number; surface: string; source: string }[] }
 export interface GmScene {
-  name: string; extent: number[]; resolution: number[]; cell_size: number[]; units: Record<string, string>; colors: Record<string, string>; crs: string;
+  name: string; extent: number[]; resolution: number[]; cell_size: number[]; units: Record<string, string>; colors: Record<string, string>; crs: string; crs_code?: string | null;
   axes: { x: number[]; y: number[]; z: number[] };
   surfaces: { name: string; series: string; kind: 'interface' | 'fault'; vertices: number[]; faces: number[] }[];
   points: { x: number; y: number; z: number; surface: string; source: string }[];
