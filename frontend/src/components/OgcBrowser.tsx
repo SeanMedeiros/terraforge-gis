@@ -188,7 +188,7 @@ function LayerDetail({ svc, layer, onAdded }: { svc: OgcService; layer: OgcLayer
             <Field label="Style"><select value={style} onChange={(e) => setStyle(e.target.value)}><option value="">Server default</option>{layer.styles.map((s) => <option key={s.name ?? ''} value={s.name ?? ''}>{s.title || s.name}</option>)}</select></Field>
           )}
           <button className="btn primary" data-testid="ogc-add" disabled={busy} onClick={() => void addToMap('map')}><Plus size={14} /> Add to map</button>
-          <span className="muted small">{layer.add?.kind === 'wms' ? 'WMS GetMap in EPSG:3857' : layer.add?.kind === 'mvt' ? `Vector tiles${typeof layer.add.minzoom === 'number' ? `, zoom ${layer.add.minzoom}–${layer.add.maxzoom}` : ''}, drawn here from the data` : layer.add ? `Tiles${typeof layer.add.minzoom === 'number' ? `, zoom ${layer.add.minzoom}–${layer.add.maxzoom}` : ''}${typeof layer.add.api === 'string' ? ` (${layer.add.api})` : ''}` : 'OGC API - Tiles (WebMercatorQuad)'}</span>
+          <span className="muted small">{layer.add?.kind === 'wms' ? 'WMS GetMap in EPSG:3857' : layer.add?.kind === 'mvt' ? `Vector tiles${typeof layer.add.minzoom === 'number' ? `, zoom ${layer.add.minzoom}–${layer.add.maxzoom}` : ''}, drawn here from the data` : layer.add?.reprojected_from ? `Tile grid in ${String(layer.add.reprojected_from)}: reprojected to Web Mercator by TerraForge (resampled images, for display)` : layer.add ? `Tiles${typeof layer.add.minzoom === 'number' ? `, zoom ${layer.add.minzoom}–${layer.add.maxzoom}` : ''}${typeof layer.add.api === 'string' ? ` (${layer.add.api})` : ''}` : 'OGC API - Tiles (WebMercatorQuad)'}</span>
         </div>
       )}
       {typeof layer.extra.vector_tilesets_url === 'string' && (

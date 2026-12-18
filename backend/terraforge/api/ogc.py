@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import base64
 import shutil
+import threading
+import time
 import uuid
 from contextlib import nullcontext
 from typing import Literal
@@ -18,7 +20,7 @@ from ..auth import authorize_project, principal_of, write_audit
 from ..db import get_db
 from ..models import Project, ServiceCredential, utcnow
 from ..schemas import dataset_out
-from ..services import credentials, ogc
+from ..services import credentials, ogc, wmts_warp
 from ..services.crs_service import CRSError
 from ..services.importers import ImportErrorTF, import_raster, import_vector
 from ..services.inspect import new_upload_dir
@@ -273,6 +275,77 @@ def proxy_tile(credential_id: str, z: int, x: int, y: int, t: str, request: Requ
         raise HTTPException(502, f"The service did not return a tile: {msg}")
     return Response(r.content, media_type=r.content_type or ctype,
                     headers={"Cache-Control": "private, max-age=300"})
+
+
+# --- WMTS on other grids, reprojected ----------------------------------------------------------------------------------
+
+_CAPS_TTL = 900.0  # seconds a parsed capabilities document is reused for reprojected tiles
+_CAPS_MAX = 16
+_caps_cache: dict[tuple[str, str | None], tuple[float, dict]] = {}
+_caps_lock = threading.Lock()
+
+
+def _warp_layers(caps_url: str, credential_id: str | None) -> dict:
+    key = (caps_url, credential_id)
+    now = time.monotonic()
+    with _caps_lock:
+        hit = _caps_cache.get(key)
+        if hit and now - hit[0] < _CAPS_TTL:
+            return hit[1]
+    svc = ogc.inspect_service(caps_url, "wmts")
+    layers = {lyr.id: lyr.extra["_warp"] for lyr in svc.layers if "_warp" in lyr.extra}
+    with _caps_lock:
+        if len(_caps_cache) >= _CAPS_MAX:
+            _caps_cache.pop(min(_caps_cache, key=lambda k: _caps_cache[k][0]))
+        _caps_cache[key] = (now, layers)
+    return layers
+
+
+@router.get("/api/ogc/wmts-warp/{z}/{x}/{y}.png")
+def wmts_warp_tile(z: int, x: int, y: int, c: str, l: str, m: str, request: Request,  # noqa: E741
+                   cred: str | None = None, db: Session = Depends(get_db)):
+    """A Web Mercator tile of a WMTS layer whose tile grid is not Web Mercator: source tiles fetched, mosaicked and
+    reprojected here (see services/wmts_warp.py). 204 where the layer has nothing to draw."""
+    if not (0 <= z <= 24 and 0 <= x < 2 ** z and 0 <= y < 2 ** z):
+        raise HTTPException(404, "Tile outside the grid")
+    if not c.startswith(("http://", "https://")) or len(c) > 4000:
+        raise HTTPException(422, "Invalid capabilities address")
+    with _credential(request, db, cred, c):
+        try:
+            layers = _warp_layers(c, cred)
+        except ogc.OGCError as exc:
+            raise _fail(exc, 502) from exc
+        spec = layers.get(l)
+        if spec is None:
+            raise HTTPException(404, f"Layer {l} is not a reprojectable WMTS layer of this service")
+        grid = wmts_warp.Grid.from_dict(spec["grid"])
+        if grid.id != m:
+            raise HTTPException(404, f"Tile matrix set {m} is not the one used for layer {l}")
+        plan = wmts_warp.plan_tile(grid, z, x, y)
+        if plan is None:
+            return Response(status_code=204, headers={"Cache-Control": "private, max-age=300"})
+        template = spec["template"]
+
+        def get_tile(tm: str, row: int, col: int) -> bytes | None:
+            url = template.replace("{tm}", tm).replace("{row}", str(row)).replace("{col}", str(col))
+            try:
+                r = ogc.fetch(url, limit=PROXY_LIMIT, accept="image/png,image/*;q=0.9")
+            except ogc.OGCError as exc:
+                if any(f"HTTP {code}" in str(exc) for code in (204, 404)):
+                    return None
+                raise
+            if not (r.content_type or "").lower().startswith("image/"):
+                if (r.content_type or "").lower().endswith("xml") and b"Exception" in r.content[:2000]:
+                    return None  # an OWS exception for a tile outside the data (TileOutOfRange)
+                raise ogc.OGCError(f"The service did not return an image for tile {tm}/{row}/{col}")
+            return r.content
+        try:
+            png, _info = wmts_warp.render(grid, plan, z, x, y, get_tile)
+        except (ogc.OGCError, wmts_warp.WarpError) as exc:
+            raise _fail(exc, 502) from exc
+    if png is None:
+        return Response(status_code=204, headers={"Cache-Control": "private, max-age=300"})
+    return Response(png, media_type="image/png", headers={"Cache-Control": "private, max-age=300"})
 
 
 @router.post("/api/ogc/inspect")

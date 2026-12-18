@@ -63,3 +63,16 @@ describe('vector tiles', () => {
     expect(tiles[0].startsWith('http://app.local/api/ogc/proxy/k/{z}/{x}/{y}?t=')).toBe(true);
   });
 });
+
+describe('reprojected WMTS', () => {
+  beforeEach(() => { vi.stubGlobal('location', { origin: 'http://app.local' }); });
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it('is requested from this server, with the credential named but not proxied twice', () => {
+    const svc = { url: '/api/ogc/wmts-warp/{z}/{x}/{y}.png?c=https%3A%2F%2Fh%2Fwmts&l=a&m=g' };
+    const plain: LayerItem = { id: 'r', type: 'layer', kind: 'xyz', name: 'R', visible: true, opacity: 1, service: svc };
+    expect((buildLayer(plain, undefined, 0)!.source as { tiles: string[] }).tiles[0]).toBe(`http://app.local${svc.url}`);
+    const auth: LayerItem = { ...plain, service: { ...svc, credential_id: 'k1' } };
+    expect((buildLayer(auth, undefined, 0)!.source as { tiles: string[] }).tiles[0]).toBe(`http://app.local${svc.url}&cred=k1`);
+  });
+});

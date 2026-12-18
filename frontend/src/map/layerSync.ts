@@ -122,7 +122,11 @@ export function buildLayer(l: LayerItem, ds: Dataset | undefined, tileVersion: n
         FORMAT: l.service.format ?? 'image/png', TRANSPARENT: 'true', WIDTH: '256', HEIGHT: '256', [crsKey]: 'EPSG:3857' });
       url = `${url}${url.includes('?') ? '&' : '?'}${params.toString()}&BBOX={bbox-epsg-3857}`;
     }
-    if (l.service.credential_id) url = proxiedTileUrl(l.service.credential_id, url);
+    if (url.startsWith('/api/')) {
+      // Reprojected on this server (WMTS on a grid other than Web Mercator): same origin; the credential, if any, is
+      // named and the server adds it to its own requests.
+      url = `${location.origin}${url}${l.service.credential_id ? `&cred=${encodeURIComponent(l.service.credential_id)}` : ''}`;
+    } else if (l.service.credential_id) url = proxiedTileUrl(l.service.credential_id, url);
     return {
       sourceId: sid,
       source: {

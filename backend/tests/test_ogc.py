@@ -301,7 +301,10 @@ def test_wmts_web_mercator_grid_detection(server):
     assert tmi["url"].startswith(f"{server}/wmts-kvp?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=tmi")
     assert tmi["url"].endswith("&TILEMATRIX=EPSG:3857:{z}&TILEROW={y}&TILECOL={x}") and "FORMAT=image%2Fjpeg" in tmi["url"]
     assert (tmi["minzoom"], tmi["maxzoom"]) == (2, 9)
-    assert layers["geo"].add is None and "Web Mercator" in layers["geo"].unsupported
+    # A geographic-only grid is reprojected to Web Mercator on the server (tests/test_wmts_warp.py).
+    geo = layers["geo"].add
+    assert geo["url"].startswith("/api/ogc/wmts-warp/{z}/{x}/{y}.png?") and "m=WorldCRS84Quad" in geo["url"]
+    assert geo["reprojected_from"] == "urn:ogc:def:crs:OGC:1.3:CRS84" and layers["geo"].unsupported is None
 
 
 def test_wmts_grid_rejects_wrong_scales():

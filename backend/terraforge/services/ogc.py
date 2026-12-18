@@ -32,7 +32,7 @@ from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 import httpx
 
 from ..config import get_settings
-from . import credentials, mvt
+from . import credentials, mvt, wmts_warp
 
 # GML read by GDAL during an import must not trigger network requests of its own: no XML-schema download, no remote
 # xlink resolution (offline use, and no requests the user did not ask for). GDAL reads these from the environment.
@@ -310,7 +310,9 @@ class Layer:
     extra: dict = field(default_factory=dict)
 
     def to_dict(self) -> dict:
-        return {k: v for k, v in self.__dict__.items()}
+        d = {k: v for k, v in self.__dict__.items()}
+        d["extra"] = {k: v for k, v in self.extra.items() if not k.startswith("_")}  # server-side details
+        return d
 
 
 @dataclass
@@ -588,6 +590,34 @@ def wmts_feature_info(templates: dict[str, str], z: int, x: int, y: int, i: int,
     return {"format": fmt, "url": r.url, **parse_feature_info(r.content, r.content_type, fmt)}
 
 
+def _wmts_tile_template(lyr_el: ET.Element, ident: str, style: str | None, tset: str, dims: dict, fmt: str | None,
+                        kvp_url: str | None, matrix: str, row: str, col: str) -> tuple[str | None, str]:
+    """Tile URL of a layer on one tile matrix set, with `matrix`, `row`, `col` standing for TileMatrix, TileRow and
+    TileCol — from the RESTful ResourceURL template, else the KVP GetTile address. (None, reason) when impossible."""
+    resource = next((r for r in _children(lyr_el, "ResourceURL")
+                     if r.attrib.get("resourceType") == "tile" and (fmt is None or r.attrib.get("format") == fmt)), None)
+    if resource is not None:
+        tpl = resource.attrib["template"]
+        missing = [d for d, v in dims.items() if f"{{{d}}}".lower() in tpl.lower() and v is None]
+        if missing:
+            return None, f"The tile URL needs dimension values without a default: {', '.join(missing)}."
+        # Placeholder names are matched case-insensitively (GeoServer writes {style}, the standard {Style}).
+        values = {"tilematrixset": tset, "style": style or "", "tilematrix": matrix, "tilerow": row,
+                  "tilecol": col, **{(d or "").lower(): v or "" for d, v in dims.items()}}
+        tile_url = re.sub(r"\{(\w+)\}", lambda m, v=values: v.get(m.group(1).lower(), m.group(0)), tpl)
+        ours = {p.strip("{}") for p in (matrix, row, col)}
+        unknown = [p for p in re.findall(r"\{(\w+)\}", tile_url) if p not in ours]
+        if unknown:
+            return None, f"The tile URL template has placeholders without values: {', '.join(unknown)}."
+        return tile_url, ""
+    if kvp_url:
+        base = with_params(kvp_url, {"SERVICE": "WMTS", "REQUEST": "GetTile", "VERSION": "1.0.0", "LAYER": ident,
+                                     "STYLE": style or "", "TILEMATRIXSET": tset, "FORMAT": fmt or "image/png",
+                                     **{d: v for d, v in dims.items() if v}})
+        return base + f"&TILEMATRIX={matrix}&TILEROW={row}&TILECOL={col}", ""
+    return None, "The capabilities give neither a tile URL template nor a KVP GetTile address."
+
+
 def parse_wmts(root: ET.Element, url: str) -> Service:
     sid = _child(root, "ServiceIdentification")
     s = Service("wmts", strip_ogc_params(url), root.attrib.get("version", "1.0.0"), _text(sid, "Title"),
@@ -627,7 +657,13 @@ def parse_wmts(root: ET.Element, url: str) -> Service:
         lyr = Layer(ident, _text(lyr_el, "Title") or ident, _text(lyr_el, "Abstract"), bbox,
                     sorted({_text(sets[t], "SupportedCRS") for t in links if t in sets and _text(sets[t], "SupportedCRS")}),
                     formats, styles, extra={"tile_matrix_sets": links, "dimensions": dims})
-        reason = "None of the layer's tile matrix sets is the standard Web Mercator grid (EPSG:3857)."
+        reason = "The layer has no tile matrix set."
+        fmt = next((f for f in ("image/png", "image/jpeg", "image/png8") if f in formats),
+                   next((f for f in formats if f.lower().startswith("image/")),
+                        next((f for f in formats if _is_mvt_type(f)), formats[0] if formats else None)))
+        vector = _is_mvt_type(fmt)
+        link_els = {_text(link, "TileMatrixSet"): link for link in _children(lyr_el, "TileMatrixSetLink")}
+        # 1. A Web Mercator grid: MapLibre requests the tiles directly.
         for tset in links:
             grid = _webmerc_zooms(sets[tset]) if tset in sets else None
             if grid is None:
@@ -637,34 +673,9 @@ def parse_wmts(root: ET.Element, url: str) -> Service:
             if ztpl is None:
                 reason = f"Tile matrix set {tset} uses identifiers that do not follow the zoom levels."
                 continue
-            fmt = next((f for f in ("image/png", "image/jpeg", "image/png8") if f in formats),
-                       next((f for f in formats if f.lower().startswith("image/")),
-                            next((f for f in formats if _is_mvt_type(f)), formats[0] if formats else None)))
-            vector = _is_mvt_type(fmt)
-            resource = next((r for r in _children(lyr_el, "ResourceURL")
-                             if r.attrib.get("resourceType") == "tile" and (fmt is None or r.attrib.get("format") == fmt)),
-                            None)
-            if resource is not None:
-                tpl = resource.attrib["template"]
-                missing = [d for d, v in dims.items() if f"{{{d}}}".lower() in tpl.lower() and v is None]
-                if missing:
-                    reason = f"The tile URL needs dimension values without a default: {', '.join(missing)}."
-                    continue
-                # Placeholder names are matched case-insensitively (GeoServer writes {style}, the standard {Style}).
-                values = {"tilematrixset": tset, "style": style or "", "tilematrix": ztpl, "tilerow": "{y}",
-                          "tilecol": "{x}", **{(d or "").lower(): v or "" for d, v in dims.items()}}
-                tile_url = re.sub(r"\{(\w+)\}", lambda m, v=values: v.get(m.group(1).lower(), m.group(0)), tpl)
-                unknown = [p for p in re.findall(r"\{(\w+)\}", tile_url) if p not in ("x", "y", "z")]
-                if unknown:
-                    reason = f"The tile URL template has placeholders without values: {', '.join(unknown)}."
-                    continue
-            elif kvp_url:
-                base = with_params(kvp_url, {"SERVICE": "WMTS", "REQUEST": "GetTile", "VERSION": "1.0.0", "LAYER": ident,
-                                             "STYLE": style or "", "TILEMATRIXSET": tset, "FORMAT": fmt or "image/png",
-                                             **{d: v for d, v in dims.items() if v}})
-                tile_url = base + f"&TILEMATRIX={ztpl}&TILEROW={{y}}&TILECOL={{x}}"
-            else:
-                reason = "The capabilities give neither a tile URL template nor a KVP GetTile address."
+            tile_url, why = _wmts_tile_template(lyr_el, ident, style, tset, dims, fmt, kvp_url, ztpl, "{y}", "{x}")
+            if tile_url is None:
+                reason = why
                 continue
             lyr.add = {"kind": "mvt" if vector else "xyz", "url": tile_url, "minzoom": min(zooms),
                        "maxzoom": max(zooms), "tileSize": size, "bounds": bbox, "tile_matrix_set": tset}
@@ -675,6 +686,33 @@ def parse_wmts(root: ET.Element, url: str) -> Service:
             if info:
                 lyr.add["info"] = info
             break
+        # 2. Any other grid (geographic, national projected…): image tiles reprojected to Web Mercator on the server.
+        if lyr.add is None and not vector:
+            for tset in links:
+                if tset not in sets:
+                    continue
+                try:
+                    g = wmts_warp.apply_limits(wmts_warp.parse_grid(sets[tset]), link_els.get(tset))
+                except wmts_warp.WarpError as exc:
+                    reason = str(exc)
+                    continue
+                tile_url, why = _wmts_tile_template(lyr_el, ident, style, tset, dims, fmt, kvp_url,
+                                                    "{tm}", "{row}", "{col}")
+                if tile_url is None:
+                    reason = why
+                    continue
+                lat = (bbox[1] + bbox[3]) / 2 if bbox else 0.0
+                zmin, zmax = wmts_warp.zoom_range(g, lat)
+                lyr.add = {"kind": "xyz", "url": "/api/ogc/wmts-warp/{z}/{x}/{y}.png?" + urlencode(
+                               {"c": s.url, "l": ident, "m": tset}), "minzoom": zmin, "maxzoom": zmax,
+                           "tileSize": 256, "bounds": bbox, "tile_matrix_set": tset,
+                           "reprojected_from": g.crs_text, "api": f"WMTS, reprojected from {g.crs_text}"}
+                lyr.extra["_warp"] = {"template": tile_url, "grid": g.to_dict()}
+                if g.warnings:
+                    s.warnings += [w for w in g.warnings if w not in s.warnings]
+                break
+        elif lyr.add is None and vector:
+            reason = "Vector tiles are supported on the Web Mercator grid only."
         if lyr.add is None:
             lyr.unsupported = reason
         s.layers.append(lyr)
