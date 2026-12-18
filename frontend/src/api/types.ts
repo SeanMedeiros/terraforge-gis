@@ -274,6 +274,9 @@ export interface LayerItem {
      *  URL templates per format ({z} {x} {y} tile, {i} {j} pixel); null when the layer is not queryable (absent for
      *  WMS layers added before 0.32: then the GetMap URL is tried). */
     info?: { url: string; formats: string[] } | { kind: 'wmts'; templates: Record<string, string> } | null;
+    /** Saved credential of an authenticated service: tiles and feature info then go through the server, which adds
+     *  it (the secret never reaches the browser). */
+    credential_id?: string | null;
     /** Where the layer came from, when added from a service's capabilities. */
     origin?: { kind: string; capabilities: string; layer: string; title?: string | null; api?: string };
   };
@@ -287,8 +290,15 @@ export interface ViewState { center: [number, number]; zoom: number; bearing: nu
 
 export interface Bookmark { id: string; name: string; view: ViewState }
 
-/** A saved web-service connection (kept in the project file). */
-export interface ServiceConnection { id: string; name: string; url: string; kind: OgcKind }
+/** A saved web-service connection (kept in the project file). `credential_id` names a credential stored encrypted on
+ *  the server; the secret itself is never in the project. */
+export interface ServiceConnection { id: string; name: string; url: string; kind: OgcKind; credential_id?: string | null }
+
+/** A saved service credential as the API lists it: never the secret. */
+export interface OgcCredential {
+  id: string; label: string; origin: string; auth_type: 'basic' | 'bearer' | 'header' | 'query';
+  username: string | null; name: string | null; created_by: string | null; created_at: string; last_used_at: string | null;
+}
 
 export type OgcKind = 'auto' | 'wms' | 'wmts' | 'wfs' | 'ogcapi' | 'stac';
 

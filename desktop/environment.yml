@@ -35,6 +35,7 @@ dependencies:
   - pydantic>=2.7
   - python-multipart
   - httpx
+  - cryptography  # encryption of saved web-service credentials (Apache-2.0 OR BSD-3-Clause)
   - laspy
   - lasio
   - pip

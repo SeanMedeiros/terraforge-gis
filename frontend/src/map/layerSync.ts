@@ -88,6 +88,7 @@ export function buildLayer(l: LayerItem, ds: Dataset | undefined, tileVersion: n
         FORMAT: l.service.format ?? 'image/png', TRANSPARENT: 'true', WIDTH: '256', HEIGHT: '256', [crsKey]: 'EPSG:3857' });
       url = `${url}${url.includes('?') ? '&' : '?'}${params.toString()}&BBOX={bbox-epsg-3857}`;
     }
+    if (l.service.credential_id) url = proxiedTileUrl(l.service.credential_id, url);
     return {
       sourceId: sid,
       source: {
@@ -100,6 +101,20 @@ export function buildLayer(l: LayerItem, ds: Dataset | undefined, tileVersion: n
     };
   }
   return null;
+}
+
+/** base64url without padding, of the UTF-8 bytes (what the server's proxy decodes). */
+export function base64Url(text: string): string {
+  const bytes = new TextEncoder().encode(text);
+  let bin = '';
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+/** Tile URL of an authenticated service: the server fills the template and adds the saved credential, so the secret
+ *  never reaches the browser. MapLibre substitutes only the {z}/{x}/{y} of the path; the template travels encoded. */
+export function proxiedTileUrl(credentialId: string, template: string): string {
+  return `${location.origin}/api/ogc/proxy/${encodeURIComponent(credentialId)}/{z}/{x}/{y}?t=${base64Url(template)}`;
 }
 
 /** A WGS 84 [w, s, e, n] box MapLibre accepts as source bounds (tiles outside it are not requested). */

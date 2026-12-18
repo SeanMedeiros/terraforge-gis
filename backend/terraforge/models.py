@@ -304,6 +304,25 @@ class VariogramModel(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class ServiceCredential(Base):
+    """A credential for an authenticated web service, bound to one origin. Only the secret is encrypted (Fernet,
+    services/credentials.py); it is never returned by the API."""
+
+    __tablename__ = "service_credentials"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=new_uuid)
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    label: Mapped[str] = mapped_column(String(200))
+    origin: Mapped[str] = mapped_column(String(300))  # scheme://host:port
+    auth_type: Mapped[str] = mapped_column(String(16))  # basic | bearer | header | query
+    username: Mapped[str | None] = mapped_column(String(300), nullable=True)  # basic
+    param_name: Mapped[str | None] = mapped_column(String(100), nullable=True)  # header or query-parameter name
+    secret_enc: Mapped[str] = mapped_column(Text)
+    created_by: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 # ---------------------------------------------------------------- authentication, authorisation, audit
 
 

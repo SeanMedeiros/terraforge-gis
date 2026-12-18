@@ -32,6 +32,7 @@ from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 import httpx
 
 from ..config import get_settings
+from . import credentials
 
 # GML read by GDAL during an import must not trigger network requests of its own: no XML-schema download, no remote
 # xlink resolution (offline use, and no requests the user did not ask for). GDAL reads these from the environment.
@@ -101,11 +102,18 @@ def fetch(url: str, *, params: dict | None = None, method: str = "GET", json_bod
     headers = {"User-Agent": USER_AGENT}
     if accept:
         headers["Accept"] = accept
+    auth = credentials.current()
     with httpx.Client(timeout=TIMEOUT, follow_redirects=False, headers=headers) as client:
         for _hop in range(MAX_REDIRECTS + 1):
             _check_host(url)
+            # The credential goes only to its own origin, re-checked at every redirect hop.
+            send_url, extra = url, {}
+            if auth is not None and auth.applies_to(url):
+                extra = auth.headers()
+                if auth.params():
+                    send_url = with_params(url, auth.params())
             try:
-                req = client.build_request(method, url, json=json_body)
+                req = client.build_request(method, send_url, json=json_body, headers=extra)
                 r = client.send(req, stream=True)
             except httpx.HTTPError as exc:
                 raise OGCError(f"Cannot reach {urlsplit(url).netloc}: {exc}") from exc
@@ -121,7 +129,11 @@ def fetch(url: str, *, params: dict | None = None, method: str = "GET", json_bod
                 ctype = r.headers.get("content-type", "")
                 if r.status_code >= 400:
                     body = r.read()[:4000]
-                    raise OGCError(f"HTTP {r.status_code} from {urlsplit(url).netloc}: {_error_text(body, ctype)}")
+                    hint = ""
+                    if r.status_code in (401, 403):
+                        hint = (" — the credential was refused" if auth is not None and auth.applies_to(url) else
+                                " — the service requires authentication: add a credential for it")
+                    raise OGCError(f"HTTP {r.status_code} from {urlsplit(url).netloc}{hint}: {_error_text(body, ctype)}")
                 total = 0
                 if to_file is not None:
                     with open(to_file, "wb") as f:
@@ -130,13 +142,13 @@ def fetch(url: str, *, params: dict | None = None, method: str = "GET", json_bod
                             if total > limit:
                                 raise OGCError(f"The download exceeds the limit of {limit / 1e6:.0f} MB")
                             f.write(chunk)
-                    return Response(str(r.url), r.status_code, ctype, path=to_file)
+                    return Response(url, r.status_code, ctype, path=to_file)
                 buf = bytearray()
                 for chunk in r.iter_bytes(1 << 20):
                     buf += chunk
                     if len(buf) > limit:
                         raise OGCError(f"The response exceeds the limit of {limit / 1e6:.0f} MB")
-                return Response(str(r.url), r.status_code, ctype, bytes(buf))
+                return Response(url, r.status_code, ctype, bytes(buf))
             finally:
                 r.close()
     raise OGCError(f"Too many redirects (more than {MAX_REDIRECTS})")
@@ -148,6 +160,42 @@ def with_params(url: str, params: dict) -> str:
     keep = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if k.lower() not in {p.lower() for p in params}]
     query = urlencode(keep + [(k, v) for k, v in params.items() if v is not None])
     return urlunsplit((parts.scheme, parts.netloc, parts.path, query, parts.fragment))
+
+
+# Query parameters that carry secrets in common practice: API keys, access tokens and the signatures of pre-signed URLs
+# (AWS S3, Google Cloud Storage, Azure SAS). Their values are masked in anything recorded (provenance, saved specs).
+SECRET_PARAMS = {"apikey", "api_key", "api-key", "key", "token", "access_token", "auth", "authkey", "sig", "signature",
+                 "x-amz-signature", "x-amz-credential", "x-amz-security-token", "x-goog-signature",
+                 "x-goog-credential", "googleaccessid", "se", "sp", "sv", "skoid", "sktid", "skt", "ske", "sks", "skv"}
+REDACTED = "REDACTED"
+
+
+def redact_url(url: str) -> str:
+    """The URL with secret-bearing query values masked (also the parameter of the active query-key credential)."""
+    try:
+        u = urlsplit(url)
+    except ValueError:
+        return url
+    if not u.query:
+        return url
+    auth = credentials.current()
+    names = SECRET_PARAMS | ({auth.name.lower()} if auth is not None and auth.name else set())
+    pairs = parse_qsl(u.query, keep_blank_values=True)
+    if not any(k.lower() in names for k, _ in pairs):
+        return url
+    q = urlencode([(k, REDACTED if k.lower() in names else v) for k, v in pairs], safe="{}:,/")
+    return urlunsplit((u.scheme, u.netloc, u.path, q, u.fragment))
+
+
+def redact(obj: Any) -> Any:
+    """`redact_url` applied to every http(s) string in a JSON-like structure."""
+    if isinstance(obj, str):
+        return redact_url(obj) if obj.startswith(("http://", "https://")) else obj
+    if isinstance(obj, dict):
+        return {k: redact(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [redact(v) for v in obj]
+    return obj
 
 
 def strip_ogc_params(url: str) -> str:

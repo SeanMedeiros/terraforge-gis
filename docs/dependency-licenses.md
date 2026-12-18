@@ -14,7 +14,7 @@ Project license: **Apache-2.0** (see `docs/licensing.md` for the rationale and o
 | PROJ (bundled in pyproj wheel) | MIT | |
 | GEOS (bundled in shapely wheel) | LGPL-2.1 | dynamically linked inside the wheel |
 
-## Backend (Python) — 65 packages
+## Backend (Python) — 68 packages
 
 | Package | Version | License | Usable as a dependency |
 |---|---|---|---|
@@ -27,7 +27,9 @@ Project license: **Apache-2.0** (see `docs/licensing.md` for the rationale and o
 | anyio | 4.15.1 | MIT | yes |
 | attrs | 26.1.0 | MIT | yes |
 | certifi | 2026.10.18 | MPL-2.0 (Mozilla Public License 2.0 (MPL 2.0)) | yes |
+| cffi | 2.1.1 | MIT-0 | yes |
 | click | 8.5.0 | BSD-3-Clause | yes |
+| cryptography | 50.0.1 | Apache-2.0 OR BSD-3-Clause | yes |
 | contourpy | 1.4.0 | BSD-3-Clause | yes |
 | cycler | 0.12.1 | BSD License | yes |
 | discretize | 0.13.0 | MIT License | yes |
@@ -60,6 +62,7 @@ Project license: **Apache-2.0** (see `docs/licensing.md` for the rationale and o
 | pillow | 12.3.0 | MIT-CMU | yes |
 | psycopg | 3.3.9 | LGPL-3.0-only | yes |
 | pyamg | 5.4.1 | MIT License (MIT License) | yes |
+| pycparser | 3.0 | BSD-3-Clause | yes |
 | pydantic | 2.13.5 | MIT | yes |
 | pyerfa | 2.0.1.5 | BSD-3-Clause (ERFA, derived from IAU SOFA) | yes |
 | pydantic_core | 2.46.5 | MIT | yes |

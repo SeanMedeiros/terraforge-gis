@@ -55,11 +55,12 @@ export async function queryWmsLayers(layers: LayerItem[], lng: number, lat: numb
     try {
       if (isWmtsInfo(s.info)) {
         const t = wmtsTilePixel(lng, lat, zoom, s.tileSize ?? 256, s.minzoom ?? 0, s.maxzoom ?? 22);
-        const r = await api.ogcWmtsFeatureInfo({ templates: s.info.templates, ...t });
+        const r = await api.ogcWmtsFeatureInfo({ templates: s.info.templates, ...t, credential_id: s.credential_id ?? null });
         return { ...base, format: r.format, features: r.features, text: r.text };
       }
       const r = await api.ogcFeatureInfo({
         url: (s.info as { url?: string } | undefined)?.url ?? s.url, version: s.version === '1.1.1' ? '1.1.1' : '1.3.0', layers: s.layers, styles: s.styles ?? '',
+        credential_id: s.credential_id ?? null,
         bbox: f.bbox, width: f.width, height: f.height, i: f.i, j: f.j, formats: (s.info as { formats?: string[] } | undefined)?.formats?.length ? (s.info as { formats: string[] }).formats : null,
       });
       return { ...base, format: r.format, features: r.features, text: r.text };

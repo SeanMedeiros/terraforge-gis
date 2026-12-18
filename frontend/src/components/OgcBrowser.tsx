@@ -1,12 +1,28 @@
-import { Globe, Plus, Search, Star, Trash2 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { Globe, KeyRound, Plus, Search, Star, Trash2 } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
 import { api } from '../api/client';
-import type { LayerItem, OgcKind, OgcLayer, OgcService, StacItem, StacSearchResult } from '../api/types';
+import type { LayerItem, OgcCredential, OgcKind, OgcLayer, OgcService, StacItem, StacSearchResult } from '../api/types';
 import { newId, useStore } from '../store/store';
 import { Field, Modal } from './ui';
 
 const KIND_LABEL: Record<string, string> = {
   auto: 'Detect automatically', wms: 'OGC WMS', wmts: 'OGC WMTS', wfs: 'OGC WFS', ogcapi: 'OGC API (Features, Tiles, Maps)', stac: 'STAC catalog / API',
+};
+
+const credOf = (svc: OgcService) => (typeof svc.extra.credential_id === 'string' ? svc.extra.credential_id : null);
+
+/** Origin (scheme://host:port) as the server normalises it, or null for an invalid address. */
+export function originOf(url: string): string | null {
+  try {
+    const u = new URL(url.trim());
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+    const port = u.port || (u.protocol === 'https:' ? '443' : '80');
+    return `${u.protocol}//${u.hostname.toLowerCase()}:${port}`;
+  } catch { return null; }
+}
+
+const AUTH_LABEL: Record<OgcCredential['auth_type'], string> = {
+  basic: 'HTTP Basic (user name and password)', bearer: 'Bearer token', header: 'API key in a request header', query: 'API key in a query parameter',
 };
 
 const fmtBox = (b: number[] | null | undefined) => (b ? b.map((v) => v.toFixed(3)).join(', ') : '—');
@@ -28,6 +44,7 @@ export function serviceLayerItem(svc: OgcService, layer: OgcLayer, spec: Record<
       tileSize: typeof spec.tileSize === 'number' ? spec.tileSize : undefined,
       bounds: (spec.bounds as number[] | null | undefined) ?? layer.bbox_wgs84,
       attribution: attribution || undefined,
+      credential_id: credOf(svc) ?? undefined,
       info: spec.kind === 'wms' ? ((spec.info as { url: string; formats: string[] } | undefined) ?? null)
         : svc.kind === 'wmts' ? ((spec.info as { kind: 'wmts'; templates: Record<string, string> } | undefined) ?? null) : undefined,
       origin: { kind: svc.kind, capabilities: svc.url, layer: layer.id, title: svc.title, api: typeof spec.api === 'string' ? spec.api : undefined },
@@ -44,13 +61,17 @@ export function OgcBrowserDialog({ onClose }: { onClose: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState('');
   const [selId, setSelId] = useState<string | null>(null);
+  const [creds, setCreds] = useState<OgcCredential[]>([]);
+  const [credId, setCredId] = useState<string>('');
+  const pid = st.project?.id;
+  useEffect(() => { if (pid) api.ogcCredentials(pid).then(setCreds).catch(() => setCreds([])); }, [pid]);
 
-  const connect = async (u = url, k = kind) => {
+  const connect = async (u = url, k = kind, c = credId) => {
     if (!/^https?:\/\//i.test(u.trim())) { setError('Enter an http:// or https:// address'); return; }
     setBusy(true); setError(null); setSvc(null); setSelId(null);
     try {
-      const s = await api.ogcInspect(u.trim(), k);
-      setSvc(s);
+      const s = await api.ogcInspect(u.trim(), k, c || null);
+      setSvc({ ...s, extra: { ...s.extra, credential_id: c || null } });
       if (s.layers.length === 1) setSelId(s.layers[0].id);
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
@@ -68,14 +89,17 @@ export function OgcBrowserDialog({ onClose }: { onClose: () => void }) {
         <Field label="Service address"><input data-testid="ogc-url" value={url} placeholder="https://example.org/geoserver/wms  ·  https://…/ogcapi  ·  https://…/stac" onChange={(e) => setUrl(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') void connect(); }} /></Field>
         <Field label="Type"><select value={kind} onChange={(e) => setKind(e.target.value as OgcKind)}>{Object.entries(KIND_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
         <button className="btn primary" data-testid="ogc-connect" disabled={busy} onClick={() => void connect()}><Globe size={14} /> {busy ? 'Connecting…' : 'Connect'}</button>
-        <button className="btn" disabled={!svc} title="Keep this connection in the project" onClick={() => { if (svc) { st.saveConnection({ id: '', name: svc.title || url, url: url.trim(), kind: svc.kind }); st.toast('success', 'Connection saved in the project'); } }}><Star size={14} /> Save</button>
+        <button className="btn" disabled={!svc} title="Keep this connection in the project" onClick={() => { if (svc) { st.saveConnection({ id: '', name: svc.title || url, url: url.trim(), kind: svc.kind, credential_id: credOf(svc) }); st.toast('success', 'Connection saved in the project'); } }}><Star size={14} /> Save</button>
       </div>
+      <AuthPicker url={url} creds={creds} credId={credId} onChange={setCredId}
+        onCreated={(c) => { setCreds((x) => [...x, c]); setCredId(c.id); }}
+        onDeleted={(id) => { setCreds((x) => x.filter((c) => c.id !== id)); if (credId === id) setCredId(''); }} />
       {st.connections.length > 0 && (
         <div className="ogc-saved small">
           <span className="muted">Saved:</span>
           {st.connections.map((c) => (
             <span key={c.id} className="chip">
-              <button className="link" onClick={() => { setUrl(c.url); setKind(c.kind); void connect(c.url, c.kind); }} title={c.url}>{c.name} <span className="muted">({c.kind.toUpperCase()})</span></button>
+              <button className="link" onClick={() => { setUrl(c.url); setKind(c.kind); setCredId(c.credential_id ?? ''); void connect(c.url, c.kind, c.credential_id ?? ''); }} title={c.url}>{c.name} <span className="muted">({c.kind.toUpperCase()})</span></button>
               <button className="icon-btn" title="Remove saved connection" onClick={() => st.removeConnection(c.id)}><Trash2 size={12} /></button>
             </span>
           ))}
@@ -124,7 +148,7 @@ function LayerDetail({ svc, layer, onAdded }: { svc: OgcService; layer: OgcLayer
     setBusy(true);
     try {
       let spec = layer.add;
-      if (!spec && typeof layer.extra.tilesets_url === 'string') spec = await api.ogcTiles(layer.extra.tilesets_url);
+      if (!spec && typeof layer.extra.tilesets_url === 'string') spec = await api.ogcTiles(layer.extra.tilesets_url, credOf(svc));
       if (!spec) return;
       st.addLayer(serviceLayerItem(svc, layer, spec, svc.kind === 'wms' ? style : undefined));
       st.toast('success', `Added ${layer.title}`);
@@ -181,7 +205,7 @@ function FeatureImport({ svc, layer, spec }: { svc: OgcService; layer: OgcLayer;
     if (!st.project) return;
     setBusy(true);
     try {
-      const body: Record<string, unknown> = { source: spec.kind, service_url: svc.kind === 'wfs' ? (svc.extra.getfeature_url as string) || svc.url : svc.url, name, max_features: maxFeatures };
+      const body: Record<string, unknown> = { source: spec.kind, service_url: svc.kind === 'wfs' ? (svc.extra.getfeature_url as string) || svc.url : svc.url, name, max_features: maxFeatures, credential_id: credOf(svc) };
       if (inView && st.viewBounds) body.bbox = st.viewBounds;
       if (spec.kind === 'wfs') Object.assign(body, { version: svc.version, type_name: spec.type_name, crs: spec.crs, format: spec.format, paging: !!spec.paging, page_size: spec.page_size ?? null });
       else body.items_url = spec.items_url;
@@ -220,6 +244,7 @@ function StacPanel({ svc, collection }: { svc: OgcService; collection: string | 
       const coll = collection ?? undefined;
       const self = svc.layers.find((l) => l.id === collection)?.extra.self as string | undefined;
       setRes(await api.stacSearch({
+        credential_id: credOf(svc),
         url: !svc.extra.search_url && self ? self : svc.url, search_url: svc.extra.search_url ?? null,
         method: methods.includes('POST') ? 'POST' : 'GET', collections: coll ? [coll] : null,
         bbox: inView ? st.viewBounds : null, datetime: dateFrom || dateTo ? `${dateFrom || '..'}/${dateTo || '..'}` : null, limit,
@@ -232,6 +257,7 @@ function StacPanel({ svc, collection }: { svc: OgcService; collection: string | 
     setBusy(`${item.id}/${key}`);
     try {
       imported(await api.ogcImport(st.project.id, {
+        credential_id: credOf(svc),
         source: 'stac-asset', service_url: svc.url, asset_href: a.href, asset_key: a.key, asset_kind: a.importable,
         asset_size: a.size, item: { id: item.id, collection: item.collection, datetime: item.datetime, self: item.self },
       }));
@@ -266,6 +292,67 @@ function StacPanel({ svc, collection }: { svc: OgcService; collection: string | 
             ))}
           </ul>
         </>
+      )}
+    </div>
+  );
+}
+
+/** Choose, add or delete the saved credential sent to the service. Secrets are typed here once, sent to the server,
+ *  stored there encrypted and never shown again. */
+function AuthPicker({ url, creds, credId, onChange, onCreated, onDeleted }: {
+  url: string; creds: OgcCredential[]; credId: string; onChange: (id: string) => void;
+  onCreated: (c: OgcCredential) => void; onDeleted: (id: string) => void;
+}) {
+  const st = useStore();
+  const origin = originOf(url);
+  const usable = creds.filter((c) => !origin || c.origin === origin);
+  const [adding, setAdding] = useState(false);
+  const [label, setLabel] = useState('');
+  const [type, setType] = useState<OgcCredential['auth_type']>('basic');
+  const [username, setUsername] = useState('');
+  const [name, setName] = useState('');
+  const [secret, setSecret] = useState('');
+  const [busy, setBusy] = useState(false);
+  const selected = creds.find((c) => c.id === credId) ?? null;
+  const save = async () => {
+    if (!st.project || !origin) return;
+    setBusy(true);
+    try {
+      const c = await api.ogcCreateCredential(st.project.id, { label: label || origin, url, auth_type: type, username: type === 'basic' ? username : null,
+        name: type === 'header' || type === 'query' ? name : null, secret });
+      onCreated(c);
+      setAdding(false); setSecret(''); setLabel(''); setUsername(''); setName('');
+      st.toast('success', 'Credential saved (encrypted on the server)');
+    } catch (e) { st.toast('error', (e as Error).message); } finally { setBusy(false); }
+  };
+  if (!st.project) return null;
+  return (
+    <div className="ogc-auth small" data-testid="ogc-auth">
+      <span className="row-gap"><KeyRound size={13} /> Authentication</span>
+      <select data-testid="ogc-credential" value={credId} onChange={(e) => { if (e.target.value === '+') setAdding(true); else onChange(e.target.value); }}>
+        <option value="">None (public service)</option>
+        {usable.map((c) => <option key={c.id} value={c.id}>{c.label} — {AUTH_LABEL[c.auth_type]}{c.username ? ` (${c.username})` : ''}</option>)}
+        {selected && !usable.includes(selected) && <option value={selected.id}>{selected.label} — for {selected.origin} (not this address)</option>}
+        <option value="+" disabled={!origin}>New credential…</option>
+      </select>
+      {selected && <button className="icon-btn" title="Delete this credential from the project" onClick={() => {
+        if (st.project) api.ogcDeleteCredential(st.project.id, selected.id).then(() => onDeleted(selected.id)).catch((e: Error) => st.toast('error', e.message));
+      }}><Trash2 size={12} /></button>}
+      {adding && origin && (
+        <div className="ogc-auth-form" data-testid="ogc-credential-form">
+          <div className="muted">Sent only to <b>{origin}</b>. Stored encrypted on the TerraForge server, never in the project file, and never shown again.</div>
+          <div className="row gap wrap">
+            <Field label="Name"><input value={label} placeholder={origin} onChange={(e) => setLabel(e.target.value)} /></Field>
+            <Field label="Type"><select value={type} onChange={(e) => setType(e.target.value as OgcCredential['auth_type'])}>{Object.entries(AUTH_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
+            {type === 'basic' && <Field label="User name"><input data-testid="ogc-cred-user" value={username} autoComplete="off" onChange={(e) => setUsername(e.target.value)} /></Field>}
+            {(type === 'header' || type === 'query') && <Field label={type === 'header' ? 'Header name' : 'Parameter name'}><input data-testid="ogc-cred-name" value={name} placeholder={type === 'header' ? 'X-API-Key' : 'apikey'} onChange={(e) => setName(e.target.value)} /></Field>}
+            <Field label={type === 'basic' ? 'Password' : type === 'bearer' ? 'Token' : 'Key'}><input data-testid="ogc-cred-secret" type="password" autoComplete="new-password" value={secret} onChange={(e) => setSecret(e.target.value)} /></Field>
+          </div>
+          <div className="row gap">
+            <button className="btn primary" data-testid="ogc-cred-save" disabled={busy || !secret || (type === 'basic' && !username) || ((type === 'header' || type === 'query') && !name)} onClick={() => void save()}>Save credential</button>
+            <button className="btn" onClick={() => { setAdding(false); setSecret(''); }}>Cancel</button>
+          </div>
+        </div>
       )}
     </div>
   );

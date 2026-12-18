@@ -2,17 +2,23 @@
 
 from __future__ import annotations
 
+import base64
 import shutil
+import uuid
+from contextlib import nullcontext
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import Response
 from pydantic import BaseModel, Field, field_validator
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from ..auth import authorize_project, principal_of, write_audit
 from ..db import get_db
-from ..models import Project
+from ..models import Project, ServiceCredential, utcnow
 from ..schemas import dataset_out
-from ..services import ogc
+from ..services import credentials, ogc
 from ..services.crs_service import CRSError
 from ..services.importers import ImportErrorTF, import_raster, import_vector
 from ..services.inspect import new_upload_dir
@@ -32,15 +38,18 @@ def _bbox(v: list[float] | None) -> list[float] | None:
 
 
 class InspectBody(BaseModel):
+    credential_id: str | None = Field(None, max_length=64, description="Saved credential to send to this service's origin")
     url: str = Field(min_length=8, max_length=4000)
     kind: Kind = "auto"
 
 
 class TilesBody(BaseModel):
+    credential_id: str | None = Field(None, max_length=64, description="Saved credential to send to this service's origin")
     tilesets_url: str = Field(min_length=8, max_length=4000)
 
 
 class StacSearchBody(BaseModel):
+    credential_id: str | None = Field(None, max_length=64, description="Saved credential to send to this service's origin")
     url: str = Field(min_length=8, max_length=4000, description="Catalog or collection URL")
     search_url: str | None = None
     method: Literal["POST", "GET"] = "POST"
@@ -53,6 +62,7 @@ class StacSearchBody(BaseModel):
 
 
 class ImportBody(BaseModel):
+    credential_id: str | None = Field(None, max_length=64, description="Saved credential to send to this service's origin")
     source: Literal["wfs", "ogcapi-features", "stac-asset"]
     service_url: str = Field(min_length=8, max_length=4000)
     name: str | None = Field(None, max_length=200)
@@ -80,6 +90,7 @@ class ImportBody(BaseModel):
 
 
 class FeatureInfoBody(BaseModel):
+    credential_id: str | None = Field(None, max_length=64, description="Saved credential to send to this service's origin")
     url: str = Field(min_length=8, max_length=4000, description="GetFeatureInfo endpoint (from the capabilities)")
     version: Literal["1.1.1", "1.3.0"] = "1.3.0"
     layers: str = Field(min_length=1, max_length=2000)
@@ -105,28 +116,184 @@ def _fail(exc: Exception, status: int = 422) -> HTTPException:
     return HTTPException(status, str(exc))
 
 
-@router.post("/api/ogc/inspect")
-def inspect(body: InspectBody):
-    """Read the service description at `url` and list its layers with how each can be used."""
+def _is_uuid(v: str) -> bool:
     try:
-        return ogc.inspect_service(body.url, body.kind).to_dict()
-    except ogc.OGCError as exc:
-        raise _fail(exc, 502) from exc
+        uuid.UUID(v)
+        return True
+    except ValueError:
+        return False
+
+
+def _credential(request: Request, db: Session, credential_id: str | None, url: str | None = None):
+    """Decrypted credential for a request, after checking the caller may use it (viewer of its project) and that it
+    belongs to the origin of `url`. A context manager: the credential is attached to service requests inside it."""
+    if not credential_id:
+        return nullcontext()
+    try:
+        cid = uuid.UUID(credential_id)
+    except ValueError as exc:
+        raise HTTPException(422, "Invalid credential id") from exc
+    cred = db.get(ServiceCredential, cid)
+    if cred is None:
+        raise HTTPException(404, "Credential not found")
+    authorize_project(request, db, cred.project_id, need="viewer")
+    try:
+        spec = credentials.AuthSpec(cred.origin, cred.auth_type, credentials.decrypt(cred.secret_enc),
+                                    username=cred.username, name=cred.param_name)
+    except credentials.CredentialError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    if url is not None and not spec.applies_to(url):
+        raise HTTPException(422, f"The credential '{cred.label}' is for {cred.origin}, not for this address")
+    cred.last_used_at = utcnow()
+    db.commit()
+    return credentials.using(spec)
+
+
+# --- credentials -----------------------------------------------------------------------------------------------------
+
+class CredentialBody(BaseModel):
+    label: str = Field(min_length=1, max_length=200)
+    url: str = Field(min_length=8, max_length=4000, description="Any address of the service; its origin is kept")
+    auth_type: Literal["basic", "bearer", "header", "query"]
+    username: str | None = Field(None, max_length=300)
+    name: str | None = Field(None, max_length=100, pattern=r"^[A-Za-z0-9_.\-]+$",
+                             description="Header name (auth_type header) or query-parameter name (auth_type query)")
+    secret: str = Field(min_length=1, max_length=8000, description="Password, token or key value; stored encrypted")
+
+
+def _credential_out(c: ServiceCredential) -> dict:
+    return {"id": str(c.id), "label": c.label, "origin": c.origin, "auth_type": c.auth_type, "username": c.username,
+            "name": c.param_name, "created_by": c.created_by, "created_at": c.created_at.isoformat(),
+            "last_used_at": c.last_used_at.isoformat() if c.last_used_at else None}
+
+
+@router.get("/api/projects/{project_id}/ogc/credentials")
+def list_credentials(project: Project = Depends(get_project), db: Session = Depends(get_db)):
+    """Saved service credentials of the project, without their secrets."""
+    rows = db.scalars(select(ServiceCredential).where(ServiceCredential.project_id == project.id)
+                      .order_by(ServiceCredential.created_at)).all()
+    return [_credential_out(c) for c in rows]
+
+
+@router.post("/api/projects/{project_id}/ogc/credentials", status_code=201)
+def create_credential(body: CredentialBody, request: Request, project: Project = Depends(get_project),
+                      db: Session = Depends(get_db)):
+    if body.auth_type == "basic" and not body.username:
+        raise HTTPException(422, "HTTP Basic needs a user name")
+    if body.auth_type in ("header", "query") and not body.name:
+        raise HTTPException(422, "Give the name of the header or query parameter that carries the key")
+    if body.auth_type == "header" and body.name.lower() in ("host", "content-length", "cookie", "user-agent"):
+        raise HTTPException(422, f"'{body.name}' cannot carry a credential")
+    try:
+        origin = credentials.origin_of(body.url)
+        enc = credentials.encrypt(body.secret)
+    except credentials.CredentialError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    c = ServiceCredential(project_id=project.id, label=body.label, origin=origin, auth_type=body.auth_type,
+                          username=body.username if body.auth_type == "basic" else None,
+                          param_name=body.name if body.auth_type in ("header", "query") else None,
+                          secret_enc=enc, created_by=principal_of(request).email)
+    db.add(c)
+    db.commit()
+    write_audit("ogc.credential.create", principal=principal_of(request), request=request, project_id=project.id,
+                details={"credential": str(c.id), "origin": origin, "auth_type": body.auth_type})
+    return _credential_out(c)
+
+
+@router.delete("/api/projects/{project_id}/ogc/credentials/{credential_id}", status_code=204)
+def delete_credential(credential_id: str, request: Request, project: Project = Depends(get_project),
+                      db: Session = Depends(get_db)):
+    try:
+        cid = uuid.UUID(credential_id)
+    except ValueError as exc:
+        raise HTTPException(404, "Credential not found") from exc
+    c = db.get(ServiceCredential, cid)
+    if c is None or c.project_id != project.id:
+        raise HTTPException(404, "Credential not found")
+    db.delete(c)
+    db.commit()
+    write_audit("ogc.credential.delete", principal=principal_of(request), request=request, project_id=project.id,
+                details={"credential": credential_id})
+    return Response(status_code=204)
+
+
+# --- authenticated tiles ---------------------------------------------------------------------------------------------
+
+PROXY_LIMIT = 16 * 1024**2
+TILE_TYPES = ("image/", "application/vnd.mapbox-vector-tile", "application/x-protobuf", "application/octet-stream",
+              "application/vnd.mapbox-vector-tile;")
+
+
+def encode_template(template: str) -> str:
+    return base64.urlsafe_b64encode(template.encode()).decode().rstrip("=")
+
+
+def fill_tile_template(template: str, z: int, x: int, y: int) -> str:
+    """Substitute {z} {x} {y} {-y} (TMS row) and {bbox-epsg-3857} as MapLibre does for a direct tile source."""
+    half = ogc.WEBMERC_HALF
+    size = 2 * half / 2 ** z
+    bbox = f"{-half + x * size!r},{half - (y + 1) * size!r},{-half + (x + 1) * size!r},{half - y * size!r}"
+    return (template.replace("{z}", str(z)).replace("{x}", str(x)).replace("{y}", str(y))
+            .replace("{-y}", str(2 ** z - 1 - y)).replace("{bbox-epsg-3857}", bbox))
+
+
+@router.get("/api/ogc/proxy/{credential_id}/{z}/{x}/{y}")
+def proxy_tile(credential_id: str, z: int, x: int, y: int, t: str, request: Request, db: Session = Depends(get_db)):
+    """A tile of an authenticated service, requested with the saved credential (so the secret never reaches the
+    browser). `t` is the tile URL template (base64url); it must lie on the credential's origin."""
+    if not (0 <= z <= 30 and 0 <= x < 2 ** z and 0 <= y < 2 ** z):
+        raise HTTPException(404, "Tile outside the grid")
+    try:
+        template = base64.urlsafe_b64decode(t + "=" * (-len(t) % 4)).decode()
+    except (ValueError, UnicodeDecodeError) as exc:
+        raise HTTPException(422, "Invalid tile template") from exc
+    if not template.startswith(("http://", "https://")) or len(template) > 4000:
+        raise HTTPException(422, "Invalid tile template")
+    url = fill_tile_template(template, z, x, y)
+    with _credential(request, db, credential_id, url):
+        try:
+            r = ogc.fetch(url, limit=PROXY_LIMIT, accept="image/png,image/*;q=0.9,application/vnd.mapbox-vector-tile,*/*;q=0.5")
+        except ogc.OGCError as exc:
+            if "HTTP 404" in str(exc) or "HTTP 204" in str(exc):
+                raise HTTPException(404, "No tile") from exc
+            raise _fail(exc, 502) from exc
+    ctype = (r.content_type or "application/octet-stream").split(";")[0].strip().lower()
+    if not ctype.startswith(TILE_TYPES):
+        msg = ogc._error_text(r.content[:4000], r.content_type) if ctype.endswith("xml") else ctype
+        raise HTTPException(502, f"The service did not return a tile: {msg}")
+    return Response(r.content, media_type=r.content_type or ctype,
+                    headers={"Cache-Control": "private, max-age=300"})
+
+
+@router.post("/api/ogc/inspect")
+def inspect(body: InspectBody, request: Request, db: Session = Depends(get_db)):
+    """Read the service description at `url` and list its layers with how each can be used."""
+    with _credential(request, db, body.credential_id, body.url):
+        try:
+            out = ogc.inspect_service(body.url, body.kind).to_dict()
+        except ogc.OGCError as exc:
+            raise _fail(exc, 502) from exc
+        # A server may echo a query-parameter key in the addresses it lists: mask it (tiles go through the proxy,
+        # which adds the credential again).
+        return ogc.redact(out) if body.credential_id else out
 
 
 @router.post("/api/ogc/featureinfo")
-def feature_info(body: FeatureInfoBody):
+def feature_info(body: FeatureInfoBody, request: Request, db: Session = Depends(get_db)):
     """WMS GetFeatureInfo at a map pixel. The query point goes to the service the layer comes from."""
     if body.i >= body.width or body.j >= body.height:
         raise HTTPException(422, "The query pixel lies outside the map frame")
-    try:
-        return ogc.wms_feature_info(body.url, body.version, body.layers, body.bbox, body.width, body.height, body.i,
-                                    body.j, formats=body.formats, styles=body.styles, feature_count=body.feature_count)
-    except ogc.OGCError as exc:
-        raise _fail(exc, 502) from exc
+    with _credential(request, db, body.credential_id, body.url):
+        try:
+            return ogc.redact(ogc.wms_feature_info(body.url, body.version, body.layers, body.bbox, body.width,
+                                                   body.height, body.i, body.j, formats=body.formats,
+                                                   styles=body.styles, feature_count=body.feature_count))
+        except ogc.OGCError as exc:
+            raise _fail(exc, 502) from exc
 
 
 class WmtsInfoBody(BaseModel):
+    credential_id: str | None = Field(None, max_length=64, description="Saved credential to send to this service's origin")
     templates: dict[str, str] = Field(description="Info format → URL template with {z} {x} {y} {i} {j}")
     z: int = Field(ge=0, le=30)
     x: int = Field(ge=0)
@@ -143,71 +310,88 @@ class WmtsInfoBody(BaseModel):
 
 
 @router.post("/api/ogc/wmts-featureinfo")
-def wmts_feature_info(body: WmtsInfoBody):
+def wmts_feature_info(body: WmtsInfoBody, request: Request, db: Session = Depends(get_db)):
     """WMTS GetFeatureInfo at a pixel of a tile. The query point goes to the service the layer comes from."""
     if body.x >= 2 ** body.z or body.y >= 2 ** body.z:
         raise HTTPException(422, "Tile outside the zoom level")
-    try:
-        return ogc.wmts_feature_info(body.templates, body.z, body.x, body.y, body.i, body.j)
-    except ogc.OGCError as exc:
-        raise _fail(exc, 502) from exc
+    with _credential(request, db, body.credential_id, next(iter(body.templates.values()))):
+        try:
+            return ogc.redact(ogc.wmts_feature_info(body.templates, body.z, body.x, body.y, body.i, body.j))
+        except ogc.OGCError as exc:
+            raise _fail(exc, 502) from exc
 
 
 @router.post("/api/ogc/tiles")
-def tiles(body: TilesBody):
+def tiles(body: TilesBody, request: Request, db: Session = Depends(get_db)):
     """Tile URL template of an OGC API - Tiles collection (WebMercatorQuad map tiles)."""
-    try:
-        return ogc.resolve_ogcapi_tiles(body.tilesets_url)
-    except ogc.OGCError as exc:
-        raise _fail(exc, 502) from exc
+    with _credential(request, db, body.credential_id, body.tilesets_url):
+        try:
+            out = ogc.resolve_ogcapi_tiles(body.tilesets_url)
+        except ogc.OGCError as exc:
+            raise _fail(exc, 502) from exc
+        return ogc.redact(out) if body.credential_id else out
 
 
 @router.post("/api/ogc/stac/search")
-def stac_search(body: StacSearchBody):
-    try:
-        return ogc.stac_search(body.search_url, body.url, collections=body.collections, bbox=body.bbox,
-                               datetime_range=body.datetime, limit=body.limit, method=body.method)
-    except ogc.OGCError as exc:
-        raise _fail(exc, 502) from exc
+def stac_search(body: StacSearchBody, request: Request, db: Session = Depends(get_db)):
+    with _credential(request, db, body.credential_id, body.url):
+        try:
+            out = ogc.stac_search(body.search_url, body.url, collections=body.collections, bbox=body.bbox,
+                                  datetime_range=body.datetime, limit=body.limit, method=body.method)
+        except ogc.OGCError as exc:
+            raise _fail(exc, 502) from exc
+        return ogc.redact(out) if body.credential_id else out
 
 
 @router.post("/api/projects/{project_id}/ogc/import", status_code=201)
-def import_from_service(body: ImportBody, project: Project = Depends(get_project), db: Session = Depends(get_db)):
+def import_from_service(body: ImportBody, request: Request, project: Project = Depends(get_project),
+                        db: Session = Depends(get_db)):
     """Download features (WFS, OGC API - Features) or a STAC asset and import it as a dataset of the project. The
     original download is kept with its checksum; provenance records the service request."""
     upload_id, d = new_upload_dir()
     files = d / "files"
     files.mkdir(parents=True, exist_ok=True)
     try:
-        warnings: list[str] = []
-        if body.source == "wfs":
-            if not body.type_name:
-                raise HTTPException(422, "type_name is required")
-            path, request, warnings = ogc.download_wfs(body.service_url, body.version or "2.0.0", body.type_name,
-                                                       body.crs, body.format, body.max_features, body.bbox, files,
-                                                       paging=body.paging, page_size=body.page_size)
-            kind, name = "vector", body.name or body.type_name
-        elif body.source == "ogcapi-features":
-            if not body.items_url:
-                raise HTTPException(422, "items_url is required")
-            path, request, warnings = ogc.download_ogcapi_features(body.items_url, body.max_features, body.bbox, files)
-            kind, name = "vector", body.name or body.items_url.rstrip("/").split("/")[-2]
-        else:
-            if not body.asset_href or not body.asset_kind:
-                raise HTTPException(422, "asset_href and asset_kind are required")
-            path, request = ogc.download_asset(body.asset_href, files, body.asset_size)
-            request.update({"service": "STAC", "catalog": body.service_url, "asset_key": body.asset_key,
-                            "item": {k: (body.item or {}).get(k) for k in ("id", "collection", "datetime", "self")}})
-            kind = body.asset_kind
-            item_id = (body.item or {}).get("id")
-            name = body.name or " ".join(x for x in (item_id, body.asset_key) if x) or path.stem
-        request["service_url"] = body.service_url
+        cred = None
+        if body.credential_id:
+            c = db.get(ServiceCredential, uuid.UUID(body.credential_id)) if _is_uuid(body.credential_id) else None
+            cred = {"credential": body.credential_id, "label": c.label if c else None,
+                    "auth_type": c.auth_type if c else None, "origin": c.origin if c else None}
+        with _credential(request, db, body.credential_id, body.service_url):
+            warnings: list[str] = []
+            if body.source == "wfs":
+                if not body.type_name:
+                    raise HTTPException(422, "type_name is required")
+                path, req, warnings = ogc.download_wfs(body.service_url, body.version or "2.0.0", body.type_name,
+                                                           body.crs, body.format, body.max_features, body.bbox, files,
+                                                           paging=body.paging, page_size=body.page_size)
+                kind, name = "vector", body.name or body.type_name
+            elif body.source == "ogcapi-features":
+                if not body.items_url:
+                    raise HTTPException(422, "items_url is required")
+                path, req, warnings = ogc.download_ogcapi_features(body.items_url, body.max_features, body.bbox, files)
+                kind, name = "vector", body.name or body.items_url.rstrip("/").split("/")[-2]
+            else:
+                if not body.asset_href or not body.asset_kind:
+                    raise HTTPException(422, "asset_href and asset_kind are required")
+                path, req = ogc.download_asset(body.asset_href, files, body.asset_size)
+                req.update({"service": "STAC", "catalog": body.service_url, "asset_key": body.asset_key,
+                                "item": {k: (body.item or {}).get(k) for k in ("id", "collection", "datetime", "self")}})
+                kind = body.asset_kind
+                item_id = (body.item or {}).get("id")
+                name = body.name or " ".join(x for x in (item_id, body.asset_key) if x) or path.stem
+            req["service_url"] = body.service_url
+            # Secrets never enter provenance: query keys and URL signatures are masked; only the credential's
+            # label, type and origin are recorded.
+            req = ogc.redact(req)
+        if cred:
+            req["authentication"] = cred
         if kind == "raster":
             ds = import_raster(db, project, path, name=name, assign_crs=body.assign_crs, upload_id=upload_id,
-                               service=request)
+                               service=req)
         else:
             ds = import_vector(db, project, path, name=name, layer=None, assign_crs=body.assign_crs,
-                               upload_id=upload_id, service=request)
+                               upload_id=upload_id, service=req)
         out = dataset_out(ds)
         out["import_warnings"] = warnings
         return out

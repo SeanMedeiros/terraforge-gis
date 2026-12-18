@@ -334,6 +334,9 @@ tr.selected td { background: #e5dbff; }
 /* OGC / STAC service browser */
 .ogc-connect { display: grid; grid-template-columns: 1fr 250px auto auto; gap: 8px; align-items: end; margin-top: 10px; }
 .ogc-connect .field { margin: 0; }
+.ogc-auth { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+.ogc-auth > select { max-width: 460px; }
+.ogc-auth-form { flex-basis: 100%; border: 1px solid var(--border); border-radius: 6px; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
 .ogc-saved { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; }
 .ogc-saved .chip { border: 1px solid var(--border); border-radius: 12px; padding: 1px 4px 1px 8px; }
 .ogc-body { display: grid; grid-template-columns: 320px 1fr; gap: 14px; margin-top: 10px; height: 52vh; min-height: 340px; }

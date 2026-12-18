@@ -258,6 +258,34 @@ def test_every_route_denies_non_members(users, alice_project, app):
     assert a.get(f"/api/datasets/{ids['dataset_id']}").status_code == 200
 
 
+def test_service_credentials_stay_in_their_project(users, alice_project):
+    """A web-service credential can be used only by members of its project; viewers may use it, not manage it."""
+    import base64
+
+    a, b = users["alice"], users["bob"]
+    pid = alice_project["project"]["id"]
+    c = a.post(f"/api/projects/{pid}/ogc/credentials", json={
+        "label": "Survey", "url": "https://maps.example.org/wms", "auth_type": "basic", "username": "u",
+        "secret": "very-secret-value"})
+    assert c.status_code == 201, c.text
+    cid = c.json()["id"]
+    t = base64.urlsafe_b64encode(b"https://maps.example.org/t/{z}/{x}/{y}.png").decode().rstrip("=")
+    body = {"url": "https://maps.example.org/wms?service=WMS&request=GetCapabilities", "kind": "wms", "credential_id": cid}
+    # An outsider: the credential does not exist for him.
+    assert b.get(f"/api/ogc/proxy/{cid}/1/0/0", params={"t": t}).status_code == 404
+    assert b.post("/api/ogc/inspect", json=body).status_code == 404
+    assert b.get(f"/api/projects/{pid}/ogc/credentials").status_code == 404
+    # A viewer may list (without secrets) but not create or delete.
+    assert a.put(f"/api/projects/{pid}/members", json={"email": "bob@example.org", "role": "viewer"}).status_code == 200
+    listed = b.get(f"/api/projects/{pid}/ogc/credentials")
+    assert listed.status_code == 200 and "very-secret-value" not in listed.text
+    assert b.post(f"/api/projects/{pid}/ogc/credentials", json={
+        "label": "x", "url": "https://x.example.org", "auth_type": "bearer", "secret": "s"}).status_code == 403
+    assert b.delete(f"/api/projects/{pid}/ogc/credentials/{cid}").status_code == 403
+    audit = users["admin"].get("/api/admin/audit", params={"limit": 200}).text
+    assert "ogc.credential.create" in audit and "very-secret-value" not in audit
+
+
 def test_roles(users, alice_project):
     a, b, c = users["alice"], users["bob"], users["carol"]
     pid = alice_project["project"]["id"]
