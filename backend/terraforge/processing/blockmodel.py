@@ -162,7 +162,6 @@ class BlockModelKrigeOp(Operation):
     limitations = [
         "Regular, non-rotated block model; no sub-blocking. Domain restriction by the block centre (nearest model cell).",
         "Hard domain boundaries only through the data selection of the variogram (samples of one domain).",
-        "No declustering of the simple-kriging mean; no octant search.",
         "Kriging smooths: the grade-tonnage curve of estimates is not that of the true blocks.",
     ]
 
@@ -195,6 +194,8 @@ class BlockModelKrigeOp(Operation):
         if vg.dataset_id is not None and vg.dataset_id != bh.id:
             raise OperationValidationError("The variogram was computed on another borehole dataset")
         src = vg.source
+        if src.get("indicator_threshold") is not None:
+            raise OperationValidationError("This is an indicator variogram: use “Block model by indicator kriging”")
         try:
             pd = load_points(db, bh, table=src["table"], field=src["field"], domain_table=src.get("domain_table"),
                              domain_field=src.get("domain_field"), domain_value=src.get("domain_value"), bdl=src.get("bdl", "half"),

@@ -274,6 +274,7 @@ export function BoreholesPanel() {
               <button className="btn small" onClick={() => st.openDialog('bh-stats', { datasetId: ds.id })} data-testid="bh-stats">Statistics…</button>
               <button className="btn small" onClick={() => st.openDialog('bh-vario', { datasetId: ds.id })} data-testid="bh-vario">Variography…</button>
               <button className="btn small" onClick={() => st.openDialog('bm-krige', { datasetId: ds.id })} data-testid="bh-krige">Block model…</button>
+              <button className="btn small" onClick={() => st.openDialog('bm-ik', { datasetId: ds.id })} data-testid="bh-ik">Indicator kriging…</button>
             </div>
             <CompositeTables ds={ds} />
             <BlockModelList ds={ds} />

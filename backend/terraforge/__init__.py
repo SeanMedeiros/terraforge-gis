@@ -1,4 +1,4 @@
 """TerraForge GIS — open-source geoscience GIS backend."""
 
-__version__ = "0.45.0"
+__version__ = "0.46.0"
 APP_NAME = "TerraForge GIS"

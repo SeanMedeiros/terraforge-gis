@@ -16,6 +16,14 @@ from .deps import get_dataset
 router = APIRouter(tags=["block models"])
 
 VIEW_FIELDS = ("estimate", "kriging_variance", "slope", "efficiency", "n_samples", "n_holes", "mean_distance", "weight_sum", "model_unit")
+INT_FIELDS = ("n_samples", "n_holes", "model_unit")
+
+
+def _fields(ds: Dataset) -> list[str]:
+    """Value fields of a block model, in order (from its metadata; older models: the kriging fields)."""
+    meta = (ds.metadata_ or {}).get("block_model", {})
+    names = [f["name"] for f in meta.get("fields", []) if f["name"] != "in_domain"]
+    return names or [f for f in VIEW_FIELDS if f != "model_unit"] + ["model_unit"]
 
 
 def _load(ds: Dataset):
@@ -32,13 +40,14 @@ def _centres_axis(b, axis: int) -> np.ndarray:
 @router.get("/api/datasets/{dataset_id}/blockmodel/field.bin")
 def field_bin(field: str = Query("estimate"), ds: Dataset = Depends(get_dataset)):
     """One float32 per block (little-endian, x fastest, then y, then z); NaN = not estimated / outside the domain."""
-    if field not in VIEW_FIELDS:
-        raise HTTPException(422, f"field must be one of {', '.join(VIEW_FIELDS)}")
+    allowed = _fields(ds)
+    if field not in allowed:
+        raise HTTPException(422, f"field must be one of {', '.join(allowed)}")
     b = _load(ds)
     if field not in b.files:
         raise HTTPException(404, f"No field {field!r} in this block model")
     a = b[field].astype("<f4")
-    if field in ("n_samples", "n_holes", "model_unit"):
+    if field in INT_FIELDS:
         a = np.where(b["in_domain"] > 0, a, np.nan).astype("<f4")
     return Response(a.tobytes(), media_type="application/octet-stream", headers={"Cache-Control": "no-store"})
 
@@ -88,6 +97,12 @@ def swath(axis: Literal["x", "y", "z"] = "x", bands: int = Query(15, ge=2, le=20
 def cutoff(n: int = Query(25, ge=2, le=200), ds: Dataset = Depends(get_dataset)):
     """Volume and mean estimate above cut-off grades (no tonnage: density is not part of the model)."""
     b = _load(ds)
+    ind = (ds.metadata_ or {}).get("block_model", {}).get("indicator")
+    if ind:
+        return {"rows": [r for r in ind["curve"] if r["fraction"] is not None], "block_volume": float(np.prod(b["size"])),
+                "indicator": True,
+                "note": "Indicator kriging: proportion of the estimated volume above each threshold and its mean grade, at "
+                        "point support within the blocks (no change of support)."}
     est = b["estimate"]
     est = est[np.isfinite(est)].astype(float)
     if not est.size:
@@ -111,8 +126,7 @@ def download(name: Literal["blocks.csv", "blocks.vti", "blocks.npz"], ds: Datase
     if name != "blocks.csv":
         return FileResponse(d / name, filename=f"{base}_{name}")
     o, s, sh = b["origin"], b["size"], [int(v) for v in b["shape"]]
-    fields = [f for f in ("estimate", "kriging_variance", "slope", "efficiency", "n_samples", "n_holes", "mean_distance",
-                          "weight_sum", "model_unit") if f in b.files]
+    fields = [f for f in _fields(ds) if f in b.files]
     est = b["estimate"]
     idx = np.flatnonzero(np.isfinite(est))
     arrays = {f: b[f] for f in fields}

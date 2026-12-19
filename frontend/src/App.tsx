@@ -22,6 +22,7 @@ import { ErtImportDialog, ErtPanel, ErtViewer } from './components/ERT';
 import { EmViewer } from './components/EM';
 import { PointCloudPanel, PointCloudViewer } from './components/PointCloud';
 import { BlockModelViewer, KrigeDialog } from './components/BlockModel';
+import { IndicatorKrigeDialog } from './components/IndicatorKrige';
 import { GeoModelBuilder, GeoModelPanel, GeoModelViewer } from './components/GeoModel';
 import { SeismicImportDialog, SeismicPanel, SeismicViewer } from './components/Seismic';
 import { NewSectionDialog, SectionsPanel, SectionViewer, loadSections } from './components/Sections';
@@ -90,6 +91,7 @@ function DialogHost() {
     case 'gm-builder': return <GeoModelBuilder payload={p} onClose={close} />;
     case 'gm-view': return <GeoModelViewer payload={p} onClose={close} />;
     case 'bm-krige': return <KrigeDialog payload={p} onClose={close} />;
+    case 'bm-ik': return <IndicatorKrigeDialog payload={p} onClose={close} />;
     case 'bm-view': return <BlockModelViewer payload={p} onClose={close} />;
     case 'pc-view': return <PointCloudViewer payload={p} onClose={close} />;
     case 'section-new': return <NewSectionDialog payload={p} onClose={close} />;

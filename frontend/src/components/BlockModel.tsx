@@ -25,13 +25,13 @@ export type BlockModelMeta = {
   search: { ranges: number[]; min_samples: number; max_samples: number; max_per_hole: number | null };
   source: { borehole_dataset_id: string; table: string; field: string; domain_value?: string | null };
   geomodel: { id: string; units: number[] } | null;
+  fields?: { name: string; description: string }[];
+  indicator?: { variant: 'multiple' | 'median'; thresholds: number[]; global_cdf: number[]; class_means: number[];
+    curve: { cutoff: number; fraction: number | null; volume: number; mean_above: number | null }[]; weights: string };
 };
 const bmMeta = (d: Dataset) => (d.metadata as { block_model?: BlockModelMeta }).block_model;
 const VIRIDIS = ['#440154', '#46327e', '#365c8d', '#277f8e', '#1fa187', '#4ac16d', '#a0da39', '#fde725'];
-const FIELD_LABEL: Record<string, string> = {
-  estimate: 'Estimate', kriging_variance: 'Kriging variance', slope: 'Slope of regression', efficiency: 'Kriging efficiency',
-  n_samples: 'Samples used', mean_distance: 'Mean distance (m)',
-};
+import { viewFields } from '../utils/blockFields';
 
 /** Kriging of a borehole dataset into a block model, with a saved variogram model. */
 export function KrigeDialog({ payload, onClose }: { payload: { datasetId: string }; onClose: () => void }) {
@@ -168,9 +168,15 @@ export function BlockModelList({ ds }: { ds: Dataset }) {
         const s = b.stats, cv = b.cross_validation;
         return (
           <div key={m.id} className="card small" style={{ padding: 8, marginBottom: 6 }} data-testid={`bm-${m.name}`}>
+            {b.indicator ? <>
+              <div><strong>{m.name}</strong> <span className="muted">· {b.indicator.variant === 'median' ? 'median' : 'multiple'} indicator kriging ({b.method === 'ik_sk' ? 'simple' : 'ordinary'}) · {b.indicator.thresholds.length} thresholds · blocks {b.block_size.join(' × ')} m</span></div>
+              <div data-testid="bm-stats">{s.blocks_estimated.toLocaleString()} of {s.blocks_in_domain.toLocaleString()} blocks estimated · E-type mean {fmtNum(s.estimate_mean ?? NaN, 4)} {b.unit ?? ''} (data {fmtNum(s.data_mean, 4)}, n = {s.data_n})
+                · order relations corrected in {((s as any).blocks_corrected ?? 0).toLocaleString()} blocks (mean {fmtNum((s as any).correction_mean ?? NaN, 2)})</div>
+              <div className="muted" data-testid="bm-ik-curve">Above {b.indicator.curve.map((r) => `${fmtNum(r.cutoff, 4)}: ${r.fraction == null ? '—' : `${(100 * r.fraction).toFixed(0)} %`}`).join(' · ')}</div>
+            </> : <>
             <div><strong>{m.name}</strong> <span className="muted">· {b.method.toUpperCase()} · variogram {b.variogram.name} v{b.variogram.version} · blocks {b.block_size.join(' × ')} m</span></div>
             <div data-testid="bm-stats">{s.blocks_estimated.toLocaleString()} of {s.blocks_in_domain.toLocaleString()} blocks estimated · mean {fmtNum(s.estimate_mean ?? NaN, 4)} {b.unit ?? ''} (data {fmtNum(s.data_mean, 4)}, n = {s.data_n})
-              · mean slope {fmtNum(s.slope_mean ?? NaN, 2)} · KE {fmtNum(s.efficiency_mean ?? NaN, 2)}</div>
+              · mean slope {fmtNum(s.slope_mean ?? NaN, 2)} · KE {fmtNum(s.efficiency_mean ?? NaN, 2)}</div></>}
             {cv && <div data-testid="bm-cv">Cross-validation (n = {cv.n}): RMSE {fmtNum(cv.rmse, 4)}, mean error {fmtNum(cv.mean_error, 4)}, mean squared standardised error {fmtNum(cv.mean_squared_standardised_error, 2)} (≈ 1 when the model fits), ρ {fmtNum(cv.correlation ?? NaN, 2)}</div>}
             {b.warnings.map((w, i) => <div key={i} className="warn-text">{w}</div>)}
             <div className="row gap wrap" style={{ marginTop: 4 }}>
@@ -185,7 +191,7 @@ export function BlockModelList({ ds }: { ds: Dataset }) {
 }
 
 type Swath = { axis: string; bands: { from: number; to: number; blocks: number; block_mean: number | null; samples: number; sample_mean: number | null }[]; note: string };
-type Cutoff = { rows: { cutoff: number; volume: number; mean_above: number | null; fraction: number }[]; block_volume: number; note: string };
+type Cutoff = { rows: { cutoff: number; volume: number; mean_above: number | null; fraction: number }[]; block_volume: number; note: string; indicator?: boolean };
 
 function SwathPlot({ s, unit, svgRef }: { s: Swath; unit: string; svgRef: React.Ref<SVGSVGElement> }) {
   const W = 420, H = 230, M = { l: 54, r: 12, t: 22, b: 34 };
@@ -218,7 +224,7 @@ function CutoffPlot({ c, unit, svgRef }: { c: Cutoff; unit: string; svgRef: Reac
   const sx = scale(x0, x1, M.l, W - M.r), sv = scale(0, vmax, H - M.b, M.t), sg = scale(0, gmax, H - M.b, M.t);
   return (
     <svg ref={svgRef} width={W} height={H} viewBox={`0 0 ${W} ${H}`} fontFamily="Inter, Arial, sans-serif" fontSize={10} style={{ background: '#fff', border: '1px solid #e8ecef' }} data-testid="bm-cutoff">
-      <text x={M.l} y={14} fontWeight={600} fontSize={11}>Volume and mean grade above cut-off (estimates)</text>
+      <text x={M.l} y={14} fontWeight={600} fontSize={11}>{c.indicator ? 'Volume and mean grade above threshold (indicator kriging)' : 'Volume and mean grade above cut-off (estimates)'}</text>
       {niceTicks(0, vmax / 1e6, 4).map((t) => <text key={t} x={M.l - 4} y={sv(t * 1e6) + 3} textAnchor="end" fill="#2f6f8f">{fmtNum(t, 3)}</text>)}
       {niceTicks(0, gmax, 4).map((t) => <text key={t} x={W - M.r + 4} y={sg(t) + 3} fill="#b35c00">{fmtNum(t, 3)}</text>)}
       {niceTicks(x0, x1, 5).map((t) => <text key={t} x={sx(t)} y={H - M.b + 12} textAnchor="middle" fill="#6b7882">{fmtNum(t, 3)}</text>)}
@@ -351,7 +357,7 @@ export function BlockModelViewer({ payload, onClose }: { payload: { id: string }
   if (!ds || !b) return null;
   const savePng = () => { const r = three.current?.renderer; if (!r) return; const a = document.createElement('a'); a.href = r.domElement.toDataURL('image/png'); a.download = `${ds.name.replace(/[^\w-]+/g, '_')}_blocks.png`; a.click(); };
   const unit = b.unit ?? '';
-  const fieldUnit = field === 'estimate' ? unit : field === 'kriging_variance' ? `${unit}²` : '';
+  const fieldUnit = field === 'estimate' ? unit : field === 'kriging_variance' || field === 'local_variance' ? `${unit}²` : '';
   return (
     <div className="composer section-viewer" data-testid="bm-viewer">
       <div className="composer-head">
@@ -363,7 +369,7 @@ export function BlockModelViewer({ payload, onClose }: { payload: { id: string }
       </div>
       <div className="row gap wrap small" style={{ padding: '6px 12px', alignItems: 'center', borderBottom: '1px solid var(--border, #ddd)' }}>
         <label>Colour by <select value={field} onChange={(e) => setField(e.target.value)} data-testid="bm-field">
-          {Object.entries(FIELD_LABEL).filter(([k]) => b.ranges[k]).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
+          {viewFields(b).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
         <label>Show ≥ <input type="range" min={range[0]} max={range[1]} step={(range[1] - range[0]) / 100 || 1} value={cut ?? range[0]} onChange={(e) => setCut(+e.target.value <= range[0] + (range[1] - range[0]) / 200 ? null : +e.target.value)} data-testid="bm-cut" />
           <span data-testid="bm-cut-value">{cut == null ? 'all' : `${fmtNum(cut, 4)} ${fieldUnit}`}</span></label>
         {(['x', 'y', 'z'] as const).map((a, i) => (
@@ -378,7 +384,7 @@ export function BlockModelViewer({ payload, onClose }: { payload: { id: string }
           <div ref={host} style={{ position: 'absolute', inset: 0 }} data-testid="bm-canvas" />
           {!vals && <Loader2 className="spin" style={{ position: 'absolute', top: 20, left: 20 }} />}
           <div className="box small" style={{ position: 'absolute', right: 12, top: 12, background: 'rgba(255,255,255,0.92)' }} data-testid="bm-legend">
-            <div>{FIELD_LABEL[field]}{fieldUnit ? ` (${fieldUnit})` : ''}</div>
+            <div>{viewFields(b).find(([k]) => k === field)?.[1] ?? field}{fieldUnit ? ` (${fieldUnit})` : ''}</div>
             <div style={{ height: 10, width: 150, background: `linear-gradient(90deg, ${VIRIDIS.join(',')})`, border: '1px solid #ccc' }} />
             <div className="row" style={{ justifyContent: 'space-between', width: 150 }}><span>{fmtNum(range[0], 3)}</span><span>{fmtNum(range[1], 3)}</span></div>
             {field === 'estimate' && <div className="muted">2nd–98th percentile of the estimates</div>}

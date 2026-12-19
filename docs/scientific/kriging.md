@@ -137,18 +137,77 @@ domain, top-cut), optionally declustered.
   effect (blocks are selected on estimates in practice) and no local (per-panel) estimate, as uniform conditioning
   would give.
 
+## Indicator kriging
+
+*Drillholes ▸ Indicator kriging…* estimates, for each block, the proportion of its volume above a set of thresholds,
+without assuming any distribution of the grades (Journel 1983). Code: `terraforge/geology/indicator.py` and the
+processing operation `blockmodel.ik`.
+
+- **Indicator variograms.** In *Variography…*, *Indicator ≤ t* replaces every value by 1 where it is ≤ t and 0
+  otherwise, after the below-detection handling and the top-cut. The experimental variogram, map, fit and saved
+  version are then those of the indicator; the saved version records the threshold. The data variance shown is
+  p(1 − p), with p the proportion below t. Indicator variograms are refused by ordinary kriging and by the change of
+  support.
+- **Variants.**
+  - *Multiple-indicator kriging (MIK)*: one indicator variogram per threshold. The thresholds are those of the
+    chosen variograms, which must describe the same data (table, field, domain, top-cut).
+  - *Median-indicator kriging*: one variogram (normally the median indicator's) for all thresholds, which are typed
+    in. With a single model the weights are the same for every threshold, and order relations can fail only through
+    negative weights. A variogram of the grades is accepted with a warning: its shape is used, and the sill does not
+    change the weights.
+- **Estimation.** The indicators are kriged at block support (point-to-block covariances averaged over the
+  discretisation), by ordinary kriging, or by simple kriging with the global proportions as means. The search,
+  maximum per hole and discretisation are those of the ordinary block model; the ellipsoid defaults to the ranges of
+  the longest structure.
+- **Order relations.** Kriged values are clipped to [0, 1]. Where they still decrease with the threshold, an upward
+  correction (running maximum) and a downward correction (running minimum) are averaged (GSLIB `ik3d`). The largest
+  correction is kept per block (`cdf_correction`). A warning appears when more than 20 % of the blocks need a mean
+  correction above 0.01.
+- **Local distribution.** Between two thresholds, and in both tails, the local distribution is the global
+  distribution of the data in that class. The data are weighted by interval length, times the declustering weights
+  when *Decluster* is on. With class probabilities p_j and class means and variances m_j, s²_j:
+  - E-type estimate Σ p_j m_j;
+  - local variance Σ p_j (s²_j + m_j²) − (E-type)²;
+  - above threshold t_k: proportion 1 − F*(t_k) and mean grade Σ_{j>k} p_j m_j / Σ_{j>k} p_j.
+- **The upper tail.** The class above the last threshold gets one global mean. If that class is large and
+  skewed, blocks near low-grade holes receive the mean of the high-grade ones for their part above the threshold,
+  and their E-type is biased high. On the synthetic test holes with thresholds at the quartiles, the top class
+  (25 % of the data) has a mean of 0.27 ppm. In the low-grade holes the values above that threshold average
+  0.08 ppm. A warning appears when the top class holds more than 10 % of the data and its mean is more than twice
+  the last threshold. The remedy is more thresholds in the upper tail (90th, 95th, 97.5th percentiles).
+- **Outputs (block model fields):** `estimate` (E-type), `local_variance`, `p_above_1 … p_above_K`,
+  `cdf_correction`, `n_samples`, `n_holes`, `mean_distance`. The metadata keep the thresholds, the global (declustered)
+  proportions, the class means, variances and counts, and the indicator grade–tonnage curve. That curve gives, per
+  threshold, the mean proportion above it over the estimated blocks, the volume, and the mean grade above.
+- **Tests:**
+  - Order-relation corrections match the GSLIB averaging on hand-computed cases.
+  - With the global cdf, the E-type, the local variance, the proportions above each threshold and their grades
+    equal the weighted data moments exactly.
+  - Point indicator kriging without nugget returns the indicators of the sample at a data location.
+  - MIK with one model repeated equals median IK, and each threshold equals ordinary kriging of that indicator.
+  - Simple IK beyond the range returns the global proportions, and the E-type the data mean.
+  - Through the API, the job's E-type equals a direct computation from the stored samples.
+- **Limitations:**
+  - The proportions are those of point-support values within each block, not of mining blocks: there is no change
+    of support of the local distributions (no affine or indirect lognormal correction).
+  - No indicator cross-validation; no soft (prior-probability) data; no indicator co-kriging.
+
 ## Limitations
 
 - **Grid:** regular and non-rotated, with no sub-blocking. The domain is decided by the block centre.
 - **Domains:** hard domain boundaries come only from selecting one domain's samples (the variogram source) and from
   the unit restriction. There is no soft-boundary treatment.
 - **Not implemented:**
-  - kriging of indicators, multiple variables (co-kriging) or with external drift;
+  - kriging of multiple variables (co-kriging) or with external drift (indicator kriging is above);
   - local change of support (uniform conditioning) and the information effect; the global change of support is
     above;
   - tonnage (no density model).
 
 ## References
+
+- Journel, A.G. (1983). Nonparametric estimation of spatial distributions. *Mathematical Geology* 15(3), 445–468.
+- Goovaerts, P. (1997). *Geostatistics for Natural Resources Evaluation*, ch. 7. Oxford University Press.
+- Deutsch, C.V., Journel, A.G. (1998). *GSLIB*, 2nd ed., §IV.1.9 and §V.1.6 (ik3d, postik). Oxford University Press.
 
 - Matheron, G. (1976). Forecasting block grade distributions: the transfer functions. In *Advanced Geostatistics in
   the Mining Industry*, 239–251. Reidel.

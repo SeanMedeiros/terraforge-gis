@@ -94,6 +94,21 @@ def load_points(db: Session, ds: Dataset, *, table: str, field: str, domain_tabl
     return PointData(xyz, z, np.array(hid), names, counts, summary, np.array(lens, float))
 
 
+def to_indicator(pd: PointData, threshold: float) -> PointData:
+    """Replace the values by their indicator 1[value ≤ threshold] (in place); the summary describes the indicator."""
+    raw = pd.value
+    below = raw <= threshold
+    if below.all() or not below.any():
+        raise StatsError(f"Every value is {'at or below' if below.all() else 'above'} the threshold {threshold:g}: "
+                         "the indicator is constant")
+    pd.value = below.astype(float)
+    p = float(pd.value.mean())
+    pd.summary = {**pd.summary, "mean": p, "variance": p * (1 - p),
+                  "indicator": {"threshold": threshold, "proportion_below": p, "raw_mean": float(raw.mean()),
+                                "raw_variance": float(raw.var())}}
+    return pd
+
+
 PLANES = {
     # name: (u axis, v axis) in terms of the model axes or fixed axes
     "horizontal": "east/north",

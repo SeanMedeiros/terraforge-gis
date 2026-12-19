@@ -9,7 +9,7 @@
   - **Demo project**: build it (the first time) or open it. The demo is built from **synthetic** sample data by the
     server, running every import and processing step for real, so it takes a few minutes; a progress bar shows the
     current stage. **Rebuild** deletes the existing demo project and builds it again.
-- **Demo tour** (opens with the demo project; **Help ▸ Demo tour** reopens it): 19 steps, each with a short
+- **Demo tour** (opens with the demo project; **Help ▸ Demo tour** reopens it): 20 steps, each with a short
   explanation and a **Show me** button that turns on the right layers, zooms to them and opens the right panel or
   viewer (stereonet, drillholes, variography, cross-section, 3-D model, magnetics and kriging, levelling, gravity,
   resistivity/IP, radiometrics, seismic, electromagnetics, lidar, map layout, provenance). A step whose data are not in
@@ -282,6 +282,18 @@ See [scientific/drillholes.md](scientific/drillholes.md).
       cut-off filter; x/y/z clipping; vertical exaggeration; samples), a swath plot along x, y or z, and the curve of
       volume and mean grade above cut-off.
     - Downloads: CSV of the estimated blocks and VTI for ParaView.
+- **Indicator kriging** (*Indicator kriging…*):
+  - Make the indicator variograms first: in *Variography…* type a threshold in *Indicator ≤*, compute, fit and save.
+    Repeat for each threshold. The y axis then has no unit, and the sill is about p(1 − p).
+  - *Multiple indicator* uses one saved indicator variogram per threshold; the variograms of the same data are
+    ticked. *Median indicator* uses one variogram and the thresholds you type.
+  - Blocks, search, ordinary or simple kriging, and declustering are set as for the ordinary block model.
+  - The panel shows the E-type mean against the data mean, how many blocks needed order-relation corrections, and
+    the share of the volume above each threshold. *View* colours the blocks by E-type, local variance, the
+    proportion above any threshold, or the correction.
+  - The proportions are of sample-size volumes within each block, not of mining blocks. Read the warning about the
+    upper tail: with few thresholds the top class carries one global mean. See
+    [scientific/kriging.md](scientific/kriging.md#indicator-kriging).
 
 ## 14. Geological cross-sections
 

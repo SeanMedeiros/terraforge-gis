@@ -107,6 +107,7 @@ export function VariographyDialog({ payload, onClose }: { payload: { datasetId: 
   const [domVals, setDomVals] = useState<{ value: string; count: number }[]>([]);
   const [domValue, setDomValue] = useState('');
   const [topCut, setTopCut] = useState('');
+  const [indicator, setIndicator] = useState('');
   const [pairs, setPairs] = useState('all');
   const [model, setModel] = useState<VModel>({ nugget: 0, structures: [{ ...STRUCT_DEFAULT, ranges: [...STRUCT_DEFAULT.ranges] as [number, number, number] }], azimuth: 0, dip: 0, rake: 0 });
   const [dirs, setDirs] = useState<DirRow[]>(() => modelAxisDirections({ nugget: 0, structures: [], azimuth: 0, dip: 0, rake: 0 }));
@@ -138,10 +139,11 @@ export function VariographyDialog({ payload, onClose }: { payload: { datasetId: 
   }, [domTable, domField]);
   const refreshSaved = () => { if (st.project) api.vgList(st.project.id).then(setSaved).catch(() => {}); };
   useEffect(refreshSaved, []);
-  useEffect(() => { if (!name && field) setName(`${field}${domValue ? ` ${domValue}` : ''}`); }, [field, domValue]);
+  useEffect(() => { if (field) setName((cur) => (!cur || /^\S+( \S+)?( ≤ [\d.eE+-]+ indicator)?$/.test(cur) ? `${field}${domValue ? ` ${domValue}` : ''}${indicator.trim() ? ` ≤ ${indicator.trim()} indicator` : ''}` : cur)); }, [field, domValue, indicator]);
 
   const spec = () => ({ table, field, domain_table: domTable || null, domain_field: domTable ? domField || null : null,
-    domain_value: domTable && domValue ? domValue : null, top_cut: topCut.trim() ? Number(topCut) : null });
+    domain_value: domTable && domValue ? domValue : null, top_cut: topCut.trim() ? Number(topCut) : null,
+    indicator_threshold: indicator.trim() ? Number(indicator) : null });
   const run = async <T,>(what: string, f: () => Promise<T>) => {
     setBusy(what); setErr(null);
     try { return await f(); } catch (e) { setErr((e as Error).message); return undefined; } finally { setBusy(null); }
@@ -184,6 +186,7 @@ export function VariographyDialog({ payload, onClose }: { payload: { datasetId: 
       setField(s.source.field);
       setDomTable(s.source.domain_table ?? ''); setDomField(s.source.domain_field ?? ''); setDomValue(s.source.domain_value ?? '');
       setTopCut(s.source.top_cut != null ? String(s.source.top_cut) : '');
+      setIndicator(s.source.indicator_threshold != null ? String(s.source.indicator_threshold) : '');
     }, 0);
     setModel({ nugget: s.model.nugget, structures: s.model.structures.map((x) => ({ ...x, ranges: [...x.ranges] as [number, number, number] })), azimuth: s.model.azimuth, dip: s.model.dip, rake: s.model.rake });
     if (s.experimental.directions) {
@@ -201,7 +204,7 @@ export function VariographyDialog({ payload, onClose }: { payload: { datasetId: 
     return ['major', 'semi', 'minor'].map((n, i) => { const d = vectorToDirection(R[i]); return `${n} ${d.azimuth.toFixed(1)}°/${d.dip.toFixed(1)}°`; }).join(' · ');
   }, [model.azimuth, model.dip, model.rake]);
   if (!ds) return null;
-  const unit = exp?.data.unit ?? tables[table]?.fields.find((f) => f.name === field)?.unit ?? '';
+  const unit = indicator.trim() ? '' : exp?.data.unit ?? tables[table]?.fields.find((f) => f.name === field)?.unit ?? '';  // indicators have no unit
   const domFields = domTable ? (tables[domTable]?.fields ?? []).map((f) => f.name) : [];
   const num = (v: string, f: (n: number) => void) => { const n = Number(v); if (Number.isFinite(n)) f(n); };
 
@@ -218,8 +221,10 @@ export function VariographyDialog({ payload, onClose }: { payload: { datasetId: 
             {domTable && <Field label="Domain field"><select value={domField} onChange={(e) => setDomField(e.target.value)} data-testid="vg-domfield"><option value="">—</option>{domFields.map((f) => <option key={f} value={f}>{f}</option>)}</select></Field>}
             {domVals.length > 0 && <Field label="Domain"><select value={domValue} onChange={(e) => setDomValue(e.target.value)} data-testid="vg-domvalue">{domVals.map((v) => <option key={v.value} value={v.value}>{v.value} ({v.count})</option>)}</select></Field>}
             <Field label="Top-cut"><input type="number" min={0} value={topCut} onChange={(e) => setTopCut(e.target.value)} style={{ width: 70 }} /></Field>
+            <Field label="Indicator ≤"><input type="number" step="any" value={indicator} placeholder="grades" onChange={(e) => { setIndicator(e.target.value); setExp(null); setMapRes(null); }} style={{ width: 78 }} data-testid="vg-indicator" /></Field>
             <Field label="Pairs"><select value={pairs} onChange={(e) => setPairs(e.target.value)} data-testid="vg-pairs"><option value="all">All</option><option value="between_holes">Between holes</option><option value="within_holes">Within holes</option></select></Field>
           </div>
+          {indicator.trim() && <p className="small muted" data-testid="vg-indicator-note">Indicator variogram: each value becomes 1 where it is ≤ {indicator.trim()}, else 0{(exp?.data as any)?.indicator ? ` (proportion below ${fmtNum((exp!.data as any).indicator.proportion_below, 3)}; the sill is about p(1 − p) = ${fmtNum(exp!.data.variance, 3)})` : ''}. Save one per threshold for indicator kriging.</p>}
           <h4>Model</h4>
           <div className="row gap wrap">
             <Field label="Azimuth (°)"><input type="number" value={model.azimuth} onChange={(e) => num(e.target.value, (n) => setModel({ ...model, azimuth: n }))} style={{ width: 62 }} data-testid="vg-az" /></Field>

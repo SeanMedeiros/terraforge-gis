@@ -77,9 +77,19 @@ def test_demo_build_through_the_api(client):
     fence = client.get(f"/api/projects/{pid}/fence", params={"ids": f"{sec['id']},{secs['B–B′']['id']}"}).json()
     assert len(fence["ties"]) == 1 and len(fence["holes"]) >= 3
     assert p["state"]["layouts"][0]["name"] == "Geological map A3 (demo)"
-    vg = client.get(f"/api/projects/{pid}/variograms").json()
-    assert len(vg) == 1 and "block model" in vg[0]["notes"] and "none is built" in vg[0]["notes"]  # says why
+    vgs = client.get(f"/api/projects/{pid}/variograms").json()
+    assert len(vgs) == 4
+    vg = [v for v in vgs if v["source"].get("indicator_threshold") is None]
+    assert "block model" in vg[0]["notes"] and "none is built" in vg[0]["notes"]  # says why
     assert 10 < vg[0]["model"]["structures"][0]["ranges"][0] < 60  # the along-hole range (about 25 m)
+    ind = sorted((v for v in vgs if v["source"].get("indicator_threshold") is not None), key=lambda v: v["source"]["indicator_threshold"])
+    assert [round(v["experimental"]["data"]["indicator"]["proportion_below"], 1) for v in ind] == [0.5, 0.8, 0.9]
+    for v in ind:
+        p_ = v["experimental"]["data"]["indicator"]["proportion_below"]
+        assert "SYNTHETIC" in v["notes"] and v["model"]["sill"] == pytest.approx(p_ * (1 - p_), rel=0.35)
+    # the median indicator has no structure at the 4 m spacing (stated); the ninth decile has one
+    assert "No spatial structure" in ind[0]["notes"]
+    assert "No spatial structure" not in ind[2]["notes"] and ind[2]["model"]["structures"][0]["sill"] > ind[2]["model"]["nugget"] * 0.3
 
     # rebuilding replaces the previous demo instead of piling up copies
     assert client.post("/api/demo", json={"replace": True}).status_code == 202

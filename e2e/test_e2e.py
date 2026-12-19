@@ -2087,6 +2087,76 @@ def test_block_model_workflow(page: Page):
     page.keyboard.press("Escape")
 
 
+def test_indicator_kriging_workflow(page: Page):
+    """An indicator variogram made in the variography dialog, then multiple-indicator kriging into a block model."""
+    import httpx
+
+    name = f"E2E indicator kriging {int(time.time())}"
+    pid = _api_seed_assay_project(name)
+    c = httpx.Client(base_url=URL, timeout=120)
+    bh = next(d for d in c.get(f"/api/projects/{pid}/datasets").json() if d["kind"] == "boreholes")
+    job = c.post(f"/api/projects/{pid}/jobs", json={"operation": "borehole.composite", "inputs": {"boreholes": bh["id"]}, "parameters": {
+        "table": "assay", "output_table": "comp_4m", "fields": [{"name": "Au_ppm"}], "length": 4}}).raise_for_status().json()
+    for _ in range(120):
+        if c.get(f"/api/jobs/{job['id']}").json()["status"] in ("succeeded", "failed"):
+            break
+        time.sleep(0.5)
+    src = {"table": "comp_4m", "field": "Au_ppm"}
+    d = c.get(f"/api/datasets/{bh['id']}/boreholes/stats", params=src).json()["groups"]["All"]["describe"]
+    t25, t50, t75 = (float(f"{d[k]:.3g}") for k in ("p25", "p50", "p75"))
+    for t in (t25, t75):  # two thresholds through the API; the median one is made in the dialog
+        p_ = 0.25 if t == t25 else 0.75
+        c.post(f"/api/projects/{pid}/variograms", json={
+            "name": f"Au ≤ {t:g} indicator", "dataset_id": bh["id"], "source": {**src, "indicator_threshold": t},
+            "model": {"nugget": 0.3 * p_ * (1 - p_), "structures": [{"type": "spherical", "sill": 0.7 * p_ * (1 - p_), "ranges": [300, 300, 60]}],
+                      "azimuth": 0, "dip": 0, "rake": 0}, "experimental": {}, "fit": None}).raise_for_status()
+    open_app(page)
+    page.locator(".project-open", has_text=name).click()
+    expect(page.get_by_test_id("project-title")).to_contain_text(name)
+    page.get_by_test_id("menu-drillholes").click()
+    page.get_by_test_id("menu-bh-panel").click()
+    page.get_by_test_id("bh-vario").click()
+    expect(page.get_by_test_id("vg-table")).to_have_value("comp_4m")
+    page.get_by_test_id("vg-domtable").select_option("")  # all composites, like the two saved through the API
+    page.get_by_test_id("vg-indicator").fill(f"{t50:g}")
+    expect(page.get_by_test_id("vg-name")).to_have_value(f"Au_ppm ≤ {t50:g} indicator")
+    page.get_by_test_id("vg-dir-2-angle_tol").fill("45")  # down-hole pairs: enough per lag to fit
+    page.get_by_test_id("vg-compute").click()
+    expect(page.get_by_test_id("vg-indicator-note")).to_contain_text("proportion below 0.", timeout=20000)
+    expect(page.locator("[data-testid='vg-plot-minor'] text", has_text="(ppm")).to_have_count(0)  # indicators: no unit
+    page.get_by_test_id("vg-fit").click()
+    expect(page.get_by_test_id("vg-fit-info")).to_contain_text("weighted RMSE", timeout=20000)
+    page.get_by_test_id("vg-save").click()
+    expect(page.get_by_test_id("vg-saved")).to_contain_text("v1", timeout=10000)
+    saved = {v["name"]: v for v in c.get(f"/api/projects/{pid}/variograms").json()}
+    assert saved[f"Au_ppm ≤ {t50:g} indicator"]["source"]["indicator_threshold"] == pytest.approx(t50)
+    page.get_by_test_id("vg-dialog").locator("button[aria-label='Close']").first.click()
+    # multiple-indicator kriging: the three indicator variograms of the same data are picked
+    page.get_by_test_id("bh-ik").click()
+    expect(page.get_by_test_id("ik-dialog")).to_be_visible()
+    expect(page.get_by_test_id("ik-summary")).to_contain_text("3 thresholds", timeout=10000)
+    assert page.get_by_test_id("ik-variograms").locator("input:checked").count() == 3
+    for i, v in enumerate(("50", "50", "20")):
+        page.get_by_test_id(f"ik-bs-{i}").fill(v)
+    page.get_by_test_id("ik-name").fill("Au MIK")
+    expect(page.get_by_test_id("ik-run")).to_be_enabled(timeout=10000)
+    shot(page, "21c_indicator_kriging_dialog")
+    page.get_by_test_id("ik-run").click()
+    card = page.get_by_test_id("bm-Au MIK")
+    expect(card.get_by_test_id("bm-stats")).to_contain_text("E-type mean", timeout=120000)
+    expect(card.get_by_test_id("bm-ik-curve")).to_contain_text(f"Above {t25:g}")
+    card.get_by_test_id("bm-open-view").click()
+    expect(page.get_by_test_id("bm-count")).to_contain_text("blocks shown", timeout=20000)
+    page.get_by_test_id("bm-field").select_option("p_above_3")
+    expect(page.get_by_test_id("bm-legend")).to_contain_text(f"Proportion of the block above {t75:g}")
+    expect(page.get_by_test_id("bm-cutoff")).to_contain_text("indicator kriging")
+    shot(page, "e6b_indicator_block_model")
+    bm = next(d for d in c.get(f"/api/projects/{pid}/datasets").json() if d["kind"] == "block_model")
+    meta = bm["metadata"]["block_model"]
+    assert meta["indicator"]["thresholds"] == [t25, t50, t75] and meta["indicator"]["variant"] == "multiple"
+    page.keyboard.press("Escape")
+
+
 def _synthetic_ogc_server():
     """A SYNTHETIC WMS + WFS on 127.0.0.1 (the desktop / single-user backend may reach local servers)."""
     import json as _json
@@ -2724,7 +2794,7 @@ def test_demo_project_and_tour(page: Page):
     assert st["state"] == "succeeded" and st["step"] == len(st["steps"])
 
     expects = {  # what each step must open (None: only layers change)
-        "map": None, "stereonet": "structural-panel", "drillholes": "bh-panel", "variogram": "vg-dialog", "declustering": "gs-dialog",
+        "map": None, "stereonet": "structural-panel", "drillholes": "bh-panel", "variogram": "vg-dialog", "declustering": "gs-dialog", "indicators": "ik-dialog",
         "section": "section-viewer", "fence": "fence-viewer", "model3d": "gm-viewer", "magnetics": "geo-panel", "kriging": "geo-panel",
         "levelling": None, "gravity": None, "ert": "ert-viewer", "radiometrics": None, "seismic": "seis-viewer",
         "em": "em-viewer", "lidar": "pc-viewer", "layout": "layout-composer", "history": "layer-props",
@@ -2752,7 +2822,9 @@ def test_demo_project_and_tour(page: Page):
                 return new Set(Array.from(a)).size; }""")
             assert px > 4, "the fence canvas is blank"
         shot(page, f"t2_tour_{sid}")
-        if target in ("vg-dialog", "gs-dialog", "section-viewer", "fence-viewer", "gm-viewer", "ert-viewer", "seis-viewer", "em-viewer", "pc-viewer",
+        if sid == "indicators":
+            expect(page.get_by_test_id("ik-summary")).to_contain_text("3 thresholds", timeout=30000)
+        if target in ("vg-dialog", "gs-dialog", "ik-dialog", "section-viewer", "fence-viewer", "gm-viewer", "ert-viewer", "seis-viewer", "em-viewer", "pc-viewer",
                       "layout-composer", "layer-props"):
             # each window's own close button (some viewers keep Escape for their editing tools)
             page.get_by_test_id(target).locator("button[aria-label='Close'], button[title='Close']").first.click()

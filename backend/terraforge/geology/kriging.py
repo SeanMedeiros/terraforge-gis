@@ -119,48 +119,36 @@ class KrigeResult:
     too_few_octants: int = 0
 
 
-def krige(xyz: np.ndarray, z: np.ndarray, hole: np.ndarray | None, targets: np.ndarray, model: Model, search: Search,
-          method: str = "ok", sk_mean: float | None = None, block_size: tuple[float, float, float] | None = None,
-          nd: tuple[int, int, int] = (1, 1, 1), exclude_self: bool = False, progress=None) -> KrigeResult:
-    """Krige every target (block centre). ``exclude_self`` drops samples at the target location (cross-validation)."""
-    search.validate()
-    if method not in ("ok", "sk"):
-        raise ValueError("method must be 'ok' or 'sk'")
-    if method == "sk" and sk_mean is None:
-        raise ValueError("simple kriging needs a mean")
-    xyz, z, targets = np.asarray(xyz, float), np.asarray(z, float), np.asarray(targets, float)
-    if hole is None:
-        hole = np.arange(len(z))
-    disc = discretisation(block_size, nd) if block_size is not None and int(np.prod(nd)) > 1 else np.zeros((1, 3))
-    bvar = block_variance(model, disc)
-    T = search.transform()
-    tree = cKDTree(xyz @ T.T)
-    constrained = bool(search.max_per_hole or search.max_per_octant)
-    k_query = min(len(z), search.max_samples * (8 if search.max_per_octant else 4) if constrained
-                  else search.max_samples + (1 if exclude_self else 0))
-    k_query = max(k_query, 1)
-    nt = len(targets)
-    out = {k: np.full(nt, np.nan) for k in ("estimate", "variance", "slope", "efficiency", "weight_sum", "mad", "md")}
-    n_s = np.zeros(nt, dtype=np.int32)
-    n_h = np.zeros(nt, dtype=np.int32)
-    failed = 0
-    few_oct = 0
-    dist, idx = tree.query(targets @ T.T, k=k_query, distance_upper_bound=1.0)
-    if k_query == 1:
-        dist, idx = dist[:, None], idx[:, None]
-    step = max(1, nt // 100)
-    for t in range(nt):
-        if progress and t % step == 0:
-            progress(t / nt)
-        ok = np.isfinite(dist[t])
-        cand, dd = idx[t][ok], dist[t][ok]
-        if exclude_self:
-            keep = np.linalg.norm(xyz[cand] - targets[t], axis=1) > 1e-9
+class Neighbourhood:
+    """Search of the samples around each target (shared by ordinary/simple and indicator kriging)."""
+
+    def __init__(self, xyz: np.ndarray, hole: np.ndarray, targets: np.ndarray, search: Search, exclude_self: bool = False):
+        search.validate()
+        self.xyz, self.hole, self.targets, self.search, self.exclude_self = xyz, hole, targets, search, exclude_self
+        self.T = T = search.transform()
+        tree = cKDTree(xyz @ T.T)
+        self.constrained = bool(search.max_per_hole or search.max_per_octant)
+        n = len(xyz)
+        k_query = min(n, search.max_samples * (8 if search.max_per_octant else 4) if self.constrained
+                      else search.max_samples + (1 if exclude_self else 0))
+        k_query = max(k_query, 1)
+        dist, idx = tree.query(targets @ T.T, k=k_query, distance_upper_bound=1.0)
+        if k_query == 1:
+            dist, idx = dist[:, None], idx[:, None]
+        self.dist, self.idx = dist, idx
+
+    def select(self, t: int) -> tuple[np.ndarray, np.ndarray, str]:
+        """(sample indices, anisotropic distances, status) for target t; status 'ok', 'few' or 'octants'."""
+        search, xyz, hole = self.search, self.xyz, self.hole
+        ok = np.isfinite(self.dist[t])
+        cand, dd = self.idx[t][ok], self.dist[t][ok]
+        if self.exclude_self:
+            keep = np.linalg.norm(xyz[cand] - self.targets[t], axis=1) > 1e-9
             cand, dd = cand[keep], dd[keep]
-        octs = octants((xyz[cand] - targets[t]) @ T.T) if (search.max_per_octant or search.min_octants) else None
-        if constrained:
+        octs = octants((xyz[cand] - self.targets[t]) @ self.T.T) if (search.max_per_octant or search.min_octants) else None
+        if self.constrained:
             sel, per, per_o = [], {}, {}
-            for j, (c_, d_) in enumerate(zip(cand, dd)):
+            for j, c_ in enumerate(cand):
                 hh = hole[c_]
                 if search.max_per_hole and per.get(hh, 0) >= search.max_per_hole:
                     continue
@@ -180,12 +168,44 @@ def krige(xyz: np.ndarray, z: np.ndarray, hole: np.ndarray | None, targets: np.n
             cand, dd = cand[: search.max_samples], dd[: search.max_samples]
             if octs is not None:
                 octs = octs[: search.max_samples]
-        n = len(cand)
-        if n < search.min_samples:
-            continue
+        if len(cand) < search.min_samples:
+            return cand, dd, "few"
         if search.min_octants and len(np.unique(octs)) < search.min_octants:
+            return cand, dd, "octants"
+        return cand, dd, "ok"
+
+
+def krige(xyz: np.ndarray, z: np.ndarray, hole: np.ndarray | None, targets: np.ndarray, model: Model, search: Search,
+          method: str = "ok", sk_mean: float | None = None, block_size: tuple[float, float, float] | None = None,
+          nd: tuple[int, int, int] = (1, 1, 1), exclude_self: bool = False, progress=None) -> KrigeResult:
+    """Krige every target (block centre). ``exclude_self`` drops samples at the target location (cross-validation)."""
+    search.validate()
+    if method not in ("ok", "sk"):
+        raise ValueError("method must be 'ok' or 'sk'")
+    if method == "sk" and sk_mean is None:
+        raise ValueError("simple kriging needs a mean")
+    xyz, z, targets = np.asarray(xyz, float), np.asarray(z, float), np.asarray(targets, float)
+    if hole is None:
+        hole = np.arange(len(z))
+    disc = discretisation(block_size, nd) if block_size is not None and int(np.prod(nd)) > 1 else np.zeros((1, 3))
+    bvar = block_variance(model, disc)
+    nb = Neighbourhood(xyz, hole, targets, search, exclude_self)
+    nt = len(targets)
+    out = {k: np.full(nt, np.nan) for k in ("estimate", "variance", "slope", "efficiency", "weight_sum", "mad", "md")}
+    n_s = np.zeros(nt, dtype=np.int32)
+    n_h = np.zeros(nt, dtype=np.int32)
+    failed = 0
+    few_oct = 0
+    step = max(1, nt // 100)
+    for t in range(nt):
+        if progress and t % step == 0:
+            progress(t / nt)
+        cand, dd, status = nb.select(t)
+        if status == "octants":
             few_oct += 1
+        if status != "ok":
             continue
+        n = len(cand)
         P = xyz[cand]
         C = covariance(model, P[:, None, :] - P[None, :, :])
         c = covariance(model, (targets[t] + disc)[None, :, :] - P[:, None, :]).mean(axis=1)
@@ -255,4 +275,4 @@ def cross_validate(xyz, z, hole, model: Model, search: Search, method="ok", sk_m
     return {"summary": out, "estimate": est, "variance": var}
 
 
-__all__ = ["covariance", "discretisation", "block_variance", "Search", "KrigeResult", "krige", "cross_validate"]
+__all__ = ["covariance", "discretisation", "block_variance", "Search", "Neighbourhood", "KrigeResult", "krige", "cross_validate"]

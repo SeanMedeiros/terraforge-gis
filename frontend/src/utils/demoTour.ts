@@ -90,6 +90,10 @@ export function buildTour(datasets: Dataset[], layers: LayerNode[], sections: Se
     'The 4 m gold composites, declustered with 2 km cells so that each of the seven holes counts equally, however many samples it has. Change of support — the share of tonnage and the grade above a cut-off for blocks rather than samples — is computed from the saved variogram in the block-model dialog (Grade–tonnage at this block size).',
     ['d:Drillholes (synthetic)'],
     () => ({ panel: 'boreholes', dialog: { kind: 'bh-stats', payload: { datasetId: ds('Drillholes (synthetic)')!.id, preset: { table: 'comp_4m', decluster: true, declusterCell: 2000 } } } }));
+  add('indicators', 'Indicator variograms and indicator kriging',
+    'Indicator variograms of the gold composites at the median, the upper quartile and the ninth decile. Below the median the grades show no spatial structure at the 4 m spacing; the high grades do, with fitted ranges of about 40–70 m — the reason for one variogram per threshold (multiple-indicator kriging). The dialog would krige the proportion of each block above every threshold; it is not run here because the holes are 2 km apart.',
+    ['d:Drillholes (synthetic)'],
+    () => ({ panel: 'boreholes', dialog: { kind: 'bm-ik', payload: { datasetId: ds('Drillholes (synthetic)')!.id } } }));
   add('section', 'Cross-section A–A′ with an interpretation',
     'Topography, the mapped units, drillholes projected onto the section, structural measurements at their apparent dips and geophysical profiles. The fault and the contact drawn below the surface are an interpretation (shown as such), each with the basis it was drawn from.',
     ['s:A–A′'],

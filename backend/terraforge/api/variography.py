@@ -18,7 +18,7 @@ from ..models import Dataset, Project, VariogramModel, utcnow
 from ..principal import current_actor
 from ..services.grade_stats import StatsError
 from ..services.provenance import software_version
-from ..services.variography import default_lag, load_points, plane_axes, round_nice
+from ..services.variography import default_lag, load_points, plane_axes, round_nice, to_indicator
 from .deps import get_dataset, get_project, parse_uuid
 
 router = APIRouter(tags=["variography"])
@@ -33,6 +33,8 @@ class DataSpec(BaseModel):
     bdl: Literal["half", "dl", "zero", "missing"] = "half"
     negative_is_bdl: bool = True
     top_cut: float | None = Field(None, gt=0)
+    indicator_threshold: float | None = Field(None, description="Indicator variogram: transform the values to 1 where "
+                                              "value ≤ threshold, else 0 (after below-detection handling and top-cut)")
 
 
 class DirectionIn(BaseModel):
@@ -110,9 +112,12 @@ class SaveIn(BaseModel):
 
 def _points(db, ds, spec: DataSpec):
     try:
-        return load_points(db, ds, table=spec.table, field=spec.field, domain_table=spec.domain_table or None,
-                           domain_field=spec.domain_field or None, domain_value=spec.domain_value, bdl=spec.bdl,
-                           negative_is_bdl=spec.negative_is_bdl, top_cut=spec.top_cut)
+        pd = load_points(db, ds, table=spec.table, field=spec.field, domain_table=spec.domain_table or None,
+                         domain_field=spec.domain_field or None, domain_value=spec.domain_value, bdl=spec.bdl,
+                         negative_is_bdl=spec.negative_is_bdl, top_cut=spec.top_cut)
+        if spec.indicator_threshold is not None:
+            to_indicator(pd, spec.indicator_threshold)
+        return pd
     except StatsError as exc:
         raise HTTPException(422, str(exc)) from exc
 
@@ -290,6 +295,8 @@ def change_of_support(body: SupportIn, v: VariogramModel = Depends(get_variogram
     if ds is None:
         raise HTTPException(422, "The variogram is not linked to a borehole dataset")
     src = v.source
+    if src.get("indicator_threshold") is not None:
+        raise HTTPException(422, "This is an indicator variogram: the change of support needs the variogram of the grades")
     try:
         pd = load_points(db, ds, table=src["table"], field=src["field"], domain_table=src.get("domain_table"),
                          domain_field=src.get("domain_field"), domain_value=src.get("domain_value"),

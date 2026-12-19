@@ -236,16 +236,22 @@ State-changing cookie requests must come from the same origin.
     - inputs: `boreholes` and, optionally, `model` (a geomodel);
     - parameters: `{name, variogram_id, block_size[3], extent?[6], padding, units?, method (ok|sk), sk_mean?, decluster, decluster_cell?, search{ranges?[3], azimuth?, dip?, rake?, min_samples, max_samples, max_per_hole?, max_per_octant?, min_octants}, discretisation[3], cross_validation}`;
     - output: a `block_model` dataset; `metadata.block_model` holds the grid, statistics, cross-validation, warnings, the variogram version and the search.
+  - Processing `blockmodel.ik` (indicator kriging):
+    - inputs as `blockmodel.krige`;
+    - parameters: `{name, variogram_ids[1..30], thresholds?, block_size[3], extent?, padding, units?, method (ok|sk), decluster, decluster_cell?, search{…}, discretisation[3]}`. One variogram per threshold (multiple-indicator), or one for all (median-indicator; `thresholds` then required). Without `thresholds`, they are taken from the indicator variograms;
+    - output: a `block_model` dataset with fields `estimate` (E-type), `local_variance`, `p_above_1…K`, `cdf_correction`, `n_samples`, `n_holes`, `mean_distance`, `in_domain`; `metadata.block_model.indicator` holds `{variant, thresholds, global_cdf, class_means, class_variances, class_counts, curve[{cutoff, fraction, volume, mean_above}], weights}`, `method` is `ik_ok` or `ik_sk`, and `variograms` lists the versions used.
+    - `blockmodel.krige` and the change of support refuse indicator variograms.
   - Read-only endpoints under `/api/datasets/{id}/blockmodel/`:
-    - `field.bin?field=`: float32 per block, x fastest, NaN = no value;
+    - `field.bin?field=`: float32 per block, x fastest, NaN = no value; the fields are those in `metadata.block_model.fields`;
     - `samples`: the data used;
     - `swath?axis=&bands=`;
-    - `cutoff?n=`;
+    - `cutoff?n=` (for an indicator model: the indicator curve, `indicator: true`);
     - `download/{blocks.csv|blocks.vti|blocks.npz}`.
 - **Variography** (the three POSTs below are read-only):
   - `POST /api/datasets/{id}/boreholes/variogram/experimental`
-    - body: `{table, field, domain_table?, domain_field?, domain_value?, bdl, negative_is_bdl, top_cut?, directions[{azimuth, dip, angle_tol, bandwidth?, label}], lag?, n_lags, lag_tol, pairs (all|between_holes|within_holes)}`;
-    - returns `{directions[{…, lags[{lag, h, pairs, gamma}]}], lag, data{n, mean, variance, holes, unit}, counts}`.
+    - body: `{table, field, domain_table?, domain_field?, domain_value?, bdl, negative_is_bdl, top_cut?, indicator_threshold?, directions[{azimuth, dip, angle_tol, bandwidth?, label}], lag?, n_lags, lag_tol, pairs (all|between_holes|within_holes)}`;
+    - returns `{directions[{…, lags[{lag, h, pairs, gamma}]}], lag, data{n, mean, variance, holes, unit, indicator?}, counts}`;
+    - with `indicator_threshold` the values are replaced by 1 where value ≤ threshold, else 0 (422 when the indicator is constant), and `data.indicator` is `{threshold, proportion_below, raw_mean, raw_variance}`; the same field is accepted by the map, and a saved model keeps it in `source`.
   - `POST /api/datasets/{id}/boreholes/variogram/map`
     - body: data fields plus `plane` (horizontal|vertical_ns|vertical_ew|major_semi|major_minor|semi_minor), `azimuth`, `dip`, `rake`, `cell?`, `n_cells`, `plane_tol?`;
     - returns `{gamma[v][u], pairs, cell, n_cells}`.

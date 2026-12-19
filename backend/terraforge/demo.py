@@ -347,6 +347,43 @@ def build_demo(c, samples: Path, progress: Callable[[int, int, str], None] | Non
         "block_size": [10, 10, 5], "decluster": {"cell_size": 2000}}).raise_for_status().json()
     log(f"Declustered Au mean {dcl['naive_mean']:.3f} -> {dcl['mean']:.3f} ppm; 10 x 10 x 5 m blocks: variance "
         f"{cos['variance_reduction']:.0%} of the samples', r = {cos['r']:.2f}")
+    # Indicator variograms at the median, upper quartile and ninth decile (for multiple-indicator kriging). Each is fitted
+    # freely; when the fit cannot settle (no structure at the 4 m lag spacing: range or sill at their bounds), it is refitted
+    # with the range fixed at that of the grade variogram, and the notes say so.
+    desc = gs["groups"]["All"]["describe"]
+    ind_log = []
+    for q, label in (("p50", "median"), ("p75", "upper quartile"), ("p90", "ninth decile")):
+        t = float(f"{desc[q]:.3g}")
+        exi = c.post(f"/api/datasets/{bh['id']}/boreholes/variogram/experimental", json={
+            **src, "indicator_threshold": t, "directions": [{"azimuth": 0, "dip": 0, "angle_tol": 90, "label": "omnidirectional"}],
+            "lag": 4, "n_lags": 15}).raise_for_status().json()
+        pv = exi["data"]["variance"]
+        start = {"nugget": 0.6 * pv, "structures": [{"type": "spherical", "sill": 0.4 * pv, "ranges": [40, 40, 40]}],
+                 "azimuth": 0, "dip": 0, "rake": 0}
+        fti = c.post(f"/api/projects/{pid}/variograms/fit", json={"experimental": exi["directions"], "model": start,
+                                                                  "data_variance": pv}).raise_for_status().json()
+        fixed = any("upper bound" in w or "data variance" in w for w in fti["warnings"])
+        if fixed:
+            start["structures"][0]["ranges"] = [r0, r0, r0]
+            fti = c.post(f"/api/projects/{pid}/variograms/fit", json={"experimental": exi["directions"], "model": start,
+                                                                      "data_variance": pv, "fix_ranges": True}).raise_for_status().json()
+        vi = fti["model"]
+        ri = vi["structures"][0]["ranges"][0]
+        vi["structures"][0]["ranges"] = [ri, ri, ri]
+        share = vi["structures"][0]["sill"] / max(vi["nugget"] + vi["structures"][0]["sill"], 1e-12)
+        c.post(f"/api/projects/{pid}/variograms", json={
+            "name": f"Au 4 m ≤ {t:g} ppm ({label} indicator)", "dataset_id": bh["id"],
+            "source": {**src, "indicator_threshold": t}, "model": vi, "experimental": exi,
+            "fit": {k: fti[k] for k in fti if k != "curves"},
+            "notes": (f"Demo, SYNTHETIC data. Indicator 1 where Au ≤ {t:g} ppm (the {label} of the 4 m composites); "
+                      f"proportion below {exi['data']['indicator']['proportion_below']:.2f}. Omnidirectional, so isotropic. "
+                      + (f"No spatial structure at the 4 m lag spacing (the experimental points scatter around p(1 − p)); "
+                         f"refitted with the range fixed at {r0:.0f} m, the range of the grade variogram, so the model is "
+                         f"almost pure nugget ({share:.0%} of the sill structured). "
+                         if fixed else f"Range {ri:.0f} m, {share:.0%} of the sill structured. ")
+                      + "For multiple-indicator kriging; no block model is built: the holes are about 2 km apart.")}).raise_for_status()
+        ind_log.append(f"{label} {t:g}: {'nugget only' if fixed else f'range {ri:.0f} m'}, {share:.0%} structured")
+    log("Indicator variograms (Au): " + "; ".join(ind_log))
     sgs = c.get(f"/api/datasets/{sig_grid}").json()["metadata"]["stats"][0]
 
     step('Layers, styles and map view')

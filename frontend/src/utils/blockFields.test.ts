@@ -1,0 +1,25 @@
+import { describe, expect, it } from 'vitest';
+import { parseThresholds, viewFields } from './blockFields';
+
+describe('parseThresholds', () => {
+  it('sorts, removes duplicates, accepts commas, semicolons and spaces', () => {
+    expect(parseThresholds('1, 0.3;0.5  0.3')).toEqual([0.3, 0.5, 1]);
+    expect(parseThresholds('  ')).toEqual([]);
+    expect(parseThresholds('0.1, x')).toBeNull();
+    expect(parseThresholds('1e-2 2')).toEqual([0.01, 2]);
+  });
+});
+
+describe('viewFields', () => {
+  const ranges = { estimate: [0, 1], kriging_variance: [0, 1], p_above_1: [0, 1], n_samples: [1, 9] } as Record<string, [number, number]>;
+  it('lists the kriging fields that have a range', () => {
+    expect(viewFields({ ranges }).map((f) => f[0])).toEqual(['estimate', 'kriging_variance', 'n_samples']);
+  });
+  it('lists an indicator model from its metadata, in order, with readable labels', () => {
+    const f = viewFields({ ranges, indicator: {}, fields: [
+      { name: 'estimate', description: 'E-type estimate (mean of the local distribution)' },
+      { name: 'p_above_1', description: 'proportion of the block above 0.5 ppm' },
+      { name: 'in_domain', description: 'block in the estimation domain' }, { name: 'n_samples', description: 'number of samples used' }] });
+    expect(f).toEqual([['estimate', 'E-type estimate'], ['p_above_1', 'Proportion of the block above 0.5 ppm'], ['n_samples', 'Number of samples used']]);
+  });
+});
