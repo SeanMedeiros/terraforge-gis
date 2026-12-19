@@ -339,6 +339,14 @@ def build_demo(c, samples: Path, progress: Callable[[int, int, str], None] | Non
                   "apart: no pair between holes falls within the range, so a block model between the holes would not be "
                   "supported by these data and none is built.")}).raise_for_status()
     log(f"Variogram: range {r0:.0f} m, nugget {vm['nugget']:.3g}")
+    # Declustering (2 km cells: one per hole, so each hole counts equally) and global change of support for 10 m blocks
+    gs = c.get(f"/api/datasets/{bh['id']}/boreholes/stats", params={**src, "decluster": True, "decluster_cell": 2000}).raise_for_status().json()
+    dcl = gs["groups"]["All"]["declustering"]
+    vid = next(v["id"] for v in c.get(f"/api/projects/{pid}/variograms").json() if v["name"].startswith("Au 4 m"))
+    cos = c.post(f"/api/variograms/{vid}/change-of-support", json={
+        "block_size": [10, 10, 5], "decluster": {"cell_size": 2000}}).raise_for_status().json()
+    log(f"Declustered Au mean {dcl['naive_mean']:.3f} -> {dcl['mean']:.3f} ppm; 10 x 10 x 5 m blocks: variance "
+        f"{cos['variance_reduction']:.0%} of the samples', r = {cos['r']:.2f}")
     sgs = c.get(f"/api/datasets/{sig_grid}").json()["metadata"]["stats"][0]
 
     step('Layers, styles and map view')

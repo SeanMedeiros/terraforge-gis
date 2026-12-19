@@ -47,6 +47,8 @@ class SearchIn(BaseModel):
     min_samples: int = Field(4, ge=1, le=200)
     max_samples: int = Field(24, ge=1, le=200)
     max_per_hole: int | None = Field(4, ge=1, le=200)
+    max_per_octant: int | None = Field(None, ge=1, le=200, description="Octant search: at most this many samples per octant")
+    min_octants: int = Field(0, ge=0, le=8, description="Estimate only blocks whose samples occupy at least this many octants")
 
 
 class BlockModelParams(BaseModel):
@@ -57,7 +59,10 @@ class BlockModelParams(BaseModel):
     padding: float = Field(0.0, ge=0, description="Added around the data extent when no extent is given (m)")
     units: list[int] | None = Field(None, description="Geological-model unit ids the blocks must lie in (needs a model input)")
     method: Literal["ok", "sk"] = "ok"
-    sk_mean: float | None = Field(None, description="Mean for simple kriging (default: length-unweighted mean of the data)")
+    sk_mean: float | None = Field(None, description="Mean for simple kriging (default: the data mean, declustered when "
+                                  "declustering is on)")
+    decluster: bool = Field(False, description="Report the declustered mean (cell declustering) and use it for simple kriging")
+    decluster_cell: float | None = Field(None, gt=0, description="Declustering cell size (m); empty: searched for the minimum mean")
     search: SearchIn = SearchIn()
     discretisation: list[int] = Field([3, 3, 2], min_length=3, max_length=3)
     cross_validation: bool = True
@@ -202,7 +207,8 @@ class BlockModelKrigeOp(Operation):
         search = K.Search(tuple(sp.ranges) if sp.ranges else tuple(longest.ranges),
                           azimuth=model.azimuth if sp.azimuth is None else sp.azimuth,
                           dip=model.dip if sp.dip is None else sp.dip, rake=model.rake if sp.rake is None else sp.rake,
-                          min_samples=sp.min_samples, max_samples=sp.max_samples, max_per_hole=sp.max_per_hole)
+                          min_samples=sp.min_samples, max_samples=sp.max_samples, max_per_hole=sp.max_per_hole,
+                          max_per_octant=sp.max_per_octant, min_octants=sp.min_octants)
         try:
             search.validate()
         except ValueError as exc:
@@ -225,7 +231,18 @@ class BlockModelKrigeOp(Operation):
         n_est = int(domain.sum())
         if n_est > MAX_ESTIMATED:
             raise OperationValidationError(f"{n_est:,} blocks to estimate; at most {MAX_ESTIMATED:,}")
-        sk_mean = params.sk_mean if params.sk_mean is not None else float(pd.value.mean())
+        dec = None
+        if params.decluster:
+            from ..geology.declustering import decluster
+
+            try:
+                d = decluster(pd.xyz, pd.value, lengths=pd.length, cell_size=params.decluster_cell)
+            except ValueError as exc:
+                raise OperationValidationError(f"Declustering: {exc}") from exc
+            dec = {"cell_size": d.cell_size, "mean": d.mean, "naive_mean": d.naive_mean,
+                   "chosen": "searched" if params.decluster_cell is None else "given"}
+        sk_mean = (params.sk_mean if params.sk_mean is not None
+                   else dec["mean"] if dec else float(pd.value.mean()))
         ctx.progress(0.02, f"Kriging {n_est:,} blocks from {len(pd.value)} samples")
         r = K.krige(pd.xyz, pd.value, pd.hole, centres[domain], model, search, params.method, sk_mean,
                     tuple(params.block_size), tuple(params.discretisation),
@@ -256,17 +273,22 @@ class BlockModelKrigeOp(Operation):
             "estimate_variance": float(est[okm].var()) if okm.any() else None,
             "data_mean": float(pd.value.mean()), "data_variance": float(pd.value.var()), "data_n": int(len(pd.value)),
             "block_variance": r.block_variance, "sk_mean": sk_mean if params.method == "sk" else None,
+            "declustering": dec, "blocks_too_few_octants": r.too_few_octants,
             "slope_mean": float(np.nanmean(arrays["slope"][domain])) if okm.any() else None,
             "slope_below_0_8": float(np.nanmean(arrays["slope"][domain][okm] < 0.8)) if okm.any() else None,
             "efficiency_mean": float(np.nanmean(arrays["efficiency"][domain])) if okm.any() else None,
         }
         warnings = []
-        if stats["blocks_not_estimated"]:
-            warnings.append(f"{stats['blocks_not_estimated']:,} blocks in the domain have fewer than {search.min_samples} samples "
+        few = stats["blocks_not_estimated"] - r.too_few_octants - r.failed
+        if few > 0:
+            warnings.append(f"{few:,} blocks in the domain have fewer than {search.min_samples} samples "
                             "within the search ellipsoid and are not estimated")
         if stats["slope_below_0_8"] and stats["slope_below_0_8"] > 0.5:
             warnings.append(f"{stats['slope_below_0_8']:.0%} of the estimated blocks have a slope of regression below 0.8 "
                             "(conditionally biased); consider larger blocks or a wider search")
+        if r.too_few_octants:
+            warnings.append(f"{r.too_few_octants:,} blocks have samples in fewer than {search.min_octants} octants and are "
+                            "not estimated")
         if r.failed:
             warnings.append(f"{r.failed} kriging systems were singular (duplicate sample locations?) and were skipped")
         if vg.fit and vg.fit.get("warnings"):
@@ -296,7 +318,8 @@ class BlockModelKrigeOp(Operation):
             "source": {**src, "borehole_dataset_id": str(bh.id)},
             "variogram": {"id": str(vg.id), "name": vg.name, "version": vg.version, "model": vg.model},
             "search": {"ranges": list(search.ranges), "azimuth": search.azimuth, "dip": search.dip, "rake": search.rake,
-                       "min_samples": search.min_samples, "max_samples": search.max_samples, "max_per_hole": search.max_per_hole},
+                       "min_samples": search.min_samples, "max_samples": search.max_samples, "max_per_hole": search.max_per_hole,
+                       "max_per_octant": search.max_per_octant, "min_octants": search.min_octants},
             "method": params.method, "discretisation": params.discretisation,
             "geomodel": {"id": str(gm.id), "units": params.units} if gm is not None else None,
             "software_version": software_version(),

@@ -9,7 +9,7 @@
   - **Demo project**: build it (the first time) or open it. The demo is built from **synthetic** sample data by the
     server, running every import and processing step for real, so it takes a few minutes; a progress bar shows the
     current stage. **Rebuild** deletes the existing demo project and builds it again.
-- **Demo tour** (opens with the demo project; **Help ▸ Demo tour** reopens it): 18 steps, each with a short
+- **Demo tour** (opens with the demo project; **Help ▸ Demo tour** reopens it): 19 steps, each with a short
   explanation and a **Show me** button that turns on the right layers, zooms to them and opens the right panel or
   viewer (stereonet, drillholes, variography, cross-section, 3-D model, magnetics and kriging, levelling, gravity,
   resistivity/IP, radiometrics, seismic, electromagnetics, lidar, map layout, provenance). A step whose data are not in
@@ -248,6 +248,9 @@ See [scientific/drillholes.md](scientific/drillholes.md).
     - The top-cut proposal follows Parrish's rule and is only a starting point. *Composite with this top-cut…* opens
       the compositing dialog with the cap filled in.
     - Each chart can be exported as SVG; the whole result as JSON.
+    - *decluster* weights clustered samples down (cell declustering). Give a cell size, or leave it empty to search
+      for the size with the lowest (or highest) mean. The *Declustering* box shows the naive and declustered means,
+      the range of the weights and the curve of mean against cell size.
 12. **Variography**: *Variography…* in the drillhole panel.
     - Choose the table (composite tables are proposed first, with their domain), the field and the domain value, an
       optional top-cut, and which pairs to use.
@@ -266,7 +269,12 @@ See [scientific/drillholes.md](scientific/drillholes.md).
     - Set the block size and discretisation, and optionally a 3-D geological model and the units the blocks must lie
       in.
     - Choose ordinary or simple kriging and the search: ellipsoid ranges (default: the variogram ranges), minimum
-      and maximum samples, and maximum per hole. Leave-one-out cross-validation runs by default.
+      and maximum samples, maximum per hole, and the octant limits: *Max per octant*, and *Min octants*, the number
+      of sides a block's samples must surround it on. Leave-one-out cross-validation runs by default.
+    - *Decluster the data* reports the declustered mean and uses it as the simple-kriging mean.
+    - *Grade–tonnage at this block size* computes, before kriging, the expected tonnage and grade above cut-offs of
+      true blocks of this size (change of support: discrete Gaussian model and affine correction), next to those of
+      the samples. See [scientific/kriging.md](scientific/kriging.md#change-of-support-global-gradetonnage).
     - The panel shows the number of estimated blocks, the means of blocks and data, the mean slope of regression and
       kriging efficiency, the cross-validation result (mean squared standardised error ≈ 1 when the model fits) and
       any warnings.

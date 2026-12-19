@@ -266,6 +266,9 @@ def grade_stats(table: str, field: str, domain_table: str | None = None, domain_
                 weighting: str = Query("length", pattern="^(length|count)$"), bdl: str = Query("half", pattern="^(half|dl|zero|missing)$"),
                 negative_is_bdl: bool = True, lag: float | None = Query(None, gt=0, le=1000), n_lags: int = Query(20, ge=2, le=100),
                 bins: int = Query(30, ge=5, le=200), log_histogram: bool = True,
+                decluster: bool = False, decluster_cell: float | None = Query(None, gt=0, le=1e6),
+                decluster_criterion: str = Query("min", pattern="^(min|max)$"),
+                decluster_ay: float = Query(1.0, gt=0, le=100), decluster_az: float = Query(1.0, gt=0, le=100),
                 ds: Dataset = Depends(get_dataset), db: Session = Depends(get_db)):
     """Exploratory statistics of one interval field, by domain: weighted moments and quantiles, histogram,
     log-probability plot, Parrish decile analysis with a top-cut proposal, downhole experimental variogram."""
@@ -275,6 +278,8 @@ def grade_stats(table: str, field: str, domain_table: str | None = None, domain_
     try:
         return grade_statistics(db, ds, table=table, field=field, domain_table=domain_table or None,
                                 domain_field=domain_field or None, weighting=weighting, bdl=bdl, negative_is_bdl=negative_is_bdl,
-                                lag=lag, n_lags=n_lags, bins=bins, log_histogram=log_histogram)
+                                lag=lag, n_lags=n_lags, bins=bins, log_histogram=log_histogram, decluster=decluster,
+                                decluster_cell=decluster_cell, decluster_criterion=decluster_criterion,
+                                decluster_ay=decluster_ay, decluster_az=decluster_az)
     except (StatsError, ValueError) as exc:
         raise HTTPException(422, str(exc)) from exc

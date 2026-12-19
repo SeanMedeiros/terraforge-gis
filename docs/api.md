@@ -229,12 +229,12 @@ State-changing cookie requests must come from the same origin.
 - `GET /api/datasets/{id}/geomodel/download/{model.vti|surfaces.obj|inputs.json}`.
 - `GET /api/datasets/{id}/boreholes/values?table=&field=`: distinct values of an interval field, with counts.
 - `GET /api/datasets/{id}/boreholes/stats?table=&field=`: exploratory statistics (read-only).
-  - **Optional parameters**: `domain_table`, `domain_field`, `weighting` (length|count), `bdl`, `negative_is_bdl`, `lag`, `n_lags`, `bins`, `log_histogram`.
-  - **Response**: `counts`, `parameters` (incl. the lag used) and, per domain in `groups` (plus `All`): `describe`, `histogram`, `probability`, `deciles`, `top_cut`, `caps`, `variogram`.
+  - **Optional parameters**: `domain_table`, `domain_field`, `weighting` (length|count), `bdl`, `negative_is_bdl`, `lag`, `n_lags`, `bins`, `log_histogram`, `decluster`, `decluster_cell` (empty: searched), `decluster_criterion` (min|max), `decluster_ay`, `decluster_az`.
+  - **Response**: `counts`, `parameters` (incl. the lag used) and, per domain in `groups` (plus `All`): `describe`, `histogram`, `probability`, `deciles`, `top_cut`, `caps`, `variogram`, `declustering` (`{cell_size, criterion, chosen, mean, naive_mean, change, curve[{cell_size, mean}], weight_min, weight_max, excluded_not_located, anisotropy}` or null).
 - **Block models**:
   - Processing `blockmodel.krige`:
     - inputs: `boreholes` and, optionally, `model` (a geomodel);
-    - parameters: `{name, variogram_id, block_size[3], extent?[6], padding, units?, method (ok|sk), sk_mean?, search{ranges?[3], azimuth?, dip?, rake?, min_samples, max_samples, max_per_hole?}, discretisation[3], cross_validation}`;
+    - parameters: `{name, variogram_id, block_size[3], extent?[6], padding, units?, method (ok|sk), sk_mean?, decluster, decluster_cell?, search{ranges?[3], azimuth?, dip?, rake?, min_samples, max_samples, max_per_hole?, max_per_octant?, min_octants}, discretisation[3], cross_validation}`;
     - output: a `block_model` dataset; `metadata.block_model` holds the grid, statistics, cross-validation, warnings, the variogram version and the search.
   - Read-only endpoints under `/api/datasets/{id}/blockmodel/`:
     - `field.bin?field=`: float32 per block, x fastest, NaN = no value;
@@ -255,6 +255,7 @@ State-changing cookie requests must come from the same origin.
   - Versioned models:
     - `GET` and `POST /api/projects/{pid}/variograms`: list the latest version per name with its version count, or save a new version;
     - `GET /api/variograms/{id}`, `GET /api/variograms/{id}/versions`, `DELETE /api/variograms/{id}` (one version).
+  - `POST /api/variograms/{id}/change-of-support` (read-only): body `{block_size[3], discretisation[3], cutoffs?, decluster{enabled, cell_size?, criterion, ay, az}, variance (data|sill), hermite_terms}`; returns `{point_mean, point_variance, variance_used, data_variance, sill, gamma_bar_vv, block_variance, variance_reduction, r, variance_captured, affine_factor, point[], block_dgm[], block_affine[] (each {cutoff, tonnage, metal, grade}), declustering, warnings, …}`.
 - Processing `borehole.composite`: input `boreholes`.
   - **Parameters**:
     - `table`, `output_table`, `fields[{name, top_cut?}]`;

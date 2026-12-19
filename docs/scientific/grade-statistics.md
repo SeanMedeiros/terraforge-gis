@@ -30,6 +30,33 @@ works on any numeric field of any interval table, including composite tables.
 
 The plot is drawn with at most 2000 points; the 50 lowest and 50 highest are always kept.
 
+## Declustering
+
+Infill drilling concentrates samples where grades are high, so the naive mean over-represents those areas. With
+**decluster**, cell declustering (Journel 1983; Deutsch 1989, GSLIB `declus`) is applied per domain to the
+desurveyed sample centres.
+
+- **Weights.** A sample's weight is 1/(n_cells · n_i): n_cells is the number of occupied cells and n_i the number of
+  samples in the sample's cell. Every occupied cell therefore carries the same total weight.
+- **Grid origins.** The weights depend on where the grid starts, so they are averaged over 8 grids, with the origin
+  shifted along the diagonal by k/8 of a cell.
+- **Normalisation.** Weights are normalised to a mean of 1 and multiplied by the length weights.
+- **Cells.** A cell is s × s·(Y/X) × s·(Z/X) in the dataset CRS.
+- **Cell size.** The size is given, or searched over 24 sizes from 1/50 to 1/2 of the data extent. The search keeps
+  the size giving the **minimum** declustered mean (infill on high grades) or the **maximum** (infill on low
+  grades). The curve of mean against cell size is plotted so the choice can be judged. A size near the spacing of
+  the regular drilling is the usual choice; the search is a guide.
+- **What is declustered.** Moments, quantiles, histogram and probability plot. The decile analysis, the top-cut
+  proposal and the downhole variogram are not, since they concern the metal in the samples and pairs along the
+  holes.
+- **Samples left out.** Samples whose hole cannot be desurveyed are left out and counted.
+- **Tests:**
+  - On a 10 × 10 grid with 21 extra samples at one node, the weights are exact: nodes 121/100, the cluster cell's
+    22 samples 121/2200.
+  - The declustered mean equals the mean of the cell means.
+  - The search finds that mean at the grid spacing.
+  - Combining with lengths matches a hand computation.
+
 ## Decile analysis and top-cut (Parrish 1997)
 
 **Classes**: samples sorted by grade form ten classes of equal number; the top decile is split into percentiles.
@@ -84,14 +111,18 @@ found by bisection.
 
 ## Limitations
 
-- Variograms are along-hole only: no directional 3-D variograms and no model fitting.
-- No declustering weights: the statistics are not corrected for clustered drilling.
+- The variogram here is along the holes only; directional 3-D variograms and model fitting are in the variography
+  dialog ([variography.md](variography.md)).
+- Declustering is by cells only. Polygonal (nearest-neighbour) declustering is not implemented.
 - The top-cut rule is a single published heuristic. Other methods (e.g. metal at risk, cutting curves) are not
   implemented.
 - Multiple domains are analysed independently, with no contact analysis across boundaries.
 
 ## References
 
+- Journel, A.G. (1983). Nonparametric estimation of spatial distributions. *Math. Geology* 15(3), 445–468.
+- Deutsch, C.V. (1989). DECLUS: a Fortran 77 program for determining optimum spatial declustering weights.
+  *Computers & Geosciences* 15(3), 325–332.
 - Parrish, I.S. (1997). Geologist's Gordian knot: to cut or not to cut. *Mining Engineering* 49(4), 45–49.
 - Isaaks, E.H., Srivastava, R.M. (1989). *An Introduction to Applied Geostatistics*. Oxford University Press.
 - Rossi, M.E., Deutsch, C.V. (2014). *Mineral Resource Estimation*, ch. 2 and 4. Springer.

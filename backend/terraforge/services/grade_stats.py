@@ -102,11 +102,20 @@ def load_values(db: Session, ds: Dataset, *, table: str, field: str, domain_tabl
 def grade_statistics(db: Session, ds: Dataset, *, table: str, field: str, domain_table: str | None = None,
                      domain_field: str | None = None, weighting: str = "length", bdl: str = "half",
                      negative_is_bdl: bool = True, lag: float | None = None, n_lags: int = 20, bins: int = 30,
-                     log_histogram: bool = True) -> dict:
+                     log_histogram: bool = True, decluster: bool = False, decluster_cell: float | None = None,
+                     decluster_criterion: str = "min", decluster_ay: float = 1.0, decluster_az: float = 1.0) -> dict:
     recs, counts, tables = load_values(db, ds, table=table, field=field, domain_table=domain_table, domain_field=domain_field,
                                        bdl=bdl, negative_is_bdl=negative_is_bdl, weighting=weighting)
     lengths_all = [r[2] - r[1] for r in recs]
     lag_used = float(lag) if lag else float(statistics.median(lengths_all))
+
+    loc = None
+    if decluster:
+        from ..geology.declustering import decluster as declus
+        from .variography import locate
+        xyz_all, _ln, failed = locate(db, recs)
+        loc = {id(rec): xyz_all[i] for i, rec in enumerate(recs)}
+        counts["holes_not_desurveyed"] = failed
 
     groups: dict[str, list] = {"All": recs}
     if domain_table is not None:
@@ -121,9 +130,27 @@ def grade_statistics(db: Session, ds: Dataset, *, table: str, field: str, domain
 
     out_groups = {}
     for name, rs in groups.items():
+        dec = None
+        if loc is not None:
+            located = [r for r in rs if np.isfinite(loc[id(r)][0])]
+            if len(located) < 2:
+                raise StatsError(f"Declustering needs located samples; {name}: {len(located)}")
+            excluded = len(rs) - len(located)
+            rs = located
         g = np.array([r[3] for r in rs], float)
         ln = np.array([r[2] - r[1] for r in rs], float)
         w = ln if weighting == "length" else np.ones_like(ln)
+        if loc is not None:
+            try:
+                d = declus(np.array([loc[id(r)] for r in rs]), g, lengths=w, cell_size=decluster_cell,
+                           criterion=decluster_criterion, ay=decluster_ay, az=decluster_az)
+            except ValueError as exc:
+                raise StatsError(f"{name}: {exc}") from exc
+            w = w * d.weights
+            dec = {"cell_size": d.cell_size, "criterion": d.criterion, "chosen": "searched" if decluster_cell is None else "given",
+                   "mean": d.mean, "naive_mean": d.naive_mean, "change": d.mean / d.naive_mean - 1 if d.naive_mean else None,
+                   "curve": d.curve, "weight_min": float(d.weights.min()), "weight_max": float(d.weights.max()),
+                   "excluded_not_located": excluded, "anisotropy": [decluster_ay, decluster_az]}
         series = []
         by_hole: dict[tuple, list] = defaultdict(list)
         for r in rs:
@@ -145,6 +172,7 @@ def grade_statistics(db: Session, ds: Dataset, *, table: str, field: str, domain
             "caps": G.cap_table(g, ln) if len(g) >= 20 else [],
             "variogram": vg,
             "holes": len({r[0] for r in rs}),
+            "declustering": dec,
         }
     unit = next((f.get("unit") for f in tables[table].get("fields", []) if f["name"] == field), None)
     return {
@@ -152,7 +180,10 @@ def grade_statistics(db: Session, ds: Dataset, *, table: str, field: str, domain
         "derived_table": bool(tables[table].get("derived")),
         "parameters": {"domain_table": domain_table, "domain_field": domain_field, "weighting": weighting, "bdl": bdl,
                        "negative_is_bdl": negative_is_bdl, "lag": lag_used, "lag_default": lag is None, "n_lags": n_lags,
-                       "bins": bins, "log_histogram": log_histogram},
+                       "bins": bins, "log_histogram": log_histogram, "decluster": decluster, "decluster_cell": decluster_cell,
+                       "decluster_criterion": decluster_criterion, "decluster_ay": decluster_ay, "decluster_az": decluster_az},
         "counts": counts, "groups": out_groups, "software_version": software_version(),
-        "method": "length-weighted moments and quantiles; Parrish (1997) decile analysis; downhole experimental variogram",
+        "method": "length-weighted moments and quantiles; Parrish (1997) decile analysis; downhole experimental variogram"
+                  + ("; cell declustering (Deutsch 1989): moments, quantiles, histogram and probability plot weighted by "
+                     "length × declustering weight; deciles, top-cut and variogram are not declustered" if decluster else ""),
     }

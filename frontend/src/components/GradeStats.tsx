@@ -22,6 +22,11 @@ type Group = {
   caps: { quantile: number; cap: number; samples_capped: number; metal_removed_share: number; mean: number; cv: number | null }[];
   variogram: { lags: { lag: number; h: number | null; pairs: number; gamma: number | null }[]; lag: number; nugget_estimate: number | null;
     sill_variance: number; nugget_fraction?: number };
+  declustering: Declustering | null;
+};
+export type Declustering = {
+  cell_size: number; criterion: 'min' | 'max'; chosen: 'searched' | 'given'; mean: number; naive_mean: number; change: number | null;
+  curve: { cell_size: number; mean: number }[]; weight_min: number; weight_max: number; excluded_not_located: number; anisotropy: [number, number];
 };
 export type GradeStatsResult = {
   table: string; field: string; unit: string | null; derived_table: boolean; parameters: Record<string, unknown>;
@@ -75,6 +80,27 @@ export function Histogram({ g, unit, cap, svgRef }: { g: Group; unit: string; ca
   );
 }
 
+/** Declustered mean against cell size (cell declustering), with the chosen size marked. */
+export function DeclusPlot({ d, unit, svgRef }: { d: Declustering; unit: string; svgRef?: React.Ref<SVGSVGElement> }) {
+  const c = d.curve;
+  if (c.length < 2) return null;
+  const xs = c.map((p) => p.cell_size), ys = [...c.map((p) => p.mean), d.naive_mean];
+  const sx = scale(Math.min(...xs), Math.max(...xs), M.l, W - M.r);
+  const lo = Math.min(...ys), hi = Math.max(...ys), pad = (hi - lo || Math.abs(hi) || 1) * 0.08;
+  const sy = scale(lo - pad, hi + pad, H - M.b, M.t);
+  return (
+    <Frame title="Declustered mean vs cell size" xlab="cell size (m)" ylab={`mean ${unit}`} svgRef={svgRef} testId="gs-declus-plot">
+      <YTicks ticks={niceTicks(lo - pad, hi + pad, 4)} sy={sy} fmt={(v) => fmtNum(v, 4)} />
+      <line x1={M.l} x2={W - M.r} y1={sy(d.naive_mean)} y2={sy(d.naive_mean)} stroke={MUTED} strokeDasharray="4 3" />
+      <text x={W - M.r - 4} y={sy(d.naive_mean) - 4} textAnchor="end" fill={MUTED}>naive mean</text>
+      <polyline fill="none" stroke={ACCENT} strokeWidth={1.5} points={c.map((p) => `${sx(p.cell_size)},${sy(p.mean)}`).join(' ')} />
+      {c.map((p) => <circle key={p.cell_size} cx={sx(p.cell_size)} cy={sy(p.mean)} r={2} fill={ACCENT} />)}
+      <line x1={sx(d.cell_size)} x2={sx(d.cell_size)} y1={M.t} y2={H - M.b} stroke={WARN} strokeDasharray="4 3" />
+      <XTicks ticks={niceTicks(Math.min(...xs), Math.max(...xs), 5)} sx={sx} fmt={(v) => fmtNum(v, 3)} />
+    </Frame>
+  );
+}
+
 export function ProbabilityPlot({ g, unit, cap, svgRef }: { g: Group; unit: string; cap: number | null; svgRef?: React.Ref<SVGSVGElement> }) {
   const pts = g.probability.grade.map((v, i) => [v, g.probability.z[i]] as const).filter(([v]) => v > 0);
   if (pts.length < 3) return <p className="muted small">Too few positive values.</p>;
@@ -118,12 +144,13 @@ export function VariogramPlot({ g, unit, svgRef }: { g: Group; unit: string; svg
 
 const pct = (v: number | undefined | null, d = 1) => (v == null ? '—' : `${(v * 100).toFixed(d)} %`);
 
-export function GradeStatsDialog({ payload, onClose }: { payload: { datasetId: string }; onClose: () => void }) {
+export function GradeStatsDialog({ payload, onClose }: { payload: { datasetId: string; preset?: { table?: string; decluster?: boolean; declusterCell?: number } }; onClose: () => void }) {
   const st = useStore();
   const ds = st.datasets[payload.datasetId];
   const tables = (ds?.metadata.tables ?? {}) as Record<string, { fields: { name: string; type: string; unit?: string | null }[]; derived?: unknown }>;
   const names = Object.keys(tables);
-  const [table, setTable] = useState(names.find((t) => /assay|geochem|sample/i.test(t)) ?? names[0] ?? '');
+  const [table, setTable] = useState(payload.preset?.table && names.includes(payload.preset.table) ? payload.preset.table
+    : names.find((t) => /assay|geochem|sample/i.test(t)) ?? names[0] ?? '');
   const fields = (tables[table]?.fields ?? []).filter((f) => !['length', 'n_samples'].includes(f.name) && !f.name.endsWith('_cov'));
   const [field, setField] = useState('');
   const [domTable, setDomTable] = useState('');
@@ -132,12 +159,17 @@ export function GradeStatsDialog({ payload, onClose }: { payload: { datasetId: s
   const [bdl, setBdl] = useState('half');
   const [lag, setLag] = useState('');
   const [logHist, setLogHist] = useState(true);
+  const [declus, setDeclus] = useState(!!payload.preset?.decluster);
+  const [declusCell, setDeclusCell] = useState(payload.preset?.declusterCell ? String(payload.preset.declusterCell) : '');
+  const [declusCrit, setDeclusCrit] = useState<'min' | 'max'>('min');
+  const [declusAy, setDeclusAy] = useState('1');
+  const [declusAz, setDeclusAz] = useState('1');
   const [res, setRes] = useState<GradeStatsResult | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [group, setGroup] = useState('All');
   const reqSeq = useRef(0);
-  const refs = { hist: useRef<SVGSVGElement>(null), prob: useRef<SVGSVGElement>(null), vario: useRef<SVGSVGElement>(null) };
+  const refs = { hist: useRef<SVGSVGElement>(null), prob: useRef<SVGSVGElement>(null), vario: useRef<SVGSVGElement>(null), declus: useRef<SVGSVGElement>(null) };
   useEffect(() => {
     const f = fields.find((x) => x.unit) ?? fields.find((x) => x.type === 'real') ?? fields[0];
     setField(f?.name ?? '');
@@ -151,13 +183,15 @@ export function GradeStatsDialog({ payload, onClose }: { payload: { datasetId: s
     const t = setTimeout(() => {
       if (domTable && !domField) { setBusy(false); return; } // wait for the domain field
       api.bhStats(ds.id, { table, field, domain_table: domTable || undefined, domain_field: domTable ? domField : undefined,
-        weighting, bdl, lag: lag.trim() ? Number(lag) : undefined, log_histogram: logHist })
+        weighting, bdl, lag: lag.trim() ? Number(lag) : undefined, log_histogram: logHist,
+        ...(declus ? { decluster: true, decluster_cell: declusCell.trim() ? Number(declusCell) : undefined, decluster_criterion: declusCrit,
+          decluster_ay: Number(declusAy) || 1, decluster_az: Number(declusAz) || 1 } : {}) })
         .then((r) => { if (ticket !== reqSeq.current) return; setRes(r); if (!r.groups[group]) setGroup('All'); })
         .catch((e) => { if (ticket !== reqSeq.current) return; setRes(null); setErr((e as Error).message); })
         .finally(() => { if (ticket === reqSeq.current) setBusy(false); });
     }, 250);
     return () => clearTimeout(t);
-  }, [table, field, domTable, domField, weighting, bdl, lag, logHist]);
+  }, [table, field, domTable, domField, weighting, bdl, lag, logHist, declus, declusCell, declusCrit, declusAy, declusAz]);
   if (!ds) return null;
   const g = res?.groups[group];
   const unit = res?.unit ?? '';
@@ -187,6 +221,15 @@ export function GradeStatsDialog({ payload, onClose }: { payload: { datasetId: s
         <Field label="&lt;DL as"><select value={bdl} onChange={(e) => setBdl(e.target.value)}><option value="half">DL / 2</option><option value="dl">DL</option><option value="zero">0</option><option value="missing">Missing</option></select></Field>
         <Field label="Variogram lag (m)"><input type="number" min={0.1} step={0.5} value={lag} placeholder={res ? String(res.parameters.lag) : 'median'} onChange={(e) => setLag(e.target.value)} style={{ width: 70 }} data-testid="gs-lag" /></Field>
         <label className="small"><input type="checkbox" checked={logHist} onChange={(e) => setLogHist(e.target.checked)} /> log histogram</label>
+        <label className="small" title="Cell declustering (Deutsch 1989): weights clustered samples down so infill drilling does not bias the statistics">
+          <input type="checkbox" checked={declus} onChange={(e) => setDeclus(e.target.checked)} data-testid="gs-declus" /> decluster</label>
+        {declus && <>
+          <Field label="Cell size (m)"><input type="number" min={0.1} value={declusCell} placeholder="search" onChange={(e) => setDeclusCell(e.target.value)} style={{ width: 70 }} data-testid="gs-declus-cell" /></Field>
+          {!declusCell.trim() && <Field label="Keep the"><select value={declusCrit} onChange={(e) => setDeclusCrit(e.target.value as 'min' | 'max')}>
+            <option value="min">minimum mean (infill on high grades)</option><option value="max">maximum mean (infill on low grades)</option></select></Field>}
+          <Field label="Cell Y/X, Z/X"><span className="row gap"><input type="number" min={0.01} step={0.1} value={declusAy} onChange={(e) => setDeclusAy(e.target.value)} style={{ width: 50 }} />
+            <input type="number" min={0.01} step={0.1} value={declusAz} onChange={(e) => setDeclusAz(e.target.value)} style={{ width: 50 }} /></span></Field>
+        </>}
         {busy && <Loader2 size={14} className="spin" />}
       </div>
       {err && <div className="err-text small">{err}</div>}
@@ -196,15 +239,15 @@ export function GradeStatsDialog({ payload, onClose }: { payload: { datasetId: s
             {res.counts.intervals} intervals · {res.counts.missing} missing · {res.counts.below_detection} below detection ({bdl === 'missing' ? 'excluded' : bdl === 'half' ? 'as DL/2' : bdl === 'dl' ? 'as DL' : 'as 0'})
             {res.counts.invalid ? ` · ${res.counts.invalid} not numeric` : ''}{res.counts.above_limit ? ` · ${res.counts.above_limit} above upper limit (lower bounds)` : ''}
             {domTable ? ` · ${res.counts.no_domain} without domain (in "All" only)` : ''}{res.counts.straddling_domain_boundary ? ` · ${res.counts.straddling_domain_boundary} straddle a boundary (assigned by majority)` : ''}
-            {' · '}{weighting === 'length' ? 'length-weighted' : 'unweighted'}
+            {' · '}{weighting === 'length' ? 'length-weighted' : 'unweighted'}{declus ? ' × declustering weights (moments, quantiles, histogram, probability plot)' : ''}
           </div>
           <div style={{ overflowX: 'auto' }}>
             <table className="grid-table small" data-testid="gs-summary">
-              <thead><tr><th>Domain</th><th>n</th><th>Holes</th><th>Length (m)</th><th>Mean</th><th>SD</th><th>CV</th><th>Min</th><th>P50</th><th>P90</th><th>P99</th><th>Max</th><th>Top-cut proposal</th></tr></thead>
+              <thead><tr><th>Domain</th><th>n</th><th>Holes</th><th>Length (m)</th><th>Mean</th>{declus && <th>Naive mean</th>}<th>SD</th><th>CV</th><th>Min</th><th>P50</th><th>P90</th><th>P99</th><th>Max</th><th>Top-cut proposal</th></tr></thead>
               <tbody>{Object.entries(res.groups).map(([k, x]) => (
                 <tr key={k} onClick={() => setGroup(k)} style={{ cursor: 'pointer', background: k === group ? 'var(--accent-2)' : undefined }} data-testid={`gs-row-${k}`}>
                   <td>{k}</td><td className="num">{x.describe.n}</td><td className="num">{x.holes}</td><td className="num">{weighting === 'length' ? fmtNum(x.describe.weight, 1) : '—'}</td>
-                  <td className="num">{fmtNum(x.describe.mean, 4)}</td><td className="num">{fmtNum(x.describe.sd, 4)}</td><td className="num">{x.describe.cv == null ? '—' : x.describe.cv.toFixed(2)}</td>
+                  <td className="num">{fmtNum(x.describe.mean, 4)}</td>{declus && <td className="num">{x.declustering ? fmtNum(x.declustering.naive_mean, 4) : '—'}</td>}<td className="num">{fmtNum(x.describe.sd, 4)}</td><td className="num">{x.describe.cv == null ? '—' : x.describe.cv.toFixed(2)}</td>
                   <td className="num">{fmtNum(x.describe.min, 4)}</td><td className="num">{fmtNum(x.describe.p50, 4)}</td><td className="num">{fmtNum(x.describe.p90, 4)}</td>
                   <td className="num">{fmtNum(x.describe.p99, 4)}</td><td className="num">{fmtNum(x.describe.max, 4)}</td>
                   <td className="num">{x.top_cut.proposed == null ? '—' : fmtNum(x.top_cut.proposed, 4)}</td></tr>))}</tbody>
@@ -220,6 +263,20 @@ export function GradeStatsDialog({ payload, onClose }: { payload: { datasetId: s
                   <div className="small" data-testid="gs-nugget">Nugget estimate: {g.variogram.nugget_estimate == null ? '—' : `${fmtNum(g.variogram.nugget_estimate, 4)} (${pct(g.variogram.nugget_fraction, 0)} of variance)`}
                     <span className="muted"> · first two lags extrapolated to 0; along-hole distances</span></div></div>
               </div>
+              {g.declustering && (
+                <div className="row gap wrap" style={{ alignItems: 'flex-start' }} data-testid="gs-declus-summary">
+                  <div className="small" style={{ maxWidth: 420 }}>
+                    <h4>Declustering</h4>
+                    Cell {fmtNum(g.declustering.cell_size, 4)} m{g.declustering.anisotropy[0] !== 1 || g.declustering.anisotropy[1] !== 1 ? ` (Y × ${g.declustering.anisotropy[0]}, Z × ${g.declustering.anisotropy[1]})` : ''}
+                    {g.declustering.chosen === 'searched' ? ` — the size with the ${g.declustering.criterion === 'min' ? 'lowest' : 'highest'} declustered mean` : ' — given'}.
+                    {' '}Mean {fmtNum(g.declustering.naive_mean, 4)} → <strong>{fmtNum(g.declustering.mean, 4)}</strong>{g.declustering.change != null ? ` (${g.declustering.change >= 0 ? '+' : ''}${(g.declustering.change * 100).toFixed(1)} %)` : ''}.
+                    {' '}Weights {fmtNum(g.declustering.weight_min, 3)}–{fmtNum(g.declustering.weight_max, 3)} (mean 1).
+                    {g.declustering.excluded_not_located ? ` ${g.declustering.excluded_not_located} sample(s) without a desurveyed position are left out.` : ''}
+                    <p className="muted">The searched size is a guide: a cell near the spacing of the regular drilling is the usual choice. Deciles, the top-cut and the downhole variogram are not declustered.</p>
+                  </div>
+                  {g.declustering.curve.length > 1 && <div><DeclusPlot d={g.declustering} unit={unit} svgRef={refs.declus} /><br /><button className="btn small" onClick={() => downloadSvg(refs.declus.current, `${field}_${group}_declustering.svg`)}>SVG</button></div>}
+                </div>
+              )}
               <div className="row gap wrap" style={{ alignItems: 'flex-start' }}>
                 <div data-testid="gs-deciles">
                   <h4>Decile analysis (Parrish 1997)</h4>

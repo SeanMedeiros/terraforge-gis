@@ -11,6 +11,7 @@ import { trackJob } from './ProcessingPanel';
 import { downloadSvg } from './StructuralPanel';
 import type { SavedModel } from './Variography';
 import { Field, Modal, fmtNum } from './ui';
+import { ChangeOfSupport } from './ChangeOfSupport';
 
 export type BlockModelMeta = {
   origin: number[]; block_size: number[]; shape: number[]; field: string; unit: string | null;
@@ -47,6 +48,10 @@ export function KrigeDialog({ payload, onClose }: { payload: { datasetId: string
   const [minS, setMinS] = useState('4');
   const [maxS, setMaxS] = useState('24');
   const [perHole, setPerHole] = useState('4');
+  const [perOct, setPerOct] = useState('');
+  const [minOct, setMinOct] = useState('0');
+  const [declus, setDeclus] = useState(false);
+  const [declusCell, setDeclusCell] = useState('');
   const [disc, setDisc] = useState(['3', '3', '2']);
   const [gmId, setGmId] = useState('');
   const [units, setUnits] = useState<number[]>([]);
@@ -74,8 +79,9 @@ export function KrigeDialog({ payload, onClose }: { payload: { datasetId: string
   const params = () => ({
     name, variogram_id: vid, block_size: bs.map(Number), padding: Number(padding) || 0, method,
     sk_mean: method === 'sk' && skMean.trim() ? Number(skMean) : null,
+    decluster: declus, decluster_cell: declus && declusCell.trim() ? Number(declusCell) : null,
     search: { ranges: ranges.every((r) => r.trim()) ? ranges.map(Number) : null, min_samples: Number(minS), max_samples: Number(maxS),
-      max_per_hole: perHole.trim() ? Number(perHole) : null },
+      max_per_hole: perHole.trim() ? Number(perHole) : null, max_per_octant: perOct.trim() ? Number(perOct) : null, min_octants: Number(minOct) || 0 },
     discretisation: disc.map(Number), units: gmId ? units : null, cross_validation: cv,
   });
   const inputs = () => ({ boreholes: payload.datasetId, ...(gmId ? { model: gmId } : {}) });
@@ -83,7 +89,7 @@ export function KrigeDialog({ payload, onClose }: { payload: { datasetId: string
     if (!st.project || !vid) return;
     const t = setTimeout(() => api.validateJob(st.project!.id, 'blockmodel.krige', inputs(), params()).then(setCheck).catch(() => setCheck(null)), 300);
     return () => clearTimeout(t);
-  }, [vid, name, bs, padding, method, skMean, ranges, minS, maxS, perHole, disc, gmId, units, cv]);
+  }, [vid, name, bs, padding, method, skMean, ranges, minS, maxS, perHole, perOct, minOct, declus, declusCell, disc, gmId, units, cv]);
   const run = async () => {
     if (!st.project) return;
     setBusy(true);
@@ -126,13 +132,21 @@ export function KrigeDialog({ payload, onClose }: { payload: { datasetId: string
         <h4>Kriging and search</h4>
         <div className="row gap wrap">
           <Field label="Method"><select value={method} onChange={(e) => setMethod(e.target.value as 'ok' | 'sk')} data-testid="bm-method"><option value="ok">Ordinary</option><option value="sk">Simple</option></select></Field>
-          {method === 'sk' && <Field label="SK mean"><input type="number" step="any" value={skMean} placeholder="data mean" onChange={(e) => setSkMean(e.target.value)} style={{ width: 80 }} /></Field>}
+          {method === 'sk' && <Field label="SK mean"><input type="number" step="any" value={skMean} placeholder={declus ? 'declustered mean' : 'data mean'} onChange={(e) => setSkMean(e.target.value)} style={{ width: 80 }} /></Field>}
           {tri(ranges, setRanges, ['Search major', 'Semi', 'Minor'], 'bm-range')}
           <Field label="Min"><input type="number" min={1} value={minS} onChange={(e) => setMinS(e.target.value)} style={{ width: 50 }} data-testid="bm-min" /></Field>
           <Field label="Max"><input type="number" min={1} value={maxS} onChange={(e) => setMaxS(e.target.value)} style={{ width: 50 }} /></Field>
           <Field label="Max per hole"><input type="number" min={1} value={perHole} placeholder="none" onChange={(e) => setPerHole(e.target.value)} style={{ width: 50 }} /></Field>
+          <Field label="Max per octant"><input type="number" min={1} value={perOct} placeholder="none" onChange={(e) => setPerOct(e.target.value)} style={{ width: 64 }} data-testid="bm-per-octant" /></Field>
+          <Field label="Min octants"><input type="number" min={0} max={8} value={minOct} onChange={(e) => setMinOct(e.target.value)} style={{ width: 50 }} data-testid="bm-min-octants" /></Field>
         </div>
-        <p className="small muted">The search ellipsoid uses the variogram rotation. Blocks with fewer than “Min” samples in it are not estimated.</p>
+        <p className="small muted">The search ellipsoid uses the variogram rotation. Blocks with fewer than “Min” samples in it are not estimated.
+          Octants are the eight sectors of the ellipsoid along its own axes: “Max per octant” keeps samples from crowding on one side; with “Min octants” a block is estimated only when its samples surround it on at least that many sides.</p>
+        <div className="row gap wrap">
+          <label className="small"><input type="checkbox" checked={declus} onChange={(e) => setDeclus(e.target.checked)} data-testid="bm-declus" /> Decluster the data (cell declustering) — its mean is reported and used for simple kriging</label>
+          {declus && <Field label="Cell (m)"><input type="number" min={0.1} value={declusCell} placeholder="search" onChange={(e) => setDeclusCell(e.target.value)} style={{ width: 70 }} /></Field>}
+        </div>
+        {vid && <ChangeOfSupport vid={vid} blockSize={bs.map(Number)} disc={disc.map(Number)} declus={declus} declusCell={declusCell.trim() ? Number(declusCell) : null} />}
         <label className="small"><input type="checkbox" checked={cv} onChange={(e) => setCv(e.target.checked)} /> Leave-one-out cross-validation of the data</label>
         {check && (check.errors.length > 0 || check.warnings.length > 0) && (
           <div className="small" data-testid="bm-check">{check.errors.map((e, i) => <div key={i} className="err-text">{e}</div>)}{check.warnings.map((w, i) => <div key={i} className="warn-text">{w}</div>)}</div>)}

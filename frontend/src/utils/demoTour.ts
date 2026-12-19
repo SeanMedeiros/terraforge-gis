@@ -86,6 +86,10 @@ export function buildTour(datasets: Dataset[], layers: LayerNode[], sections: Se
     'The Au grades were composited to 4 m and a variogram was fitted and saved: load it from the list at the bottom of the window. Its notes explain why no block model is built here: the grades are correlated over about 25 m, while the holes are about 2 km apart.',
     ['d:Drillholes (synthetic)'],
     () => ({ panel: 'boreholes', dialog: { kind: 'bh-vario', payload: { datasetId: ds('Drillholes (synthetic)')!.id } } }));
+  add('declustering', 'Declustering and grade–tonnage',
+    'The 4 m gold composites, declustered with 2 km cells so that each of the seven holes counts equally, however many samples it has. Change of support — the share of tonnage and the grade above a cut-off for blocks rather than samples — is computed from the saved variogram in the block-model dialog (Grade–tonnage at this block size).',
+    ['d:Drillholes (synthetic)'],
+    () => ({ panel: 'boreholes', dialog: { kind: 'bh-stats', payload: { datasetId: ds('Drillholes (synthetic)')!.id, preset: { table: 'comp_4m', decluster: true, declusterCell: 2000 } } } }));
   add('section', 'Cross-section A–A′ with an interpretation',
     'Topography, the mapped units, drillholes projected onto the section, structural measurements at their apparent dips and geophysical profiles. The fault and the contact drawn below the surface are an interpretation (shown as such), each with the basis it was drawn from.',
     ['s:A–A′'],

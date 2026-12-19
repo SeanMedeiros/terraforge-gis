@@ -9,6 +9,7 @@ Run:  python -m pytest e2e/test_e2e.py -s
 from __future__ import annotations
 
 import os
+import re
 import time
 from pathlib import Path
 
@@ -2047,6 +2048,16 @@ def test_block_model_workflow(page: Page):
     for i, v in enumerate(("50", "50", "20")):
         page.get_by_test_id(f"bm-bs-{i}").fill(v)
     page.get_by_test_id("bm-min").fill("3")
+    # global change of support at this block size, before kriging (the made-up model's sill as point variance)
+    page.get_by_test_id("cos").locator("select").select_option("sill")
+    page.get_by_test_id("cos-run").click()
+    expect(page.get_by_test_id("cos-result")).to_contain_text("support coefficient", timeout=60000)
+    r_val = float(page.get_by_test_id("cos-r").inner_text())
+    assert 0 < r_val < 1
+    assert page.get_by_test_id("cos-table").locator("tbody tr").count() >= 5
+    expect(page.get_by_test_id("cos-tonnage")).to_be_visible()
+    shot(page, "21b_change_of_support")
+    page.get_by_test_id("bm-per-octant").fill("4")
     expect(page.get_by_test_id("bm-run")).to_be_enabled(timeout=10000)
     page.get_by_test_id("bm-run").click()
     stats = page.get_by_test_id("bm-stats").first
@@ -2713,7 +2724,7 @@ def test_demo_project_and_tour(page: Page):
     assert st["state"] == "succeeded" and st["step"] == len(st["steps"])
 
     expects = {  # what each step must open (None: only layers change)
-        "map": None, "stereonet": "structural-panel", "drillholes": "bh-panel", "variogram": "vg-dialog",
+        "map": None, "stereonet": "structural-panel", "drillholes": "bh-panel", "variogram": "vg-dialog", "declustering": "gs-dialog",
         "section": "section-viewer", "fence": "fence-viewer", "model3d": "gm-viewer", "magnetics": "geo-panel", "kriging": "geo-panel",
         "levelling": None, "gravity": None, "ert": "ert-viewer", "radiometrics": None, "seismic": "seis-viewer",
         "em": "em-viewer", "lidar": "pc-viewer", "layout": "layout-composer", "history": "layer-props",
@@ -2727,6 +2738,8 @@ def test_demo_project_and_tour(page: Page):
         if target:
             expect(page.get_by_test_id(target)).to_be_visible(timeout=30000)
         page.wait_for_timeout(1500)
+        if sid == "declustering":
+            expect(page.get_by_test_id("gs-declus-summary")).to_contain_text(re.compile(r"Cell 2[,.\u202f ]?000 m"), timeout=60000)
         if sid == "fence":
             expect(page.get_by_test_id("fence-legend")).to_contain_text("tie between sections", timeout=60000)
             page.wait_for_timeout(1500)
@@ -2739,7 +2752,7 @@ def test_demo_project_and_tour(page: Page):
                 return new Set(Array.from(a)).size; }""")
             assert px > 4, "the fence canvas is blank"
         shot(page, f"t2_tour_{sid}")
-        if target in ("vg-dialog", "section-viewer", "fence-viewer", "gm-viewer", "ert-viewer", "seis-viewer", "em-viewer", "pc-viewer",
+        if target in ("vg-dialog", "gs-dialog", "section-viewer", "fence-viewer", "gm-viewer", "ert-viewer", "seis-viewer", "em-viewer", "pc-viewer",
                       "layout-composer", "layer-props"):
             # each window's own close button (some viewers keep Escape for their editing tools)
             page.get_by_test_id(target).locator("button[aria-label='Close'], button[title='Close']").first.click()

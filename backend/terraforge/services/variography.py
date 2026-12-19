@@ -25,6 +25,35 @@ class PointData:
     holes: list[str]
     counts: dict
     summary: dict
+    length: np.ndarray | None = None  # interval length (m) of each sample
+
+
+def locate(db: Session, recs: list[tuple]) -> tuple[np.ndarray, np.ndarray, list[str]]:
+    """Desurveyed centre (x, y, z; NaN when the hole cannot be desurveyed) and effective length (clipped at total
+    depth) of each record (hole, from, to, value, domain, collar_id), and the holes that failed to desurvey."""
+    cids = sorted({r[5] for r in recs})
+    collars = {c.id: c for c in db.scalars(select(BoreholeCollar).where(BoreholeCollar.id.in_(cids)))}
+    dvs, failed = {}, []
+    for cid, c in collars.items():
+        sv = [(s_.depth, s_.azimuth, s_.dip) for s_ in db.scalars(select(BoreholeSurvey).where(BoreholeSurvey.collar_id == cid).order_by(BoreholeSurvey.depth))]
+        try:
+            dvs[cid] = desurvey((c.x, c.y, c.z), sv, c.total_depth,
+                                default_orientation=(c.azimuth, c.dip) if c.azimuth is not None and c.dip is not None else None)
+        except DesurveyError:
+            failed.append(c.hole_id)
+    xyz = np.full((len(recs), 3), np.nan)
+    ln = np.zeros(len(recs))
+    for i, (_h, f, t, _v, _d, cid) in enumerate(recs):
+        dv = dvs.get(cid)
+        if dv is None:
+            continue
+        td = collars[cid].total_depth
+        t_eff = min(t, td) if td is not None else t
+        if t_eff <= f:
+            continue
+        xyz[i] = dv.at((f + t_eff) / 2)[0]
+        ln[i] = t_eff - f
+    return xyz, ln, failed
 
 
 def load_points(db: Session, ds: Dataset, *, table: str, field: str, domain_table: str | None, domain_field: str | None,
@@ -40,34 +69,20 @@ def load_points(db: Session, ds: Dataset, *, table: str, field: str, domain_tabl
         raise StatsError("No values for this selection")
     if len(recs) > MAX_POINTS:
         raise StatsError(f"{len(recs)} intervals; at most {MAX_POINTS} — composite first or select a domain")
-    cids = sorted({r[5] for r in recs})
-    collars = {c.id: c for c in db.scalars(select(BoreholeCollar).where(BoreholeCollar.id.in_(cids)))}
-    dvs = {}
-    failed = []
-    for cid, c in collars.items():
-        sv = [(s.depth, s.azimuth, s.dip) for s in db.scalars(select(BoreholeSurvey).where(BoreholeSurvey.collar_id == cid).order_by(BoreholeSurvey.depth))]
-        try:
-            dvs[cid] = desurvey((c.x, c.y, c.z), sv, c.total_depth,
-                                default_orientation=(c.azimuth, c.dip) if c.azimuth is not None and c.dip is not None else None)
-        except DesurveyError:
-            failed.append(c.hole_id)
-    pts, vals, hid = [], [], []
-    names = sorted({collars[c].hole_id for c in cids})
+    xyz_all, ln_all, failed = locate(db, recs)
+    names = sorted({r[0] for r in recs})
     index = {h: i for i, h in enumerate(names)}
+    pts, vals, hid, lens = [], [], [], []
     capped = 0
-    for h, f, t, v, _d, cid in recs:
-        dv = dvs.get(cid)
-        if dv is None:
+    for k, (h, _f, _t, v, _d, _cid) in enumerate(recs):
+        if not np.isfinite(xyz_all[k, 0]):
             continue
-        td = collars[cid].total_depth
-        t_eff = min(t, td) if td is not None else t
-        if t_eff <= f:
-            continue
-        pts.append(dv.at((f + t_eff) / 2)[0])
+        pts.append(xyz_all[k])
         if top_cut is not None and v > top_cut:
             v, capped = top_cut, capped + 1
         vals.append(v)
         hid.append(index[h])
+        lens.append(ln_all[k])
     if len(pts) < 3:
         raise StatsError("Fewer than 3 located values")
     z = np.array(vals, float)
@@ -76,7 +91,7 @@ def load_points(db: Session, ds: Dataset, *, table: str, field: str, domain_tabl
     summary = {"n": len(z), "mean": float(z.mean()), "variance": float(z.var()), "holes": len(set(hid)),
                "extent": {"min": xyz.min(axis=0).tolist(), "max": xyz.max(axis=0).tolist()},
                "unit": next((f_.get("unit") for f_ in tables[table].get("fields", []) if f_["name"] == field), None)}
-    return PointData(xyz, z, np.array(hid), names, counts, summary)
+    return PointData(xyz, z, np.array(hid), names, counts, summary, np.array(lens, float))
 
 
 PLANES = {

@@ -242,3 +242,99 @@ def delete_model(v: VariogramModel = Depends(get_variogram), db: Session = Depen
     """Delete one version (the others are kept)."""
     db.delete(v)
     db.commit()
+
+
+# --- change of support -------------------------------------------------------------------------------------------------
+
+class DeclusterIn(BaseModel):
+    enabled: bool = True
+    cell_size: float | None = Field(None, gt=0, le=1e6, description="Cell size (m); empty: searched")
+    criterion: Literal["min", "max"] = "min"
+    ay: float = Field(1.0, gt=0, le=100)
+    az: float = Field(1.0, gt=0, le=100)
+
+
+class SupportIn(BaseModel):
+    block_size: list[float] = Field(..., min_length=3, max_length=3)
+    discretisation: list[int] = Field([4, 4, 2], min_length=3, max_length=3)
+    cutoffs: list[float] | None = Field(None, max_length=60, description="Cut-offs; default: 15 data quantiles")
+    decluster: DeclusterIn = DeclusterIn()
+    variance: Literal["data", "sill"] = Field("data", description="Point variance in Krige's relation: the "
+                                              "(declustered) data variance or the variogram model's total sill")
+    hermite_terms: int = Field(100, ge=10, le=300)
+
+    @field_validator("block_size")
+    @classmethod
+    def _bs(cls, v):
+        if any(x <= 0 for x in v):
+            raise ValueError("block sizes must be > 0")
+        return v
+
+    @field_validator("discretisation")
+    @classmethod
+    def _nd(cls, v):
+        if any(n < 1 or n > 10 for n in v) or int(np.prod(v)) > 400:
+            raise ValueError("discretisation: 1–10 points per axis, at most 400 in total")
+        return v
+
+
+@router.post("/api/variograms/{variogram_id}/change-of-support")
+def change_of_support(body: SupportIn, v: VariogramModel = Depends(get_variogram), db: Session = Depends(get_db)):
+    """Global grade–tonnage curves of blocks from the samples and the variogram model (affine correction and discrete
+    Gaussian model), for the data recorded with this variogram version."""
+    from ..geology import kriging as K
+    from ..geology import support as S
+    from ..geology.declustering import decluster
+
+    ds = db.get(Dataset, v.dataset_id) if v.dataset_id else None
+    if ds is None:
+        raise HTTPException(422, "The variogram is not linked to a borehole dataset")
+    src = v.source
+    try:
+        pd = load_points(db, ds, table=src["table"], field=src["field"], domain_table=src.get("domain_table"),
+                         domain_field=src.get("domain_field"), domain_value=src.get("domain_value"),
+                         bdl=src.get("bdl", "half"), negative_is_bdl=src.get("negative_is_bdl", True), top_cut=src.get("top_cut"))
+    except StatsError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    if len(pd.value) < 10:
+        raise HTTPException(422, f"{len(pd.value)} samples; at least 10 are needed")
+    model = V.Model.from_dict(v.model)
+    w = pd.length.copy()
+    dec = None
+    if body.decluster.enabled:
+        try:
+            d = decluster(pd.xyz, pd.value, lengths=w, cell_size=body.decluster.cell_size, criterion=body.decluster.criterion,
+                          ay=body.decluster.ay, az=body.decluster.az)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        w = w * d.weights
+        dec = {"cell_size": d.cell_size, "criterion": d.criterion, "mean": d.mean, "naive_mean": d.naive_mean,
+               "curve": d.curve, "chosen": "searched" if body.decluster.cell_size is None else "given"}
+    disc = K.discretisation(tuple(body.block_size), tuple(body.discretisation))
+    gbar = float(model.sill - K.block_variance(model, disc))
+    z = pd.value
+    if body.cutoffs:
+        cutoffs = sorted(set(body.cutoffs))
+    else:
+        from ..geology.grade_stats import weighted_quantile
+        cutoffs = sorted({float(f"{weighted_quantile(z, w, q):.4g}") for q in np.linspace(0.0, 0.95, 15)})
+    m = float((w * z).sum() / w.sum())
+    data_var = float((w * (z - m) ** 2).sum() / w.sum())
+    pv = data_var if body.variance == "data" else model.sill
+    try:
+        res = S.change_of_support(z, w, gbar, cutoffs, n_terms=body.hermite_terms, point_variance=pv)
+    except S.SupportError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    if model.sill > 0 and abs(model.sill / data_var - 1) > 0.2:
+        res["warnings"].append(f"The variogram's total sill ({model.sill:.4g}) differs from the "
+                               f"{'declustered ' if dec else ''}data variance ({data_var:.4g}) by more than 20 %: γ̄(v,v) "
+                               "from the model and the point variance may not be consistent.")
+    return {**res, "data_variance": data_var, "sill": model.sill, "n": int(len(z)), "holes": int(len(set(pd.hole.tolist()))),
+            "declustering": dec, "block_size": body.block_size, "discretisation": body.discretisation,
+            "variance_source": body.variance, "unit": pd.summary.get("unit"),
+            "variogram": {"id": str(v.id), "name": v.name, "version": v.version}, "source": src,
+            "software_version": software_version(),
+            "method": "Krige's relation with γ̄(v,v) from the variogram model; affine correction; discrete Gaussian "
+                      "model with a Hermite expansion of the declustered empirical anamorphosis (Matheron 1976; "
+                      "Rivoirard 1994). Global recoverable resources: ideal selection on true block grades, no "
+                      "information effect."}

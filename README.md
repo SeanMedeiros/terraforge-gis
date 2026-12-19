@@ -4,7 +4,7 @@
 
 **Open-source GIS for geology and geophysics.** A self-hosted web GIS (React + MapLibre, FastAPI + PostGIS + GDAL/PROJ) aimed at geological surveys, universities, consultancies and exploration teams.
 
-> Status: **v0.44 (latest release: [v0.44.0](https://github.com/SeanMedeiros/terraforge-gis/releases/tag/v0.44.0)) — GIS core (Phase 2) with OGC/STAC web services (WFS paging, authenticated services, vector tiles, WMTS on any tile grid), geological mapping, structural geology and map layouts (Phase 3), drillholes with downhole logs and editing, and geological cross-sections with fence diagrams in 3-D (Phase 4), magnetics with diurnal correction (including a distant base station), tie-line levelling, heading and lag corrections, micro-levelling, drape-to-level and level-to-drape continuation (equivalent sources) and IGRF-14, gravity (Earth tide, ocean loading, geoid model and indirect effect, marine and airborne Bouguer), resistivity/IP, radiometrics, 2-D seismic display and electromagnetics (Phase 5), 3-D implicit geological modelling (Phase 6), lidar point clouds and raster tools (Phase 7), and production readiness (Phase 8): multi-user accounts with private projects and roles, an audit log, verified Docker Compose deployment, and checksummed backup/restore.** See [CHECKLIST.md](CHECKLIST.md) for the honest, per-feature status.
+> Status: **v0.45 (latest release: [v0.45.0](https://github.com/SeanMedeiros/terraforge-gis/releases/tag/v0.45.0)) — GIS core (Phase 2) with OGC/STAC web services (WFS paging, authenticated services, vector tiles, WMTS on any tile grid), geological mapping, structural geology and map layouts (Phase 3), drillholes with downhole logs and editing, and geological cross-sections with fence diagrams in 3-D (Phase 4), magnetics with diurnal correction (including a distant base station), tie-line levelling, heading and lag corrections, micro-levelling, drape-to-level and level-to-drape continuation (equivalent sources) and IGRF-14, gravity (Earth tide, ocean loading, geoid model and indirect effect, marine and airborne Bouguer), resistivity/IP, radiometrics, 2-D seismic display and electromagnetics (Phase 5), 3-D implicit geological modelling (Phase 6), lidar point clouds and raster tools (Phase 7), and production readiness (Phase 8): multi-user accounts with private projects and roles, an audit log, verified Docker Compose deployment, and checksummed backup/restore.** See [CHECKLIST.md](CHECKLIST.md) for the honest, per-feature status.
 
 ![Demo project (synthetic data)](docs/img/demo-project.png)
 
@@ -90,7 +90,8 @@ the Docker image include the sample data.
   - **Grade statistics** by domain:
     - histogram, log-probability plot and CV;
     - Parrish decile analysis with a documented top-cut proposal;
-    - downhole variogram with a nugget estimate.
+    - downhole variogram with a nugget estimate;
+    - cell declustering (cell size given or searched).
   - **3-D variography**:
     - directional variograms and variogram maps;
     - nested anisotropic models with a documented rotation convention;
@@ -98,10 +99,11 @@ the Docker image include the sample data.
     - versioned saved models;
     - validated by recovering a known model from simulated Gaussian fields.
   - **Block models by kriging** (ordinary/simple):
-    - saved variogram versions, anisotropic search and block discretisation;
+    - saved variogram versions, anisotropic search (per-hole and octant limits) and block discretisation;
     - kriging variance, slope of regression and kriging efficiency;
     - cross-validation;
-    - 3-D block viewer, swath plots, cut-off curve and CSV/VTI export.
+    - 3-D block viewer, swath plots, cut-off curve and CSV/VTI export;
+    - grade–tonnage of true blocks by change of support (discrete Gaussian model and affine correction).
 - **Geological cross-sections**:
   - Section lines drawn on the map (with bends), in an explicit projected CRS, with a projection corridor.
   - DEM profile (bilinear; NoData gaps kept).
@@ -220,7 +222,7 @@ Details: [docs/installation.md](docs/installation.md) · Development: [docs/deve
 
 | Suite | Command | Count |
 |---|---|---|
-| Backend (real PostGIS) | `cd backend && pytest` | 550 |
+| Backend (real PostGIS) | `cd backend && pytest` | 564 |
 | Frontend unit | `cd frontend && npm test` | 119 |
 | Browser end-to-end | `pytest e2e/` (server running; the multi-user test starts its own) | 26 workflows (demo project and guided tour, GIS core, multiple map views, web services (OGC), authenticated, reprojected and vector-tile services, geology, layouts, drillholes, downhole logs, drillhole editing, compositing, grade statistics, variography, block models, cross-sections and fence diagrams, magnetics, magnetic levelling, micro-levelling and IGRF removal, gravity, resistivity/IP, radiometrics, seismic, electromagnetics, 3-D model, point clouds, raster tools, multi-user accounts and sharing); fails on any CSP violation |
 

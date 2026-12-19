@@ -219,6 +219,8 @@ export const api = {
   gmUncBinUrl: (datasetId: string, field: string) => `/api/datasets/${datasetId}/geomodel/uncertainty.bin${q({ field })}`,
   gmUncDownloadUrl: (datasetId: string, name: 'uncertainty.vti' | 'uncertainty.npz') => `/api/datasets/${datasetId}/geomodel/uncertainty/download/${name}`,
   gmDownloadUrl: (datasetId: string, name: 'model.vti' | 'surfaces.obj' | 'inputs.json') => `/api/datasets/${datasetId}/geomodel/download/${name}`,
+  changeOfSupport: (variogramId: string, body: Record<string, unknown>) =>
+    req<import('../components/ChangeOfSupport').SupportResult>('POST', `/api/variograms/${variogramId}/change-of-support`, body),
   bhStats: (datasetId: string, params: Record<string, string | number | boolean | undefined>) =>
     req<import('../components/GradeStats').GradeStatsResult>('GET', `/api/datasets/${datasetId}/boreholes/stats${q(params)}`),
   bhValues: (datasetId: string, table: string, field: string) => req<{ value: string; count: number }[]>('GET', `/api/datasets/${datasetId}/boreholes/values${q({ table, field })}`),

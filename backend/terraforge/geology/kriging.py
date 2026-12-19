@@ -28,6 +28,12 @@ Samples are searched in an ellipsoid (ranges r1, r2, r3 along the variogram axes
 transformed to a unit sphere. The nearest samples (by anisotropic distance) are taken, at most ``max_per_hole`` per
 hole, up to ``max_samples``; blocks with fewer than ``min_samples`` are not estimated.
 
+Octant search (GSLIB kt3d ``noct``): the ellipsoid is split into eight octants by its own axes (signs of the three
+coordinates in search-ellipsoid units, a sample on an axis plane counted on the positive side). At most
+``max_per_octant`` samples are taken from each octant, nearest first, so a block is not estimated from one side only
+when samples crowd there; with ``min_octants`` a block is estimated only if its samples occupy at least that many
+octants (a block outside the drilling then stays unestimated instead of being extrapolated).
+
 References: Journel & Huijbregts (1978) *Mining Geostatistics* ch. V; Isaaks & Srivastava (1989) ch. 12–13;
 Deutsch & Journel (1998) GSLIB kt3d; Krige (1996) and Vann et al. (2003) on the slope of regression and kriging
 efficiency.
@@ -74,6 +80,8 @@ class Search:
     min_samples: int = 4
     max_samples: int = 24
     max_per_hole: int | None = None
+    max_per_octant: int | None = None
+    min_octants: int = 0
 
     def validate(self) -> None:
         if any(r <= 0 for r in self.ranges):
@@ -82,6 +90,12 @@ class Search:
             raise ValueError("need 1 ≤ min_samples ≤ max_samples ≤ 200")
         if self.max_per_hole is not None and self.max_per_hole < 1:
             raise ValueError("max_per_hole must be ≥ 1")
+        if self.max_per_octant is not None and self.max_per_octant < 1:
+            raise ValueError("max_per_octant must be ≥ 1")
+        if not 0 <= self.min_octants <= 8:
+            raise ValueError("min_octants must be between 0 and 8")
+        if self.max_per_octant is not None and 8 * self.max_per_octant < self.min_samples:
+            raise ValueError("8 × max_per_octant must be at least min_samples")
 
     def transform(self) -> np.ndarray:
         """Matrix mapping a vector to search-ellipsoid units (unit sphere = search boundary)."""
@@ -102,6 +116,7 @@ class KrigeResult:
     mean_dist: np.ndarray
     block_variance: float
     failed: int
+    too_few_octants: int = 0
 
 
 def krige(xyz: np.ndarray, z: np.ndarray, hole: np.ndarray | None, targets: np.ndarray, model: Model, search: Search,
@@ -120,13 +135,16 @@ def krige(xyz: np.ndarray, z: np.ndarray, hole: np.ndarray | None, targets: np.n
     bvar = block_variance(model, disc)
     T = search.transform()
     tree = cKDTree(xyz @ T.T)
-    k_query = min(len(z), search.max_samples * 4 if search.max_per_hole else search.max_samples + (1 if exclude_self else 0))
+    constrained = bool(search.max_per_hole or search.max_per_octant)
+    k_query = min(len(z), search.max_samples * (8 if search.max_per_octant else 4) if constrained
+                  else search.max_samples + (1 if exclude_self else 0))
     k_query = max(k_query, 1)
     nt = len(targets)
     out = {k: np.full(nt, np.nan) for k in ("estimate", "variance", "slope", "efficiency", "weight_sum", "mad", "md")}
     n_s = np.zeros(nt, dtype=np.int32)
     n_h = np.zeros(nt, dtype=np.int32)
     failed = 0
+    few_oct = 0
     dist, idx = tree.query(targets @ T.T, k=k_query, distance_upper_bound=1.0)
     if k_query == 1:
         dist, idx = dist[:, None], idx[:, None]
@@ -139,21 +157,34 @@ def krige(xyz: np.ndarray, z: np.ndarray, hole: np.ndarray | None, targets: np.n
         if exclude_self:
             keep = np.linalg.norm(xyz[cand] - targets[t], axis=1) > 1e-9
             cand, dd = cand[keep], dd[keep]
-        if search.max_per_hole:
-            sel, per = [], {}
-            for c_, d_ in zip(cand, dd):
+        octs = octants((xyz[cand] - targets[t]) @ T.T) if (search.max_per_octant or search.min_octants) else None
+        if constrained:
+            sel, per, per_o = [], {}, {}
+            for j, (c_, d_) in enumerate(zip(cand, dd)):
                 hh = hole[c_]
-                if per.get(hh, 0) < search.max_per_hole:
-                    per[hh] = per.get(hh, 0) + 1
-                    sel.append((c_, d_))
-                    if len(sel) == search.max_samples:
-                        break
-            cand = np.array([s[0] for s in sel], dtype=int)
-            dd = np.array([s[1] for s in sel])
+                if search.max_per_hole and per.get(hh, 0) >= search.max_per_hole:
+                    continue
+                if search.max_per_octant and per_o.get(octs[j], 0) >= search.max_per_octant:
+                    continue
+                per[hh] = per.get(hh, 0) + 1
+                if octs is not None:
+                    per_o[octs[j]] = per_o.get(octs[j], 0) + 1
+                sel.append(j)
+                if len(sel) == search.max_samples:
+                    break
+            sel_a = np.array(sel, dtype=int)
+            cand, dd = cand[sel_a], dd[sel_a]
+            if octs is not None:
+                octs = octs[sel_a]
         else:
             cand, dd = cand[: search.max_samples], dd[: search.max_samples]
+            if octs is not None:
+                octs = octs[: search.max_samples]
         n = len(cand)
         if n < search.min_samples:
+            continue
+        if search.min_octants and len(np.unique(octs)) < search.min_octants:
+            few_oct += 1
             continue
         P = xyz[cand]
         C = covariance(model, P[:, None, :] - P[None, :, :])
@@ -187,7 +218,13 @@ def krige(xyz: np.ndarray, z: np.ndarray, hole: np.ndarray | None, targets: np.n
     if progress:
         progress(1.0)
     return KrigeResult(out["estimate"], out["variance"], out["slope"], out["efficiency"], out["weight_sum"], n_s, n_h,
-                       out["mad"], out["md"], bvar, failed)
+                       out["mad"], out["md"], bvar, failed, few_oct)
+
+
+def octants(u: np.ndarray) -> np.ndarray:
+    """Octant index 0–7 of vectors in search-ellipsoid coordinates (bit k set when coordinate k ≥ 0)."""
+    u = np.atleast_2d(u)
+    return ((u[:, 0] >= 0).astype(int) | ((u[:, 1] >= 0).astype(int) << 1) | ((u[:, 2] >= 0).astype(int) << 2))
 
 
 def cross_validate(xyz, z, hole, model: Model, search: Search, method="ok", sk_mean=None, leave_hole_out: bool = False) -> dict:
