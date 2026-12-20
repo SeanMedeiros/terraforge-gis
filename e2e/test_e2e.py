@@ -2157,6 +2157,65 @@ def test_indicator_kriging_workflow(page: Page):
     page.keyboard.press("Escape")
 
 
+def test_cokriging_workflow(page: Page):
+    """Direct and cross variograms of Au and Cu, Goulard–Voltz fit, save, then co-kriging into a block model."""
+    import httpx
+
+    name = f"E2E co-kriging {int(time.time())}"
+    pid = _api_seed_assay_project(name)
+    c = httpx.Client(base_url=URL, timeout=120)
+    bh = next(d for d in c.get(f"/api/projects/{pid}/datasets").json() if d["kind"] == "boreholes")
+    job = c.post(f"/api/projects/{pid}/jobs", json={"operation": "borehole.composite", "inputs": {"boreholes": bh["id"]}, "parameters": {
+        "table": "assay", "output_table": "comp_4m", "fields": [{"name": "Au_ppm"}, {"name": "Cu_ppm"}], "length": 4}}).raise_for_status().json()
+    for _ in range(120):
+        if c.get(f"/api/jobs/{job['id']}").json()["status"] in ("succeeded", "failed"):
+            break
+        time.sleep(0.5)
+    open_app(page)
+    page.locator(".project-open", has_text=name).click()
+    expect(page.get_by_test_id("project-title")).to_contain_text(name)
+    page.get_by_test_id("menu-drillholes").click()
+    page.get_by_test_id("menu-bh-panel").click()
+    page.get_by_test_id("bh-coreg").click()
+    expect(page.get_by_test_id("coreg-table")).to_have_value("comp_4m")
+    page.get_by_test_id("coreg-f1").select_option("Au_ppm")
+    page.get_by_test_id("coreg-f2").select_option("Cu_ppm")
+    page.get_by_test_id("coreg-lag").fill("8")
+    page.get_by_test_id("coreg-compute").click()
+    expect(page.get_by_test_id("coreg-data")).to_contain_text("intervals with both", timeout=30000)
+    expect(page.get_by_test_id("coreg-plot-0,1-0")).to_be_visible()
+    for k, v in enumerate(("150", "150", "30")):
+        page.get_by_test_id(f"coreg-s0-r{k}").fill(v)
+    page.get_by_test_id("coreg-fit").click()
+    expect(page.get_by_test_id("coreg-fit-info")).to_contain_text("positive semi-definite", timeout=20000)
+    assert page.get_by_test_id("coreg-plot-0,1-0").locator("polyline").count() == 1  # the fitted cross model is drawn
+    shot(page, "21d_coregionalisation")
+    page.get_by_test_id("coreg-save").click()
+    expect(page.get_by_test_id("coreg-saved")).to_contain_text("v1", timeout=10000)
+    lm = [v for v in c.get(f"/api/projects/{pid}/variograms").json() if v["model"].get("kind") == "lmc"]
+    assert len(lm) == 1 and lm[0]["source"]["secondary_field"] == "Cu_ppm"
+    page.get_by_test_id("coreg-dialog").locator("button[aria-label='Close']").first.click()
+    # the variography dialog does not list the coregionalisation among single-variable models
+    page.get_by_test_id("bh-cok").click()
+    expect(page.get_by_test_id("cok-summary")).to_contain_text("Estimates Au_ppm", timeout=10000)
+    for i, v in enumerate(("50", "50", "20")):
+        page.get_by_test_id(f"cok-bs-{i}").fill(v)
+    page.get_by_test_id("cok-name").fill("Au CoK")
+    expect(page.get_by_test_id("cok-run")).to_be_enabled(timeout=10000)
+    page.get_by_test_id("cok-run").click()
+    card = page.get_by_test_id("bm-Au CoK")
+    expect(card.get_by_test_id("bm-stats")).to_contain_text("variance reduced by", timeout=120000)
+    card.get_by_test_id("bm-open-view").click()
+    expect(page.get_by_test_id("bm-count")).to_contain_text("blocks shown", timeout=20000)
+    page.get_by_test_id("bm-field").select_option("variance_reduction")
+    expect(page.get_by_test_id("bm-legend")).to_contain_text("Variance reduction from the secondary")
+    shot(page, "e6c_cokriging_block_model")
+    bm = next(d for d in c.get(f"/api/projects/{pid}/datasets").json() if d["kind"] == "block_model")
+    meta = bm["metadata"]["block_model"]
+    assert meta["cokriging"]["secondary_field"] == "Cu_ppm" and meta["method"] == "ock"
+    page.keyboard.press("Escape")
+
+
 def _synthetic_ogc_server():
     """A SYNTHETIC WMS + WFS on 127.0.0.1 (the desktop / single-user backend may reach local servers)."""
     import json as _json
@@ -2794,7 +2853,7 @@ def test_demo_project_and_tour(page: Page):
     assert st["state"] == "succeeded" and st["step"] == len(st["steps"])
 
     expects = {  # what each step must open (None: only layers change)
-        "map": None, "stereonet": "structural-panel", "drillholes": "bh-panel", "variogram": "vg-dialog", "declustering": "gs-dialog", "indicators": "ik-dialog",
+        "map": None, "stereonet": "structural-panel", "drillholes": "bh-panel", "variogram": "vg-dialog", "declustering": "gs-dialog", "indicators": "ik-dialog", "cokriging": "cok-dialog",
         "section": "section-viewer", "fence": "fence-viewer", "model3d": "gm-viewer", "magnetics": "geo-panel", "kriging": "geo-panel",
         "levelling": None, "gravity": None, "ert": "ert-viewer", "radiometrics": None, "seismic": "seis-viewer",
         "em": "em-viewer", "lidar": "pc-viewer", "layout": "layout-composer", "history": "layer-props",
@@ -2824,7 +2883,9 @@ def test_demo_project_and_tour(page: Page):
         shot(page, f"t2_tour_{sid}")
         if sid == "indicators":
             expect(page.get_by_test_id("ik-summary")).to_contain_text("3 thresholds", timeout=30000)
-        if target in ("vg-dialog", "gs-dialog", "ik-dialog", "section-viewer", "fence-viewer", "gm-viewer", "ert-viewer", "seis-viewer", "em-viewer", "pc-viewer",
+        if sid == "cokriging":
+            expect(page.get_by_test_id("cok-summary")).to_contain_text("Estimates Au_ppm", timeout=30000)
+        if target in ("vg-dialog", "gs-dialog", "ik-dialog", "cok-dialog", "section-viewer", "fence-viewer", "gm-viewer", "ert-viewer", "seis-viewer", "em-viewer", "pc-viewer",
                       "layout-composer", "layer-props"):
             # each window's own close button (some viewers keep Escape for their editing tools)
             page.get_by_test_id(target).locator("button[aria-label='Close'], button[title='Close']").first.click()

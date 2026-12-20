@@ -186,8 +186,10 @@ def _pairs(xyz: np.ndarray, max_dist: float, group: np.ndarray | None, mode: str
 
 
 def experimental(xyz: np.ndarray, z: np.ndarray, directions: list[Direction], lag: float, n_lags: int,
-                 lag_tol: float = 0.5, hole: np.ndarray | None = None, pairs: str = "all") -> list[dict]:
-    """Directional experimental variograms (see module docstring)."""
+                 lag_tol: float = 0.5, hole: np.ndarray | None = None, pairs: str = "all",
+                 z2: np.ndarray | None = None) -> list[dict]:
+    """Directional experimental variograms (see module docstring). With ``z2`` (values of a second variable at the
+    same points), the cross variogram γ12(h) = mean of (z_j − z_i)(z2_j − z2_i) / 2 over the pairs."""
     if lag <= 0 or n_lags < 1:
         raise ValueError("lag and n_lags must be positive")
     if not (0 < lag_tol <= 0.5 + 1e-12):
@@ -197,7 +199,7 @@ def experimental(xyz: np.ndarray, z: np.ndarray, directions: list[Direction], la
     i, j = _pairs(xyz, max_dist, hole, pairs)
     h = xyz[j] - xyz[i]
     dist = np.linalg.norm(h, axis=1)
-    sq = (z[j] - z[i]) ** 2
+    sq = (z[j] - z[i]) ** 2 if z2 is None else (z[j] - z[i]) * (np.asarray(z2, float)[j] - np.asarray(z2, float)[i])
     nz = dist > 1e-9
     h, dist, sq = h[nz], dist[nz], sq[nz]
     out = []

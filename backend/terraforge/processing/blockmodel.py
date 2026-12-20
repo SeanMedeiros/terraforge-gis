@@ -196,6 +196,8 @@ class BlockModelKrigeOp(Operation):
         src = vg.source
         if src.get("indicator_threshold") is not None:
             raise OperationValidationError("This is an indicator variogram: use “Block model by indicator kriging”")
+        if vg.model.get("kind") == "lmc":
+            raise OperationValidationError("This is a coregionalisation: use “Block model by co-kriging”")
         try:
             pd = load_points(db, bh, table=src["table"], field=src["field"], domain_table=src.get("domain_table"),
                              domain_field=src.get("domain_field"), domain_value=src.get("domain_value"), bdl=src.get("bdl", "half"),

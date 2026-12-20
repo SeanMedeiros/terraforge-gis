@@ -123,6 +123,8 @@ class BlockModelIKOp(Operation):
         warnings: list[str] = []
         src = vgs[0].source
         for vg in vgs:
+            if vg.model.get("kind") == "lmc":
+                raise OperationValidationError(f"{vg.name} is a coregionalisation, not a variogram")
             if vg.dataset_id is not None and vg.dataset_id != bh.id:
                 raise OperationValidationError(f"Variogram {vg.name} was computed on another borehole dataset")
             diff = [k for k in SAME_DATA if (vg.source.get(k) or None) != (src.get(k) or None)]

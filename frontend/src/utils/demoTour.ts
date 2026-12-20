@@ -94,6 +94,10 @@ export function buildTour(datasets: Dataset[], layers: LayerNode[], sections: Se
     'Indicator variograms of the gold composites at the median, the upper quartile and the ninth decile. Below the median the grades show no spatial structure at the 4 m spacing; the high grades do, with fitted ranges of about 40–70 m — the reason for one variogram per threshold (multiple-indicator kriging). The dialog would krige the proportion of each block above every threshold; it is not run here because the holes are 2 km apart.',
     ['d:Drillholes (synthetic)'],
     () => ({ panel: 'boreholes', dialog: { kind: 'bm-ik', payload: { datasetId: ds('Drillholes (synthetic)')!.id } } }));
+  add('cokriging', 'Coregionalisation and co-kriging',
+    'A linear model of coregionalisation of gold with copper: direct and cross variograms, with sills fitted so the model is always valid. Co-kriging then estimates gold from both. In these synthetic data the two metals were generated independently (correlation near 0), so the cross variogram scatters around zero and co-kriging cannot beat kriging — the dialog and the block model say so. It pays off when a correlated secondary is sampled more densely than the primary.',
+    ['d:Drillholes (synthetic)'],
+    () => ({ panel: 'boreholes', dialog: { kind: 'bm-cok', payload: { datasetId: ds('Drillholes (synthetic)')!.id } } }));
   add('section', 'Cross-section A–A′ with an interpretation',
     'Topography, the mapped units, drillholes projected onto the section, structural measurements at their apparent dips and geophysical profiles. The fault and the contact drawn below the surface are an interpretation (shown as such), each with the basis it was drawn from.',
     ['s:A–A′'],

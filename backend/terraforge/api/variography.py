@@ -297,6 +297,8 @@ def change_of_support(body: SupportIn, v: VariogramModel = Depends(get_variogram
     src = v.source
     if src.get("indicator_threshold") is not None:
         raise HTTPException(422, "This is an indicator variogram: the change of support needs the variogram of the grades")
+    if v.model.get("kind") == "lmc":
+        raise HTTPException(422, "This is a coregionalisation: the change of support needs a single-variable variogram")
     try:
         pd = load_points(db, ds, table=src["table"], field=src["field"], domain_table=src.get("domain_table"),
                          domain_field=src.get("domain_field"), domain_value=src.get("domain_value"),

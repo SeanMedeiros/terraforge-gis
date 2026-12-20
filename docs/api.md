@@ -236,6 +236,16 @@ State-changing cookie requests must come from the same origin.
     - inputs: `boreholes` and, optionally, `model` (a geomodel);
     - parameters: `{name, variogram_id, block_size[3], extent?[6], padding, units?, method (ok|sk), sk_mean?, decluster, decluster_cell?, search{ranges?[3], azimuth?, dip?, rake?, min_samples, max_samples, max_per_hole?, max_per_octant?, min_octants}, discretisation[3], cross_validation}`;
     - output: a `block_model` dataset; `metadata.block_model` holds the grid, statistics, cross-validation, warnings, the variogram version and the search.
+  - Coregionalisation (two variables of one interval table):
+    - `POST /api/datasets/{id}/boreholes/coregionalisation/experimental`, body `{table, field, secondary_field, domain_table?, domain_field?, domain_value?, bdl, negative_is_bdl, top_cut?, secondary_top_cut?, directions[…], lag?, n_lags, lag_tol, pairs}` → `{variograms{"0,0", "1,1", "0,1"}, variables, lag, data{primary, secondary, isotopic, correlation, covariance}}`. The cross variogram uses the intervals with both values; 422 when fewer than 3 have both or the two fields are the same.
+    - `POST /api/projects/{id}/coregionalisation/fit`, body `{variables[2], experimental{"0,0", "1,1", "0,1"}, structures[{type, ranges[3]}] (1–3), azimuth, dip, rake, nugget (bool), weights (pairs|pairs_h2|equal)}` → `{model{kind: "lmc", variables, nugget[2][2], structures[{type, ranges, sill[2][2]}], azimuth, dip, rake}, stats{iterations, lags_used, weighted_rmse, warnings}, correlation, curves}` (Goulard–Voltz; every matrix positive semi-definite).
+    - `POST /api/projects/{id}/coregionalisations`, body `{name, dataset_id, source (as the experimental body), model, experimental, fit?, notes}` → a saved version (stored with the variogram models: `model.kind` = "lmc", `source.kind` = "coregionalisation"). 422 when a matrix is not positive semi-definite or the variables are not `[field, secondary_field]`.
+  - Processing `blockmodel.cokrige`:
+    - inputs as `blockmodel.krige`;
+    - parameters `{name, coregionalisation_id, block_size[3], extent?, padding, units?, method (ock|sock), search{…}, secondary_max_samples (0–128), discretisation[3]}`;
+    - output fields: `estimate`, `cokriging_variance`, `ok_variance`, `variance_reduction`, `secondary_weight`, `n_samples`, `n_secondary`, `n_holes`, `mean_distance`, `in_domain`;
+    - `metadata.block_model.cokriging` holds `{secondary_field, secondary_unit, means, secondary_max_samples, correlation}`.
+    - `blockmodel.krige`, `blockmodel.ik` and the change of support refuse coregionalisations; `blockmodel.cokrige` refuses single-variable variograms.
   - Processing `blockmodel.ik` (indicator kriging):
     - inputs as `blockmodel.krige`;
     - parameters: `{name, variogram_ids[1..30], thresholds?, block_size[3], extent?, padding, units?, method (ok|sk), decluster, decluster_cell?, search{…}, discretisation[3]}`. One variogram per threshold (multiple-indicator), or one for all (median-indicator; `thresholds` then required). Without `thresholds`, they are taken from the indicator variograms;

@@ -22,4 +22,8 @@ describe('viewFields', () => {
       { name: 'in_domain', description: 'block in the estimation domain' }, { name: 'n_samples', description: 'number of samples used' }] });
     expect(f).toEqual([['estimate', 'E-type estimate'], ['p_above_1', 'Proportion of the block above 0.5 ppm'], ['n_samples', 'Number of samples used']]);
   });
+  it('lists a co-kriging model from its metadata', () => {
+    const f = viewFields({ ranges, cokriging: {}, fields: [{ name: 'estimate', description: 'co-kriged Au_ppm' }, { name: 'n_samples', description: 'number of primary samples used' }] });
+    expect(f).toEqual([['estimate', 'Co-kriged estimate'], ['n_samples', 'Number of primary samples used']]);
+  });
 });

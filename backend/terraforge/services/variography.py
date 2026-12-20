@@ -26,6 +26,7 @@ class PointData:
     counts: dict
     summary: dict
     length: np.ndarray | None = None  # interval length (m) of each sample
+    keys: list[tuple] | None = None  # (hole, from, to) of each sample — to match two variables of the same table
 
 
 def locate(db: Session, recs: list[tuple]) -> tuple[np.ndarray, np.ndarray, list[str]]:
@@ -72,7 +73,7 @@ def load_points(db: Session, ds: Dataset, *, table: str, field: str, domain_tabl
     xyz_all, ln_all, failed = locate(db, recs)
     names = sorted({r[0] for r in recs})
     index = {h: i for i, h in enumerate(names)}
-    pts, vals, hid, lens = [], [], [], []
+    pts, vals, hid, lens, keys = [], [], [], [], []
     capped = 0
     for k, (h, _f, _t, v, _d, _cid) in enumerate(recs):
         if not np.isfinite(xyz_all[k, 0]):
@@ -83,6 +84,7 @@ def load_points(db: Session, ds: Dataset, *, table: str, field: str, domain_tabl
         vals.append(v)
         hid.append(index[h])
         lens.append(ln_all[k])
+        keys.append((h, round(float(_f), 6), round(float(_t), 6)))
     if len(pts) < 3:
         raise StatsError("Fewer than 3 located values")
     z = np.array(vals, float)
@@ -91,7 +93,43 @@ def load_points(db: Session, ds: Dataset, *, table: str, field: str, domain_tabl
     summary = {"n": len(z), "mean": float(z.mean()), "variance": float(z.var()), "holes": len(set(hid)),
                "extent": {"min": xyz.min(axis=0).tolist(), "max": xyz.max(axis=0).tolist()},
                "unit": next((f_.get("unit") for f_ in tables[table].get("fields", []) if f_["name"] == field), None)}
-    return PointData(xyz, z, np.array(hid), names, counts, summary, np.array(lens, float))
+    return PointData(xyz, z, np.array(hid), names, counts, summary, np.array(lens, float), keys)
+
+
+@dataclass
+class PairData:
+    primary: PointData
+    secondary: PointData
+    iso1: np.ndarray  # indices (into primary / secondary) of the samples that have both values
+    iso2: np.ndarray
+    correlation: float | None
+
+
+def load_pair(db: Session, ds: Dataset, *, table: str, field: str, secondary_field: str, domain_table: str | None,
+              domain_field: str | None, domain_value: str | None, bdl: str = "half", negative_is_bdl: bool = True,
+              top_cut: float | None = None, secondary_top_cut: float | None = None) -> PairData:
+    """Two variables of one interval table: each with all its own values (heterotopic), and the intervals that have
+    both (isotopic) for cross variograms. The hole indices of the two are made consistent."""
+    if secondary_field == field:
+        raise StatsError("The secondary variable must differ from the primary")
+    kw = dict(table=table, domain_table=domain_table, domain_field=domain_field, domain_value=domain_value, bdl=bdl,
+              negative_is_bdl=negative_is_bdl)
+    p1 = load_points(db, ds, field=field, top_cut=top_cut, **kw)
+    p2 = load_points(db, ds, field=secondary_field, top_cut=secondary_top_cut, **kw)
+    names = sorted(set(p1.holes) | set(p2.holes))
+    idx = {h: i for i, h in enumerate(names)}
+    for p in (p1, p2):
+        p.hole = np.array([idx[p.holes[i]] for i in p.hole])
+        p.holes = names
+    where2 = {k: i for i, k in enumerate(p2.keys)}
+    iso1 = np.array([i for i, k in enumerate(p1.keys) if k in where2], dtype=int)
+    iso2 = np.array([where2[p1.keys[i]] for i in iso1], dtype=int)
+    corr = None
+    if len(iso1) >= 3:
+        a, b = p1.value[iso1], p2.value[iso2]
+        if a.std() > 0 and b.std() > 0:
+            corr = float(np.corrcoef(a, b)[0, 1])
+    return PairData(p1, p2, iso1, iso2, corr)
 
 
 def to_indicator(pd: PointData, threshold: float) -> PointData:

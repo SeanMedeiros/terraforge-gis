@@ -9,7 +9,7 @@
   - **Demo project**: build it (the first time) or open it. The demo is built from **synthetic** sample data by the
     server, running every import and processing step for real, so it takes a few minutes; a progress bar shows the
     current stage. **Rebuild** deletes the existing demo project and builds it again.
-- **Demo tour** (opens with the demo project; **Help ▸ Demo tour** reopens it): 20 steps, each with a short
+- **Demo tour** (opens with the demo project; **Help ▸ Demo tour** reopens it): 21 steps, each with a short
   explanation and a **Show me** button that turns on the right layers, zooms to them and opens the right panel or
   viewer (stereonet, drillholes, variography, cross-section, 3-D model, magnetics and kriging, levelling, gravity,
   resistivity/IP, radiometrics, seismic, electromagnetics, lidar, map layout, provenance). A step whose data are not in
@@ -294,6 +294,19 @@ See [scientific/drillholes.md](scientific/drillholes.md).
   - The proportions are of sample-size volumes within each block, not of mining blocks. Read the warning about the
     upper tail: with few thresholds the top class carries one global mean. See
     [scientific/kriging.md](scientific/kriging.md#indicator-kriging).
+- **Co-kriging**:
+  - *Coregionalisation…*: choose the table, the primary (the variable to estimate) and the secondary, and
+    optionally a domain and top-cuts, then *Compute*. Three plots appear per direction: each variable's variogram
+    and their cross variogram, with dashed lines at the variances and the covariance.
+  - Set the structures (or *Copy structures from* a saved variogram), then *Fit sills*. The table lists the sills
+    of each component and their correlation ("negligible" when a component holds under 1 % of a variable's sill).
+    The model is always valid. *Save* keeps it with your variograms, versioned.
+  - *Co-kriging…*: choose a saved coregionalisation, the blocks and the search, the number of secondary samples,
+    and *Ordinary* or *Standardised*. The panel shows by how much the secondary reduced the estimation variance on
+    average. *View* colours the blocks by that reduction, by the variance, or by the secondary weights.
+  - Co-kriging pays off when the secondary is sampled more densely than the primary. With both on the same
+    intervals the gain is small, and the panel warns. See
+    [scientific/kriging.md](scientific/kriging.md#coregionalisation-and-co-kriging).
 
 ## 14. Geological cross-sections
 

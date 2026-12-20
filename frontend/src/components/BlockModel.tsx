@@ -28,6 +28,7 @@ export type BlockModelMeta = {
   fields?: { name: string; description: string }[];
   indicator?: { variant: 'multiple' | 'median'; thresholds: number[]; global_cdf: number[]; class_means: number[];
     curve: { cutoff: number; fraction: number | null; volume: number; mean_above: number | null }[]; weights: string };
+  cokriging?: { secondary_field: string; secondary_unit: string | null; means: number[]; secondary_max_samples: number };
 };
 const bmMeta = (d: Dataset) => (d.metadata as { block_model?: BlockModelMeta }).block_model;
 const VIRIDIS = ['#440154', '#46327e', '#365c8d', '#277f8e', '#1fa187', '#4ac16d', '#a0da39', '#fde725'];
@@ -168,7 +169,11 @@ export function BlockModelList({ ds }: { ds: Dataset }) {
         const s = b.stats, cv = b.cross_validation;
         return (
           <div key={m.id} className="card small" style={{ padding: 8, marginBottom: 6 }} data-testid={`bm-${m.name}`}>
-            {b.indicator ? <>
+            {b.cokriging ? <>
+              <div><strong>{m.name}</strong> <span className="muted">· {b.method === 'sock' ? 'standardised' : 'ordinary'} co-kriging with {b.cokriging.secondary_field} · {b.variogram.name} v{b.variogram.version} · blocks {b.block_size.join(' × ')} m</span></div>
+              <div data-testid="bm-stats">{s.blocks_estimated.toLocaleString()} of {s.blocks_in_domain.toLocaleString()} blocks estimated · mean {fmtNum(s.estimate_mean ?? NaN, 4)} {b.unit ?? ''} (data {fmtNum(s.data_mean, 4)}, n = {s.data_n}; {b.cokriging.secondary_field} n = {(s as any).secondary_n})
+                · variance reduced by {fmtNum(100 * ((s as any).variance_reduction_mean ?? NaN), 2)} % on average by the secondary</div>
+            </> : b.indicator ? <>
               <div><strong>{m.name}</strong> <span className="muted">· {b.indicator.variant === 'median' ? 'median' : 'multiple'} indicator kriging ({b.method === 'ik_sk' ? 'simple' : 'ordinary'}) · {b.indicator.thresholds.length} thresholds · blocks {b.block_size.join(' × ')} m</span></div>
               <div data-testid="bm-stats">{s.blocks_estimated.toLocaleString()} of {s.blocks_in_domain.toLocaleString()} blocks estimated · E-type mean {fmtNum(s.estimate_mean ?? NaN, 4)} {b.unit ?? ''} (data {fmtNum(s.data_mean, 4)}, n = {s.data_n})
                 · order relations corrected in {((s as any).blocks_corrected ?? 0).toLocaleString()} blocks (mean {fmtNum((s as any).correction_mean ?? NaN, 2)})</div>

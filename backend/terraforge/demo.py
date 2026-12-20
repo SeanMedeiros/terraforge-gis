@@ -316,7 +316,7 @@ def build_demo(c, samples: Path, progress: Callable[[int, int, str], None] | Non
 
     step("Drillholes: 4 m composites and a fitted variogram")
     job("borehole.composite", {"boreholes": bh["id"]},
-        {"table": "assay", "output_table": "comp_4m", "fields": [{"name": "Au_ppm"}], "length": 4})
+        {"table": "assay", "output_table": "comp_4m", "fields": [{"name": "Au_ppm"}, {"name": "Cu_ppm"}], "length": 4})
     src = {"table": "comp_4m", "field": "Au_ppm"}
     # Lag = the composite length: the Au grades are correlated over about 20 m along the holes, so the structure is
     # only visible at short lags (at 25 m lags the variogram is already at the sill).
@@ -384,6 +384,25 @@ def build_demo(c, samples: Path, progress: Callable[[int, int, str], None] | Non
                       + "For multiple-indicator kriging; no block model is built: the holes are about 2 km apart.")}).raise_for_status()
         ind_log.append(f"{label} {t:g}: {'nugget only' if fixed else f'range {ri:.0f} m'}, {share:.0%} structured")
     log("Indicator variograms (Au): " + "; ".join(ind_log))
+
+    # Coregionalisation of Au with Cu. In these synthetic data the two are generated independently, so the cross
+    # variogram scatters around zero and co-kriging cannot improve on kriging: the demo shows the tool saying so.
+    csrc = {**src, "secondary_field": "Cu_ppm"}
+    cexp = c.post(f"/api/datasets/{bh['id']}/boreholes/coregionalisation/experimental", json={
+        **csrc, "directions": [{"azimuth": 0, "dip": 0, "angle_tol": 90, "label": "omnidirectional"}], "lag": 4,
+        "n_lags": 15}).raise_for_status().json()
+    cfit = c.post(f"/api/projects/{pid}/coregionalisation/fit", json={
+        "variables": cexp["variables"], "experimental": cexp["variograms"],
+        "structures": [{"type": "spherical", "ranges": [r0, r0, r0]}]}).raise_for_status().json()
+    rho = cexp["data"]["correlation"]
+    c.post(f"/api/projects/{pid}/coregionalisations", json={
+        "name": "Au with Cu, 4 m composites (coregionalisation)", "dataset_id": bh["id"], "source": csrc,
+        "model": cfit["model"], "experimental": cexp, "fit": {"stats": cfit["stats"], "correlation": cfit["correlation"]},
+        "notes": (f"Demo, SYNTHETIC data. Au and Cu are generated independently in these data: correlation {rho:.2f} "
+                  f"at the {cexp['data']['isotopic']} composites. Structure range fixed at {r0:.0f} m (the Au grade "
+                  "variogram); sills fitted by Goulard–Voltz. Co-kriging with this model adds almost nothing to kriging, "
+                  "which is the correct outcome for uncorrelated variables.")}).raise_for_status()
+    log(f"Coregionalisation Au–Cu: correlation {rho:.2f}, Goulard–Voltz in {cfit['stats']['iterations']} sweeps")
     sgs = c.get(f"/api/datasets/{sig_grid}").json()["metadata"]["stats"][0]
 
     step('Layers, styles and map view')

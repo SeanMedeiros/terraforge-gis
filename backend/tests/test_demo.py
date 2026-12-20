@@ -78,6 +78,10 @@ def test_demo_build_through_the_api(client):
     assert len(fence["ties"]) == 1 and len(fence["holes"]) >= 3
     assert p["state"]["layouts"][0]["name"] == "Geological map A3 (demo)"
     vgs = client.get(f"/api/projects/{pid}/variograms").json()
+    lmc = [v for v in vgs if v["model"].get("kind") == "lmc"]
+    assert len(lmc) == 1 and lmc[0]["source"]["secondary_field"] == "Cu_ppm" and "SYNTHETIC" in lmc[0]["notes"]
+    assert abs(lmc[0]["experimental"]["data"]["correlation"]) < 0.3  # generated independently, and stated
+    vgs = [v for v in vgs if v["model"].get("kind") != "lmc"]
     assert len(vgs) == 4
     vg = [v for v in vgs if v["source"].get("indicator_threshold") is None]
     assert "block model" in vg[0]["notes"] and "none is built" in vg[0]["notes"]  # says why

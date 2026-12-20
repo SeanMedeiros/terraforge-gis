@@ -148,7 +148,15 @@ export const api = {
     req<import('../components/Variography').MapResult>('POST', `/api/datasets/${datasetId}/boreholes/variogram/map`, body),
   vgFit: (projectId: string, body: Record<string, unknown>) =>
     req<import('../components/Variography').FitResult>('POST', `/api/projects/${projectId}/variograms/fit`, body),
-  vgList: (projectId: string) => req<import('../components/Variography').SavedModel[]>('GET', `/api/projects/${projectId}/variograms`),
+  /** Saved single-variable variograms (coregionalisations are listed by coregList). */
+  vgList: (projectId: string) => req<import('../components/Variography').SavedModel[]>('GET', `/api/projects/${projectId}/variograms`)
+    .then((l) => l.filter((v) => (v.model as { kind?: string }).kind !== 'lmc')),
+  coregList: (projectId: string) => req<import('../components/Variography').SavedModel[]>('GET', `/api/projects/${projectId}/variograms`)
+    .then((l) => l.filter((v) => (v.model as { kind?: string }).kind === 'lmc')),
+  coregExperimental: (datasetId: string, body: Record<string, unknown>) =>
+    req<import('../components/Coregionalisation').CoExperimental>('POST', `/api/datasets/${datasetId}/boreholes/coregionalisation/experimental`, body),
+  coregFit: (projectId: string, body: Record<string, unknown>) => req<any>('POST', `/api/projects/${projectId}/coregionalisation/fit`, body),
+  coregSave: (projectId: string, body: Record<string, unknown>) => req<import('../components/Variography').SavedModel>('POST', `/api/projects/${projectId}/coregionalisations`, body),
   vgSave: (projectId: string, body: Record<string, unknown>) => req<import('../components/Variography').SavedModel>('POST', `/api/projects/${projectId}/variograms`, body),
   vgVersions: (id: string) => req<import('../components/Variography').SavedModel[]>('GET', `/api/variograms/${id}/versions`),
   vgDelete: (id: string) => req<void>('DELETE', `/api/variograms/${id}`),

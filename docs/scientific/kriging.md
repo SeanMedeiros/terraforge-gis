@@ -192,18 +192,81 @@ processing operation `blockmodel.ik`.
     of support of the local distributions (no affine or indirect lognormal correction).
   - No indicator cross-validation; no soft (prior-probability) data; no indicator co-kriging.
 
+## Coregionalisation and co-kriging
+
+*Drillholes ▸ Coregionalisation…* models two variables of the same interval table together; *Drillholes ▸
+Co-kriging…* estimates the first (primary) from its own samples and those of the second (secondary). Code:
+`terraforge/geology/coreg.py`, the processing operation `blockmodel.cokrige`.
+
+- **Data.** Each variable keeps all its own samples (heterotopic data allowed); intervals with both values are
+  matched by hole, from and to. The direct variograms use every sample of each variable. The cross variogram uses
+  the intervals with both: γ12(h) is the mean of (z1_j − z1_i)(z2_j − z2_i) / 2 over the pairs. Below-detection
+  handling, domain and a top-cut per variable are as for single-variable variography.
+- **Linear model of coregionalisation.** Γ(h) = N·1[h ≠ 0] + Σ_s B_s g_s(h). The basic structures g_s (types,
+  ranges, rotation) are shared, and N and the B_s are 2 × 2 sill matrices. The model is valid exactly when every
+  matrix is positive semi-definite: |b12| ≤ √(b11 b22) in each component.
+- **Fit (Goulard & Voltz 1992).** The structures are fixed: typed in, or copied from a saved variogram. The sills
+  minimise Σ_k w_k ‖Γ̂(h_k) − Γ(h_k)‖²_F over the lags where all three variograms have a value, with weights by pairs
+  (default), pairs / h², or equal. Each matrix is updated in turn by weighted least squares and projected onto the
+  positive semi-definite cone (negative eigenvalues set to 0), until the sills stop changing. Because the weights
+  are common to the three entries, each update is the exact minimiser for that matrix, so the fitted model is always
+  valid. When a projection is active, the cross sill was limited by the direct ones, and a warning says so.
+- **Correlation per component.** b12 / √(b11 b22) for the nugget and each structure. The dialog shows "negligible"
+  when either variable has under 1 % of its sill in the component, because ±1 from a near-zero matrix means
+  nothing.
+- **Ordinary co-kriging.** Primary samples are searched as for kriging (ellipsoid, minimum, maximum, per hole,
+  octants). Secondary samples are searched in the same ellipsoid up to their own maximum, and their count is not a
+  condition for estimating. Covariances are averaged over the block discretisation.
+  - *Traditional* (`ock`): Σλ1 = 1 and Σλ2 = 0. The kriging solution (λ2 = 0) is feasible, so the co-kriging
+    variance never exceeds the ordinary-kriging variance with the same primary samples.
+  - *Standardised* (`sock`; Isaaks & Srivastava 1989, Goovaerts 1997 §6.2.2): the secondary is shifted to the
+    primary mean (z2 − m2 + m1, global means), with one constraint Σλ1 + Σλ2 = 1. This usually gives the secondary
+    more weight.
+- **Outputs:**
+  - `estimate`, `cokriging_variance`, `ok_variance` (ordinary kriging with the same primary samples);
+  - `variance_reduction` = 1 − co-kriging / kriging variance, and `secondary_weight` (sum of |λ2|, in the
+    secondary's units);
+  - `n_samples`, `n_secondary`, `n_holes`, `mean_distance`.
+- **When it helps.** Co-kriging improves on kriging when the secondary is correlated with the primary *and* adds
+  information where the primary is missing. When both are measured on the same intervals, the gain is small, and
+  nil for a proportional (intrinsic) model.
+  - On synthetic holes with 40 % nugget and a structure correlation of 0.8–0.95, the mean variance reduction was
+    0.3–1.4 % with co-located data, and 3–9 % with a secondary sampled three times as densely.
+  - A warning appears when the mean reduction is below 1 %, or the correlation of the two variables is below 0.2.
+  - In the demo and test data, Au and Cu are generated independently (correlation 0.06), so the coregionalisation
+    and the co-kriging say exactly that.
+- **Tests:**
+  - PSD projection on a hand-computed case.
+  - A noise-free experimental set computed from a known LMC is fitted back exactly, and inconsistent cross
+    variograms still give a valid model.
+  - The cross variogram of a variable with itself is its variogram (and with its negative, the negative).
+  - With zero cross-covariance, co-kriging equals ordinary kriging (estimates and variances).
+  - Without nugget, co-kriging is exact at the primary data.
+  - The co-kriging variance is never above the kriging variance.
+  - On fields simulated from a known LMC (Cholesky), both co-kriging methods lower the mean squared error against
+    the truth.
+- **Limitations:**
+  - Two variables; ordinary co-kriging only (no simple, collocated or indicator co-kriging).
+  - The structures' ranges are not fitted.
+  - The standardised variant uses the global (not declustered) means.
+  - No co-kriging cross-validation.
+
 ## Limitations
 
 - **Grid:** regular and non-rotated, with no sub-blocking. The domain is decided by the block centre.
 - **Domains:** hard domain boundaries come only from selecting one domain's samples (the variogram source) and from
   the unit restriction. There is no soft-boundary treatment.
 - **Not implemented:**
-  - kriging of multiple variables (co-kriging) or with external drift (indicator kriging is above);
+  - kriging with external drift (indicator kriging and co-kriging are above);
   - local change of support (uniform conditioning) and the information effect; the global change of support is
     above;
   - tonnage (no density model).
 
 ## References
+
+- Goulard, M., Voltz, M. (1992). Linear coregionalization model: tools for estimation and choice of cross-variogram matrix. *Mathematical Geology* 24(3), 269–286.
+- Wackernagel, H. (2003). *Multivariate Geostatistics*, 3rd ed. Springer.
+- Isaaks, E.H., Srivastava, R.M. (1989). *An Introduction to Applied Geostatistics*, ch. 17. Oxford University Press.
 
 - Journel, A.G. (1983). Nonparametric estimation of spatial distributions. *Mathematical Geology* 15(3), 445–468.
 - Goovaerts, P. (1997). *Geostatistics for Natural Resources Evaluation*, ch. 7. Oxford University Press.
