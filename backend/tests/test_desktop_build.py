@@ -327,3 +327,12 @@ def test_download_has_a_total_deadline(tmp_path):
         assert time.monotonic() - t0 < 4  # stopped by the deadline, not by the 10 s the server would take
     finally:
         srv.shutdown()
+
+
+def test_source_candidates_try_https_first():
+    """A plain-HTTP source URL is tried over HTTPS first (cairographics.org timed out over HTTP from the CI runner
+    on 2026-12-20 while HTTPS worked), then as given, then the mirrors, without duplicates."""
+    c = B.source_candidates("http://cairographics.org/releases/cairo-1.18.6.tar.xz", ["https://mirror.example/cairo.tar.xz"])
+    assert c == ["https://cairographics.org/releases/cairo-1.18.6.tar.xz", "http://cairographics.org/releases/cairo-1.18.6.tar.xz",
+                 "https://mirror.example/cairo.tar.xz"]
+    assert B.source_candidates("https://x.org/a.tgz", ["https://x.org/a.tgz"]) == ["https://x.org/a.tgz"]

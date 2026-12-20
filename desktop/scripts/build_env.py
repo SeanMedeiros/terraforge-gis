@@ -602,6 +602,20 @@ def _fetch_verified(urls: list[str], sha256: str | None, target: Path, retries: 
     raise SystemExit(f"No verified download of {target.name}:\n  " + "\n  ".join(problems))
 
 
+def source_candidates(url: str, mirrors: list[str] | None = None) -> list[str]:
+    """Download order for a source archive: the HTTPS form of a plain-HTTP URL first (some upstream servers answer
+    HTTP slowly or not at all from CI runners, while HTTPS works — cairographics.org, 2026-12-20), then the URL as
+    given, then the recipe's mirrors. The checksum is verified whichever URL serves the file."""
+    out = []
+    if url.startswith("http://"):
+        out.append("https://" + url[len("http://"):])
+    out.append(url)
+    for m in mirrors or []:
+        if m not in out:
+            out.append(m)
+    return out
+
+
 def download_copyleft_sources(rows: list[dict], dest: Path, cache: Path | None = None) -> list[dict]:
     """Download (and verify, where the recipe gives a checksum) the source archive of every component whose licence needs
     one; write dest/SOURCES.json. Entries that could not be fetched are recorded with "missing": true. Archives already
@@ -629,7 +643,7 @@ def download_copyleft_sources(rows: list[dict], dest: Path, cache: Path | None =
             if not target.exists():
                 print(f"Source of {r['name']} {r['version']} ({r['license']}): {url}")
                 try:
-                    _fetch_verified([url, *s_.get("mirrors", [])], s_.get("sha256"), target)
+                    _fetch_verified(source_candidates(url, s_.get("mirrors", [])), s_.get("sha256"), target)
                 except SystemExit as e:  # keep going: report every failure at the end
                     entry.setdefault("errors", []).append(str(e))
                     continue
