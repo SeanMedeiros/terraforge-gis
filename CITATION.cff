@@ -16,12 +16,15 @@ authors:
     family-names: "Medeiros Souza"
     affiliation: "Independent Researcher"
     orcid: "https://orcid.org/0009-0001-2853-1140"
-version: "0.47.0"
+version: "0.47.1"
 doi: "10.5281/zenodo.25308740"
 identifiers:
   - type: doi
     value: "10.5281/zenodo.25308740"
     description: "Concept DOI: all versions (resolves to the latest)"
+  - type: doi
+    value: "10.5281/zenodo.25451042"
+    description: "Version 0.47.0"
   - type: doi
     value: "10.5281/zenodo.25419774"
     description: "Version 0.46.0"

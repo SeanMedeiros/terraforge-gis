@@ -4,7 +4,7 @@
 
 **Open-source GIS for geology and geophysics.** A self-hosted web GIS (React + MapLibre, FastAPI + PostGIS + GDAL/PROJ) aimed at geological surveys, universities, consultancies and exploration teams.
 
-> Status: **v0.47 (latest release: [v0.47.0](https://github.com/SeanMedeiros/terraforge-gis/releases/tag/v0.47.0)) — GIS core (Phase 2) with OGC/STAC web services (WFS paging, authenticated services, vector tiles, WMTS on any tile grid), geological mapping, structural geology and map layouts (Phase 3), drillholes with downhole logs and editing, and geological cross-sections with fence diagrams in 3-D (Phase 4), magnetics with diurnal correction (including a distant base station), tie-line levelling, heading and lag corrections, micro-levelling, drape-to-level and level-to-drape continuation (equivalent sources) and IGRF-14, gravity (Earth tide, ocean loading, geoid model and indirect effect, marine and airborne Bouguer), resistivity/IP, radiometrics, 2-D seismic display and electromagnetics (Phase 5), 3-D implicit geological modelling (Phase 6), lidar point clouds and raster tools (Phase 7), and production readiness (Phase 8): multi-user accounts with private projects and roles, an audit log, verified Docker Compose deployment, and checksummed backup/restore.** See [CHECKLIST.md](CHECKLIST.md) for the honest, per-feature status.
+> Status: **v0.47 (latest release: [v0.47.1](https://github.com/SeanMedeiros/terraforge-gis/releases/tag/v0.47.1)) — GIS core (Phase 2) with OGC/STAC web services (WFS paging, authenticated services, vector tiles, WMTS on any tile grid), geological mapping, structural geology and map layouts (Phase 3), drillholes with downhole logs and editing, and geological cross-sections with fence diagrams in 3-D (Phase 4), magnetics with diurnal correction (including a distant base station), tie-line levelling, heading and lag corrections, micro-levelling, drape-to-level and level-to-drape continuation (equivalent sources) and IGRF-14, gravity (Earth tide, ocean loading, geoid model and indirect effect, marine and airborne Bouguer), resistivity/IP, radiometrics, 2-D seismic display and electromagnetics (Phase 5), 3-D implicit geological modelling (Phase 6), lidar point clouds and raster tools (Phase 7), and production readiness (Phase 8): multi-user accounts with private projects and roles, an audit log, verified Docker Compose deployment, and checksummed backup/restore.** See [CHECKLIST.md](CHECKLIST.md) for the honest, per-feature status.
 
 ![Demo project (synthetic data)](docs/img/demo-project.png)
 
@@ -249,7 +249,8 @@ The scientific tests check numbers, not just that code runs. Examples:
 If you use TerraForge GIS in your work, please cite it. Every release from 0.41.0 on is archived on Zenodo with its
 own DOI:
 - **all versions** (always resolves to the latest): [10.5281/zenodo.25308740](https://doi.org/10.5281/zenodo.25308740);
-- **each version** has its own, e.g. 0.46.0: [10.5281/zenodo.25419774](https://doi.org/10.5281/zenodo.25419774),
+- **each version** has its own, e.g. 0.47.0: [10.5281/zenodo.25451042](https://doi.org/10.5281/zenodo.25451042),
+  0.46.0: [10.5281/zenodo.25419774](https://doi.org/10.5281/zenodo.25419774),
   0.45.0: [10.5281/zenodo.25417128](https://doi.org/10.5281/zenodo.25417128),
   0.44.0: [10.5281/zenodo.25388198](https://doi.org/10.5281/zenodo.25388198),
   0.43.0: [10.5281/zenodo.25383908](https://doi.org/10.5281/zenodo.25383908),
@@ -260,8 +261,8 @@ own DOI:
 
 Citation metadata is in [CITATION.cff](CITATION.cff) (GitHub's "Cite this repository" button gives APA and BibTeX).
 
-> Medeiros Souza, S. C. TerraForge GIS (version 0.46.0) [Computer software]. Zenodo.
-> https://doi.org/10.5281/zenodo.25419774
+> Medeiros Souza, S. C. TerraForge GIS (version 0.47.0) [Computer software]. Zenodo.
+> https://doi.org/10.5281/zenodo.25451042
 
 ## License
 
