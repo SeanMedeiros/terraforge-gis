@@ -2216,6 +2216,58 @@ def test_cokriging_workflow(page: Page):
     page.keyboard.press("Escape")
 
 
+def test_bulk_edit_and_revert_workflow(page: Page):
+    """Replace a lithology code in every hole (preview, reason, apply), then undo it for one hole from the history."""
+    import httpx
+
+    name = f"E2E bulk edit {int(time.time())}"
+    pid = _api_seed_assay_project(name)
+    c = httpx.Client(base_url=URL, timeout=120)
+    bh = next(d for d in c.get(f"/api/projects/{pid}/datasets").json() if d["kind"] == "boreholes")
+
+    def lith(hole):
+        return [r["properties"].get("LITH") for r in c.get(f"/api/datasets/{bh['id']}/boreholes/holes/{hole}").json()["intervals"]["lithology"]]
+
+    before = lith("SYN-DH-01")
+    before2 = lith("SYN-DH-02")
+    assert "mica schist" in before
+    open_app(page)
+    page.locator(".project-open", has_text=name).click()
+    expect(page.get_by_test_id("project-title")).to_contain_text(name)
+    page.get_by_test_id("menu-drillholes").click()
+    page.get_by_test_id("menu-bh-panel").click()
+    page.get_by_test_id("bh-bulk").click()
+    page.get_by_test_id("bulk-table").select_option("lithology")
+    page.get_by_test_id("bulk-kind").select_option("replace")
+    page.get_by_test_id("bulk-field").select_option("LITH")
+    page.get_by_test_id("bulk-old").fill("mica schist")
+    page.get_by_test_id("bulk-value").fill("mica-schist")
+    page.get_by_test_id("bulk-preview").click()
+    expect(page.get_by_test_id("bulk-result")).to_contain_text("rows would change", timeout=20000)
+    expect(page.get_by_test_id("bulk-holes-table")).to_contain_text("SYN-DH-01")
+    expect(page.get_by_test_id("bulk-apply")).to_be_disabled()  # a reason is required
+    page.get_by_test_id("bulk-reason").fill("Codes harmonised with the logging dictionary")
+    shot(page, "e7_bulk_edit_preview")
+    page.get_by_test_id("bulk-apply").click()
+    expect(page.get_by_test_id("bulk-done")).to_contain_text("rows changed", timeout=60000)
+    after = lith("SYN-DH-01")
+    assert "mica schist" not in after and after.count("mica-schist") == before.count("mica schist")
+    page.get_by_test_id("bulk-dialog").locator("button[aria-label='Close']").first.click()
+    # undo it for one hole from the dataset's edit history
+    page.get_by_test_id("bh-history").click()
+    page.get_by_test_id("bhh-hole").select_option("SYN-DH-01")
+    page.get_by_test_id("bhh-undo-SYN-DH-01-1").click()
+    expect(page.get_by_test_id("bhh-confirm")).to_contain_text("revision 0")
+    page.get_by_test_id("bhh-reason").fill("Keep the original code in this hole")
+    page.get_by_test_id("bhh-revert").click()
+    expect(page.get_by_test_id("bhh-msg")).to_contain_text("back to revision 0", timeout=60000)
+    expect(page.get_by_test_id("bhh-table")).to_contain_text("Reverted to revision 0")
+    shot(page, "e7b_edit_history_revert")
+    assert lith("SYN-DH-01") == before
+    assert lith("SYN-DH-02") == ["mica-schist" if x == "mica schist" else x for x in before2]  # the other holes keep the bulk edit
+    page.keyboard.press("Escape")
+
+
 def _synthetic_ogc_server():
     """A SYNTHETIC WMS + WFS on 127.0.0.1 (the desktop / single-user backend may reach local servers)."""
     import json as _json

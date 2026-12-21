@@ -33,8 +33,26 @@ def _db():
     yield
 
 
+def _wait_for_jobs(timeout: float = 300.0) -> None:
+    """Let processing jobs submitted by the previous test finish: a job still reading or writing while the tables are
+    emptied can deadlock the TRUNCATE (seen once, 2026-12-21, after a test that submitted a job without waiting)."""
+    from terraforge.processing import jobs as J
+
+    r = J._runner
+    if r is None:
+        return
+    with r._lock:
+        futures = list(r._futures.values())
+    for f in futures:
+        try:
+            f.result(timeout=timeout)
+        except Exception:  # noqa: BLE001 — the job's own outcome is not this fixture's business
+            pass
+
+
 @pytest.fixture(autouse=True)
 def _clean():
+    _wait_for_jobs()
     with get_engine().begin() as c:
         c.execute(text("TRUNCATE features, feature_edits, datasets, processing_runs, projects, project_members, auth_sessions, users, audit_events CASCADE"))
     yield

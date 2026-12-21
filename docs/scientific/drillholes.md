@@ -150,6 +150,50 @@ Collars, surveys and interval tables can be corrected, holes added and holes del
 - **Validated**: filling SYN-DH-05's 40–45 m gap removes its gap warning. Removing SYN-DH-03's duplicate assay
   removes both overlap errors. Raising a collar by 2.35 m raises the whole trace by exactly 2.35 m.
 
+### Bulk edits
+
+*Bulk edit…* in the drillhole panel applies one rule to many holes (`borehole.bulk_edit`; code
+`terraforge/services/bhbulk.py`).
+- **Target**: the intervals of one table (not a derived one — edit its source and run the operation again), or the
+  collars; all holes or a list.
+- **Condition** (optional): a field and =, ≠, <, ≤, >, ≥, one of, empty, not empty. Numeric comparisons only
+  match numeric values.
+- **Actions**:
+  - *Replace* one value by another (exact match, e.g. a mistyped lithology code) or *set* a value.
+  - *Multiply* or *add* to a numeric field. Values that are not numbers are left alone and counted. *Multiply* can
+    also change the unit recorded for an interval field (ppb → ppm with factor 0.001).
+  - *Clear* a property; *delete* the matching intervals.
+- **Preview first.** The preview lists, per hole, the rows that would change, with an example, and the hole's
+  current revision. Applying needs those revisions back. If any hole changed after the preview, nothing is applied
+  (409).
+- **One transaction, one run.** Every changed hole gets a new revision, with the reason prefixed "Bulk edit:", and
+  is desurveyed, validated and redrawn as after a single edit.
+- **Validated**:
+  - a code replaced in every hole changes exactly the matching rows, in one run;
+  - scaling with a filter changes only the rows that match, and records the new unit;
+  - a collar offset raises the trace by the offset;
+  - an edit made after the preview blocks the whole bulk edit.
+
+### Reverting to an earlier revision
+
+*Edit history…* in the drillhole panel (or *Revert to an earlier revision…* in a hole's History tab) lists every
+edit, deleted holes included. *Undo from here* brings a hole back to its state before that edit (`POST
+…/holes/{hole_id}/revert`).
+- **How the state is rebuilt.** The state at revision r starts from the current one and undoes, newest first,
+  every later edit with its recorded "before":
+  - an update restores the parts it changed;
+  - a deletion restores the whole hole;
+  - a creation removes it.
+- **The history is kept.** The result is saved as a *new* edit (an update, a re-creation or a deletion) whose
+  reason starts with "Reverted to revision r". Only the parts that differ are written.
+- **Limits**: derived tables are not restored (they are marked stale, to be recomputed). Log curves deleted with
+  a hole cannot be restored; their number is reported.
+- **Validated**:
+  - after two edits, reverting to 0 gives back exactly the imported collar, surveys and intervals;
+  - a deleted hole reverted comes back identical, with its map features;
+  - a hole created in the app, reverted to 0, is deleted;
+  - an outdated base revision is refused.
+
 ## Compositing (`borehole.composite`)
 
 Composites regularise sample support before statistics, variography or estimation. They are written as a new

@@ -185,6 +185,7 @@ export function HoleEditor({ payload, onClose }: { payload: { datasetId: string;
             ))}</tbody>
           </table>
           {!hist.length && <p className="muted small">No corrections since import.</p>}
+          <button className="btn small" onClick={() => st.openDialog('bh-history', { datasetId: payload.datasetId, holeId: payload.holeId })} data-testid="he-revert-open">Revert to an earlier revision…</button>
         </div>
       )}
       {dirty.size > 0 && (

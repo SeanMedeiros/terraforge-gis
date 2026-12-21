@@ -8,6 +8,7 @@ import zipfile
 import pandas as pd
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -18,7 +19,7 @@ from ..services.boreholes import BoreholeImportIn, hole_detail, import_boreholes
 from ..services.crs_service import CRSError
 from ..services.importers import ImportErrorTF
 from ..services.storage import StorageError
-from ..services import bhedit
+from ..services import bhbulk, bhedit
 from ..services import welllogs as wl
 from .deps import get_dataset, get_project
 
@@ -112,6 +113,62 @@ def delete_hole(hole_id: str, reason: str = Query(..., min_length=3, max_length=
     except bhedit.ConflictError as exc:
         db.rollback()
         raise HTTPException(409, str(exc)) from exc
+
+
+@router.post("/api/datasets/{dataset_id}/boreholes/bulk-edit/preview")
+def bulk_preview(body: bhbulk.BulkIn, ds: Dataset = Depends(get_dataset), db: Session = Depends(get_db)):
+    """What a bulk edit would change (nothing is written): counts, per-hole rows and revisions, examples."""
+    _require(ds)
+    try:
+        return bhbulk.preview(db, ds, body)
+    except bhedit.EditError as exc:
+        db.rollback()
+        raise HTTPException(422, str(exc)) from exc
+
+
+@router.post("/api/datasets/{dataset_id}/boreholes/bulk-edit")
+def bulk_apply(body: bhbulk.BulkIn, ds: Dataset = Depends(get_dataset), db: Session = Depends(get_db)):
+    """Apply a bulk edit previewed before (``base_revisions`` from the preview; 409 if any hole changed since)."""
+    _require(ds)
+    try:
+        return bhbulk.apply(db, ds.project, ds, body)
+    except bhedit.ConflictError as exc:
+        db.rollback()
+        raise HTTPException(409, str(exc)) from exc
+    except bhedit.EditError as exc:
+        db.rollback()
+        raise HTTPException(422, str(exc)) from exc
+
+
+@router.get("/api/datasets/{dataset_id}/boreholes/holes/{hole_id}/revisions/{revision}")
+def hole_revision(hole_id: str, revision: int, ds: Dataset = Depends(get_dataset), db: Session = Depends(get_db)):
+    """The state of a hole at a revision (0 = as imported), rebuilt from the edit history; ``state`` null = no hole."""
+    _require(ds)
+    try:
+        state, cur, lost = bhbulk.state_at(db, ds, hole_id, revision)
+    except bhedit.EditError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return {"hole_id": hole_id, "revision": revision, "current_revision": cur, "state": state, "logs_not_restorable": lost}
+
+
+class RevertIn(BaseModel):
+    revision: int = Field(..., ge=0)
+    reason: str = Field(..., min_length=3, max_length=2000)
+    base_revision: int = Field(..., ge=0)
+
+
+@router.post("/api/datasets/{dataset_id}/boreholes/holes/{hole_id}/revert")
+def revert_hole(hole_id: str, body: RevertIn, ds: Dataset = Depends(get_dataset), db: Session = Depends(get_db)):
+    """Bring a hole back to an earlier revision, recorded as a new edit (the history is kept)."""
+    _require(ds)
+    try:
+        return bhbulk.revert(db, ds.project, ds, hole_id, body.revision, body.reason, body.base_revision)
+    except bhedit.ConflictError as exc:
+        db.rollback()
+        raise HTTPException(409, str(exc)) from exc
+    except bhedit.EditError as exc:
+        db.rollback()
+        raise HTTPException(422, str(exc)) from exc
 
 
 @router.get("/api/datasets/{dataset_id}/boreholes/edits")

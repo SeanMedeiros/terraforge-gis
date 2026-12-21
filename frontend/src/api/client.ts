@@ -185,6 +185,10 @@ export const api = {
   bhEditHole: (datasetId: string, holeId: string, body: unknown) => req<BhEditResult>('PATCH', `/api/datasets/${datasetId}/boreholes/holes/${encodeURIComponent(holeId)}`, body),
   bhCreateHole: (datasetId: string, body: unknown) => req<BhEditResult>('POST', `/api/datasets/${datasetId}/boreholes/holes`, body),
   bhDeleteHole: (datasetId: string, holeId: string, reason: string, baseRevision: number) => req<BhEditResult>('DELETE', `/api/datasets/${datasetId}/boreholes/holes/${encodeURIComponent(holeId)}${q({ reason, base_revision: baseRevision })}`),
+  bhBulkPreview: (datasetId: string, body: Record<string, unknown>) => req<any>('POST', `/api/datasets/${datasetId}/boreholes/bulk-edit/preview`, body),
+  bhBulkApply: (datasetId: string, body: Record<string, unknown>) => req<any>('POST', `/api/datasets/${datasetId}/boreholes/bulk-edit`, body),
+  bhRevert: (datasetId: string, holeId: string, body: { revision: number; reason: string; base_revision: number }) =>
+    req<BhEditResult & { reverted_to: number; logs_not_restored?: number }>('POST', `/api/datasets/${datasetId}/boreholes/holes/${encodeURIComponent(holeId)}/revert`, body),
   bhEdits: (datasetId: string, holeId?: string) => req<BhHistoryEntry[]>('GET', `/api/datasets/${datasetId}/boreholes/edits${q({ hole_id: holeId })}`),
   bhLogsInspect: (datasetId: string, uploadId: string) => req<{ files: LasInspectFile[]; errors: { path: string; error: string }[]; holes: string[] }>('GET', `/api/datasets/${datasetId}/boreholes/logs/inspect${q({ upload_id: uploadId })}`),
   bhLogsImport: (datasetId: string, uploadId: string, body: unknown) => req<LasImportResult>('POST', `/api/datasets/${datasetId}/boreholes/logs/import${q({ upload_id: uploadId })}`, body),

@@ -151,6 +151,17 @@ State-changing cookie requests must come from the same origin.
   - `POST /api/datasets/{id}/boreholes/holes` with body `{hole_id, reason, collar, surveys?, intervals?}`.
   - `DELETE /api/datasets/{id}/boreholes/holes/{hole_id}?reason=&base_revision=`.
   - `GET /api/datasets/{id}/boreholes/edits?hole_id=`: history with before/after states.
+  - `POST /api/datasets/{id}/boreholes/bulk-edit/preview`:
+    - body `{target (intervals|collars), table?, holes?[], where?{field, op (eq|ne|lt|le|gt|ge|in|empty|not_empty), value}, action{kind (set|replace|scale|offset|clear|delete), field?, value?, old?, factor?, unit?}}`;
+    - returns `{holes_checked, holes_changed, rows_matched, rows_changed, rows_deleted, rows_skipped_not_numeric, holes[{hole_id, revision, rows_changed, examples[{before, after}]}], base_revisions{hole: revision}}`; nothing is written.
+  - `POST /api/datasets/{id}/boreholes/bulk-edit`: the same body plus `reason` and the preview's `base_revisions`.
+    - 409 when any hole changed since the preview;
+    - returns `{…counts, run_id, holes[], updated_layers[], issues, data_status}`; one `borehole.bulk_edit` run, one history entry per hole.
+  - `GET /api/datasets/{id}/boreholes/holes/{hole_id}/revisions/{r}`: `{state, current_revision, logs_not_restorable}`. The state of the hole at revision r (0 = as imported) is rebuilt from the history; `state` is null when the hole did not exist.
+  - `POST /api/datasets/{id}/boreholes/holes/{hole_id}/revert` with body `{revision, reason, base_revision}`.
+    - Saves the state of that revision as a new edit (update, re-creation or deletion; only the differing parts are written).
+    - Returns the edit result plus `reverted_to` and `logs_not_restored?`.
+    - 409 on an outdated `base_revision`; 422 when the hole is already in that state.
 
 ## Geophysics
 - `GET /api/geophysics/methods`: implemented and planned methods.

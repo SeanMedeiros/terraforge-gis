@@ -1,6 +1,7 @@
 """Earth tide for relative gravity readings. Ephemerides: astropy built-in (offline). Survey data are SYNTHETIC."""
 
 import math
+import time
 
 import numpy as np
 import pytest
@@ -114,4 +115,11 @@ def test_tide_is_removed_from_relative_readings(client, project, tmp_path):
     no_date = client.post(f"/api/projects/{project['id']}/jobs", json={
         "operation": "gravity.reduce", "inputs": {"survey": ds["id"]}, "parameters": {"density": 2.67, "earth_tide": True}})
     assert no_date.status_code in (200, 201, 202)
+    # wait for the job: a job still running when the next test empties the tables can deadlock it
+    for _ in range(240):
+        if client.get(f"/api/jobs/{no_date.json()['id']}").json()["status"] in ("succeeded", "failed"):
+            break
+        time.sleep(0.25)
+    else:
+        raise AssertionError("gravity.reduce did not finish")
     assert math.isfinite(tinfo["range_mgal"][0])

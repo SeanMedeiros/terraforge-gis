@@ -225,6 +225,13 @@ The legend follows the visible layers and their current styles. See [map-layouts
    history). Change values in metres and dip positive downward, give a reason and save. The hole is desurveyed and
    validated again, and the map layers update. *Add hole…* in the panel creates a hole; *Delete hole…* removes one.
    The history keeps who changed what and why, and the original files remain unchanged.
+   - *Bulk edit…* changes many holes at once: choose the table (or the collars), optionally a condition (for
+     example `LITH = mica schist` or `Au_ppm ≥ 0.1`), and an action. Actions: replace a value, set, multiply (with
+     an optional new unit), add, clear, or delete the rows. *Preview* shows how many rows in which holes would
+     change, with an example. Give a reason and *Apply*. If someone edited one of those holes in between, nothing
+     is applied: preview again.
+   - *Edit history…* lists every edit of the dataset, including deleted holes. *Undo from here* brings a hole back
+     to its state before that edit, after you give a reason. The undo is itself recorded, so nothing is lost.
 10. **Compositing**: *Composite…* in the drillhole panel.
     - Choose the sample table, the fields (with an optional top-cut each) and the output table name.
     - Choose fixed length (with the residual rule) or one composite per domain. Optionally choose a domain table and
