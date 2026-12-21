@@ -79,7 +79,7 @@ export function buildTour(datasets: Dataset[], layers: LayerNode[], sections: Se
     ['l:Planar structures'],
     () => ({ active: 'Planar structures', panel: 'structural' }));
   add('drillholes', 'Drillholes, logs and assays',
-    'Seven inclined holes from collar, survey, lithology and assay tables, with validation of overlaps and gaps (some are deliberate). Open a hole to see its strip log with the downhole geophysical curves.',
+    'Seven inclined holes from collar, survey, lithology and assay tables, with validation of overlaps and gaps (some are deliberate). Open a hole to see its strip log with the downhole geophysical curves: DH-01, 03, 04 and 06 were imported from LAS 2.0 files, DH-02 from a LAS 3.0 file (log and core sections) and DH-05 from a DLIS file recorded in tenths of an inch from a rig floor 1.20 m above the collar.',
     ['d:Drillholes (synthetic)', 'l:Collars', 'l:Traces', 'l:Au (ppm), 2 m samples'],
     () => ({ show: ['Collars', 'Traces', 'Au (ppm), 2 m samples'], panel: 'boreholes' }));
   add('variogram', 'Variography of gold grades',

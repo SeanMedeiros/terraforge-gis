@@ -93,8 +93,8 @@ def test_reader_refusals(tmp_path):
     md, c, *_ = read_log(nounit, depth_unit="ft", depth_offset_m=0)
     assert md.tolist() == pytest.approx([0.3048, 0.6096, 0.9144]) and np.isnan(c["GR"][1])
     v3 = tmp_path / "v3.las"
-    v3.write_text("~VERSION\nVERS. 3.0 :\nWRAP. NO :\nDLM. SPACE :\n")
-    with pytest.raises(LasError, match="not supported"):
+    v3.write_text("~VERSION\nVERS. 3.0 :\nWRAP. NO :\nDLM. SPACE :\n")  # LAS 3.0 without any data section
+    with pytest.raises(LasError, match="no data sections"):
         read_log(v3, depth_unit=None, depth_offset_m=0)
     junk = tmp_path / "junk.las"
     junk.write_bytes(b"\x00\x01binary")
@@ -238,6 +238,8 @@ def test_duplicate_project_copies_logs(client, project, bh):
 
 def test_sample_truth_is_consistent():
     for name, t in TRUTH.items():
+        if "format" in t:  # LAS 3.0 / DLIS samples: tests/test_las3_dlis.py
+            continue
         s = inspect_las(SAMPLES / name)
         assert s.n_samples == t["samples"] and s.depth_unit == t["depth_unit"]
         assert "SYNTHETIC" in s.other

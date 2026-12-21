@@ -211,8 +211,11 @@ The legend follows the visible layers and their current styles. See [map-layouts
 6. *Identify* on a collar or interval segment offers a link to the hole's log.
 7. *ZIP* exports the canonical tables (metres, dip positive downward) and the desurveyed traces. It also includes
    the downhole logs and the edit history.
-8. **Downhole logs (LAS)**: *Drillholes ▸ Import downhole logs*, or *Import downhole logs (LAS)…* in the panel.
-   Choose the LAS files, then for each one:
+8. **Downhole logs (LAS / DLIS)**: *Drillholes ▸ Import downhole logs*, or *Import downhole logs (LAS / DLIS)…* in
+   the panel. Choose LAS (1.2, 2.0, 3.0) or DLIS files. A LAS 3.0 file with several data sections (e.g. log and core)
+   or a DLIS file with several frames gives one row per data set; rows that cannot be imported (a time-indexed frame,
+   a section without depth index) are greyed out with the reason. For a DLIS depth unit such as tenths of an inch,
+   the row also shows the depth range in metres. Then, for each row:
    - confirm the hole (a name match is suggested);
    - check the depth unit (it is chosen only if the file states none);
    - enter the **depth offset**: 0 when depths are measured from the collar, otherwise the height of the logging

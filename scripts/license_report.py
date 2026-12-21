@@ -116,6 +116,14 @@ Project license: **Apache-2.0** (see `docs/licensing.md` for the rationale and o
 
 {table(f)}
 
+## Test-only tools (installed by `pip install -e "backend[dev]"`; never installed with or distributed in the application)
+
+| Package | License | Used for |
+|---|---|---|
+| pytest, httpx, ruff | MIT / BSD-3-Clause / MIT | test runner, API client, linter |
+| dliswriter | MIT | writes DLIS (RP66 v1) files for the reader tests |
+| dlisio | LGPL-3.0 (bundles the LGPL-3.0 lfp library) | independent DLIS reader the application's own reader is compared against; not a runtime dependency, so the application carries no LGPL obligation from it |
+
 ## Items requiring manual review
 
 {chr(10).join(f"- {n} {v}: {lic}" for n, v, lic in review) if review else "None detected by the automatic classifier. (The classifier is a heuristic; licences were also reviewed manually for the direct dependencies.)"}

@@ -1,6 +1,6 @@
 [project]
 name = "terraforge-gis"
-version = "0.48.0"
+version = "0.49.0"
 description = "TerraForge GIS — open-source geoscience GIS backend"
 license = "Apache-2.0"
 requires-python = ">=3.11"
@@ -33,12 +33,14 @@ dependencies = [
   "python-multipart>=0.0.9",
   "httpx>=0.27",  # used by the bundled CLI scripts (demo seeding, backup checks)
   "pyamg>=5.2",  # algebraic multigrid preconditioner for large minimum-curvature grids (MIT)
-  "astropy>=6.1",
-  "cryptography>=42",  # Fernet encryption of saved web-service credentials (Apache-2.0 OR BSD-3-Clause)  # Moon and Sun positions for the gravity Earth tide, offline built-in ephemerides (BSD-3-Clause)
+  "astropy>=6.1",  # Moon and Sun positions for the gravity Earth tide, offline built-in ephemerides (BSD-3-Clause)
+  "cryptography>=42",  # Fernet encryption of saved web-service credentials (Apache-2.0 OR BSD-3-Clause)
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "httpx>=0.27", "ruff>=0.5"]
+# dlisio (LGPL-3.0) and dliswriter (MIT) are used ONLY by the tests, to write DLIS files and cross-check the
+# application's own RP66 v1 reader; neither is installed with or distributed in the application.
+dev = ["pytest>=8", "httpx>=0.27", "ruff>=0.5", "dlisio>=1.0.5", "dliswriter>=1.3"]
 
 [build-system]
 requires = ["setuptools>=69"]

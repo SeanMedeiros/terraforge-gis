@@ -8,7 +8,8 @@ import { Field, Modal, fmtNum } from './ui';
 
 interface Row { include: boolean; hole: string; offset: string; unit: '' | 'm' | 'ft' }
 
-/** Import LAS 1.2/2.0 downhole logs into a drillhole dataset. Depth unit and depth reference are explicit. */
+/** Import downhole logs (LAS 1.2/2.0/3.0, DLIS) into a drillhole dataset. One row per data set (a LAS 3.0 data section or
+ * a DLIS frame); depth unit and depth reference are explicit. */
 export function LasImportDialog({ payload, onClose }: { payload: { datasetId?: string } | null; onClose: () => void }) {
   const st = useStore();
   const sets = Object.values(st.datasets).filter((d) => d.kind === 'boreholes');
@@ -34,22 +35,23 @@ export function LasImportDialog({ payload, onClose }: { payload: { datasetId?: s
       const up = await api.upload([...list]);
       const r = await api.bhLogsInspect(ds.id, up.upload_id);
       setUploadId(up.upload_id); setFiles(r.files); setErrors(r.errors); setHoles(r.holes);
-      setRows(Object.fromEntries(r.files.map((f) => [f.path, { include: true, hole: f.suggested_hole ?? '', offset: '0', unit: '' }])));
+      setRows(Object.fromEntries(r.files.map((f) => [f.key, { include: f.importable, hole: f.suggested_hole ?? '', offset: '0', unit: '' }])));
     } catch (e) { setMsg((e as Error).message); } finally { setBusy(false); }
   };
 
-  const set = (path: string, patch: Partial<Row>) => setRows({ ...rows, [path]: { ...rows[path], ...patch } });
-  const chosen = files.filter((f) => rows[f.path]?.include);
+  const set = (key: string, patch: Partial<Row>) => setRows({ ...rows, [key]: { ...rows[key], ...patch } });
+  const label = (f: LasInspectFile) => (f.data_set ? `${f.file} [${f.data_set}]` : f.file);
+  const tid = (f: LasInspectFile) => (f.data_set ? `${f.file}#${f.data_set}` : f.file);
+  const chosen = files.filter((f) => f.importable && rows[f.key]?.include);
   const problems = chosen.flatMap((f) => {
-    const r = rows[f.path];
+    const r = rows[f.key];
     const out: string[] = [];
-    if (!r.hole) out.push(`${f.file}: choose the drillhole`);
-    if (!f.depth_unit && !r.unit) out.push(`${f.file}: the file states no depth unit — choose metres or feet`);
-    if (!Number.isFinite(Number(r.offset)) || r.offset.trim() === '') out.push(`${f.file}: depth offset must be a number`);
-    if (f.warnings.some((w) => w.includes('cannot be imported'))) out.push(`${f.file}: not a measured-depth log`);
+    if (!r.hole) out.push(`${label(f)}: choose the drillhole`);
+    if (!f.depth_unit && !r.unit) out.push(`${label(f)}: the file states no depth unit — choose metres or feet`);
+    if (!Number.isFinite(Number(r.offset)) || r.offset.trim() === '') out.push(`${label(f)}: depth offset must be a number`);
     return out;
   });
-  const dupHoles = chosen.map((f) => rows[f.path].hole).filter((h, i, a) => h && a.indexOf(h) !== i);
+  const dupHoles = chosen.map((f) => rows[f.key].hole).filter((h, i, a) => h && a.indexOf(h) !== i);
 
   const run = async () => {
     if (!ds || !uploadId) return;
@@ -57,7 +59,7 @@ export function LasImportDialog({ payload, onClose }: { payload: { datasetId?: s
     try {
       const r = await api.bhLogsImport(ds.id, uploadId, {
         log_set: logSet, replace,
-        files: chosen.map((f) => ({ path: f.path, hole_id: rows[f.path].hole, depth_offset_m: Number(rows[f.path].offset), depth_unit: rows[f.path].unit || null })),
+        files: chosen.map((f) => ({ path: f.path, data_set: f.data_set, hole_id: rows[f.key].hole, depth_offset_m: Number(rows[f.key].offset), depth_unit: rows[f.key].unit || null })),
       });
       setResult(r);
       await refreshDatasets();
@@ -66,11 +68,11 @@ export function LasImportDialog({ payload, onClose }: { payload: { datasetId?: s
   };
 
   return (
-    <Modal title="Import downhole logs (LAS)" onClose={onClose} width={1080} testId="las-import"
+    <Modal title="Import downhole logs (LAS / DLIS)" onClose={onClose} width={1080} testId="las-import"
       footer={result ? <button className="btn primary" onClick={onClose} data-testid="las-close">Close</button> : <>
         <button className="btn" onClick={onClose}>Cancel</button>
         <button className="btn primary" disabled={busy || !chosen.length || !!problems.length || !logSet} onClick={run} data-testid="las-do-import">
-          {busy ? <Loader2 size={14} className="spin" /> : null} Import {chosen.length} file(s)</button>
+          {busy ? <Loader2 size={14} className="spin" /> : null} Import {chosen.length} data set(s)</button>
       </>}>
       {!sets.length ? <p className="muted">Import a drillhole dataset first; logs are attached to its holes.</p> : (
         <>
@@ -81,10 +83,12 @@ export function LasImportDialog({ payload, onClose }: { payload: { datasetId?: s
             </Field>
             {existing.includes(logSet) && <label className="check warn-text"><input type="checkbox" checked={replace} onChange={(e) => setReplace(e.target.checked)} /> replace the existing set “{logSet}”</label>}
           </div>
-          <input ref={fileRef} type="file" multiple accept=".las,.LAS" hidden onChange={(e) => onFiles(e.target.files)} data-testid="las-file-input" />
-          <button className="btn" onClick={() => fileRef.current?.click()} disabled={busy}><FileUp size={14} /> Choose LAS files…</button>
+          <input ref={fileRef} type="file" multiple accept=".las,.LAS,.dlis,.DLIS" hidden onChange={(e) => onFiles(e.target.files)} data-testid="las-file-input" />
+          <button className="btn" onClick={() => fileRef.current?.click()} disabled={busy}><FileUp size={14} /> Choose LAS or DLIS files…</button>
           <p className="small muted">
-            LAS 1.2 and 2.0, indexed by measured depth. Stored depth = <strong>log depth − depth offset</strong>, in metres from the collar.
+            LAS 1.2, 2.0 and 3.0 (unwrapped) and DLIS (RP66 v1), indexed by measured depth; each LAS 3.0 data section and each DLIS frame is
+            a separate row. Text, date/time and array channels with more than 16 elements are skipped and listed.
+            Stored depth = <strong>log depth − depth offset</strong>, in metres from the collar.
             The offset is 0 when the logs are referenced to the collar; enter the height of the logging datum (e.g. rig floor) above the collar otherwise.
             Only the file’s NULL value is treated as missing data.
           </p>
@@ -93,33 +97,38 @@ export function LasImportDialog({ payload, onClose }: { payload: { datasetId?: s
               <table className="grid-table small" data-testid="las-files">
                 <thead><tr><th /><th>File / WELL</th><th>Curves</th><th>Depth</th><th>Drillhole</th><th>Depth offset (m)</th><th>Notes</th></tr></thead>
                 <tbody>{files.map((f) => {
-                  const r = rows[f.path];
+                  const r = rows[f.key];
+                  const k = tid(f);
                   const hint = f.depth_reference_hint;
                   const off = hint.datum_minus_ground_m;
                   return (
-                    <tr key={f.path} data-testid={`las-row-${f.file}`}>
-                      <td><input type="checkbox" checked={r.include} onChange={(e) => set(f.path, { include: e.target.checked })} /></td>
-                      <td><strong>{f.file}</strong><div className="muted">{f.well.WELL || '—'} · LAS {f.version}</div></td>
+                    <tr key={f.key} data-testid={`las-row-${k}`} className={f.importable ? undefined : 'muted'}>
+                      <td><input type="checkbox" checked={f.importable && r.include} disabled={!f.importable} onChange={(e) => set(f.key, { include: e.target.checked })} data-testid={`las-include-${k}`} /></td>
+                      <td><strong>{f.file}</strong>{f.data_set && <div data-testid={`las-set-${k}`}>{f.data_set_label}</div>}
+                        <div className="muted">{f.well.WELL || '—'} · {f.format === 'DLIS' ? `DLIS ${f.version}` : `LAS ${f.version}`}</div></td>
                       <td>{f.curves.map((c) => `${c.mnemonic}${c.unit ? ` (${c.unit})` : ''}`).join(', ')}</td>
                       <td className="nowrap">{fmtNum(f.start, 2)}–{fmtNum(f.stop, 2)}{' '}
-                        {f.depth_unit ? <span data-testid={`las-unit-${f.file}`}>{f.depth_unit}</span> : (
-                          <select value={r.unit} onChange={(e) => set(f.path, { unit: e.target.value as Row['unit'] })}>
+                        {f.depth_unit || !f.importable ? <span data-testid={`las-unit-${k}`}>{f.depth_unit ?? f.index.unit}</span> : (
+                          <select value={r.unit} onChange={(e) => set(f.key, { unit: e.target.value as Row['unit'] })}>
                             <option value="">unit?</option><option value="m">m</option><option value="ft">ft</option></select>)}
-                        <div className="muted">{f.samples} samples, step {fmtNum(f.step, 4)}</div></td>
-                      <td>
-                        <select value={r.hole} onChange={(e) => set(f.path, { hole: e.target.value })} data-testid={`las-hole-${f.file}`}>
+                        <div className="muted">{f.samples} samples{f.step != null ? `, step ${fmtNum(f.step, 4)}` : ', irregular step'}</div>
+                        {f.depth_factor && f.depth_unit !== 'm' && f.depth_unit !== 'ft' && f.start != null && f.stop != null && (
+                          <div className="muted" data-testid={`las-metres-${k}`}>= {fmtNum(f.start * f.depth_factor, 3)}–{fmtNum(f.stop * f.depth_factor, 3)} m before the offset</div>)}</td>
+                      {!f.importable ? <td colSpan={2} className="muted">—</td> : <><td>
+                        <select value={r.hole} onChange={(e) => set(f.key, { hole: e.target.value })} data-testid={`las-hole-${k}`}>
                           <option value="">— choose —</option>{holes.map((h) => <option key={h} value={h}>{h}</option>)}
                         </select>
                         <div className="muted">{f.suggested_hole ? `matched: ${f.match}` : 'no name match'}</div>
                       </td>
                       <td>
-                        <input type="number" step="0.01" value={r.offset} onChange={(e) => set(f.path, { offset: e.target.value })} style={{ width: 80 }} data-testid={`las-offset-${f.file}`} />
+                        <input type="number" step="0.01" value={r.offset} onChange={(e) => set(f.key, { offset: e.target.value })} style={{ width: 80 }} data-testid={`las-offset-${k}`} />
                         {hint.reference && <div className="muted">DREF: {hint.reference}</div>}
                         {off !== undefined && off !== 0 && Number(r.offset) !== off && (
                           <div className="warn-text">Header: datum {fmtNum(off, 3)} m above ground.{' '}
-                            <button className="btn small" onClick={() => set(f.path, { offset: String(off) })} data-testid={`las-use-hint-${f.file}`}>use {fmtNum(off, 3)} m</button></div>)}
-                      </td>
-                      <td className="small">{f.warnings.map((w) => <div key={w} className="warn-text">{w}</div>)}
+                            <button className="btn small" onClick={() => set(f.key, { offset: String(off) })} data-testid={`las-use-hint-${k}`}>use {fmtNum(off, 3)} m</button></div>)}
+                      </td></>}
+                      <td className="small">{f.refused && <div className="error-text" data-testid={`las-refused-${k}`}>Not importable: {f.refused}</div>}
+                        {f.warnings.map((w) => <div key={w} className="warn-text">{w}</div>)}
                         {f.other && <div className="muted" title={f.other}>{f.other.slice(0, 80)}{f.other.length > 80 ? '…' : ''}</div>}</td>
                     </tr>
                   );
@@ -128,7 +137,7 @@ export function LasImportDialog({ payload, onClose }: { payload: { datasetId?: s
             </div>
           )}
           {errors.map((e) => <p key={e.path} className="error-text small">{e.path}: {e.error}</p>)}
-          {!!dupHoles.length && <p className="warn-text small">Several files assigned to {[...new Set(dupHoles)].join(', ')}: their curves must have different mnemonics.</p>}
+          {!!dupHoles.length && <p className="warn-text small">Several data sets assigned to {[...new Set(dupHoles)].join(', ')}: their curves must have different mnemonics.</p>}
           {problems.map((p) => <p key={p} className="error-text small">{p}</p>)}
           {msg && <p className="error-text" data-testid="las-error">{msg}</p>}
           {result && (
@@ -136,7 +145,7 @@ export function LasImportDialog({ payload, onClose }: { payload: { datasetId?: s
               <h3>Imported into “{result.log_set}”</h3>
               <table className="grid-table small"><thead><tr><th>File</th><th>Hole</th><th>Curves</th><th>MD from collar (m)</th><th>Source unit / offset</th><th>Warnings</th></tr></thead>
                 <tbody>{result.files.map((f) => (
-                  <tr key={f.file}><td>{f.file}</td><td>{f.hole_id}</td><td>{f.curves.join(', ')}</td><td>{fmtNum(f.md_range_m[0], 2)}–{fmtNum(f.md_range_m[1], 2)}</td>
+                  <tr key={`${f.file}#${f.data_set ?? ''}`}><td>{f.file}{f.data_set ? ` [${f.data_set}]` : ''}</td><td>{f.hole_id}</td><td>{f.curves.join(', ')}</td><td>{fmtNum(f.md_range_m[0], 2)}–{fmtNum(f.md_range_m[1], 2)}</td>
                     <td>{f.depth_unit_source} / {fmtNum(f.depth_offset_m, 3)} m</td><td>{f.warnings.join(' ')}</td></tr>
                 ))}</tbody></table>
               <p className="small muted">Originals are kept with their SHA-256 and the import is recorded in the processing history.</p>

@@ -456,15 +456,17 @@ export interface BhHistoryEntry { id: number; hole_id: string; action: 'create' 
 
 export interface LasCurveInfo { mnemonic: string; unit: string; description: string; api_code: string; n_valid: number; min: number | null; max: number | null }
 export interface LasInspectFile {
+  /** path#data_set for LAS 3.0 data sections and DLIS frames */
+  key: string; data_set: string | null; data_set_label: string; format: 'LAS' | 'LAS3' | 'DLIS'; importable: boolean; refused: string | null;
   path: string; file: string; version: string; wrapped: boolean; well: Record<string, string>;
-  index: { mnemonic: string; unit: string }; depth_unit: 'm' | 'ft' | null; start: number | null; stop: number | null; step: number | null;
+  index: { mnemonic: string; unit: string }; depth_unit: string | null; /** metres per file depth unit */ depth_factor?: number | null; start: number | null; stop: number | null; step: number | null;
   null: number | null; samples: number; curves: LasCurveInfo[]; params: Record<string, { value: string; unit: string; descr: string }>;
   depth_reference_hint: { reference: string | null; datum_minus_ground_m?: number };
   suggested_hole: string | null; match: string; hole_total_depth: number | null; other: string; warnings: string[];
 }
 export interface LasImportResult {
   log_set: string; run_id: string;
-  files: { file: string; sha256: string; hole_id: string; depth_unit_source: string; depth_offset_m: number; samples: number; md_range_m: [number, number]; curves: string[]; warnings: string[] }[];
+  files: { file: string; data_set?: string | null; sha256: string; hole_id: string; depth_unit_source: string; depth_offset_m: number; samples: number; md_range_m: [number, number]; curves: string[]; warnings: string[] }[];
 }
 export interface BhCurve {
   id: number; log_set: string; mnemonic: string; unit: string; description: string; source_file: string; depth_offset_m: number | null;

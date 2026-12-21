@@ -1,6 +1,7 @@
-"""Import of LAS downhole logs into a borehole dataset, and access to the stored curves.
+"""Import of downhole logs (LAS 1.2/2.0/3.0, DLIS) into a borehole dataset, and access to the stored curves.
 
-Every LAS file is copied unchanged to ``datasets/<borehole dataset>/logs/<log set>/`` with its SHA-256; the import
+A file may hold several data sets (LAS 3.0 data sections, DLIS frames); each imported one is named in the request.
+Every file is copied unchanged to ``datasets/<borehole dataset>/logs/<log set>/`` with its SHA-256; the import
 is a recorded processing run (``import.las_logs``) whose parameters hold the per-file hole assignment, depth unit
 and depth offset, so the stored depths can always be traced back to the file.
 """
@@ -17,7 +18,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, insert, select
 from sqlalchemy.orm import Session
 
-from ..geology.welllogs import LasError, depth_offset_hint, inspect_las, match_hole, read_log
+from ..geology.welllogs import LasError, depth_offset_hint, inspect_file, match_hole, read_log
 from ..models import BoreholeCollar, BoreholeLog, Dataset, Project
 from .importers import ImportErrorTF, _dataset_dir
 from .inspect import upload_dir
@@ -35,6 +36,8 @@ class LasFileIn(BaseModel):
     depth_offset_m: float = Field(..., ge=-1000, le=1000)
     depth_unit: Literal["m", "ft"] | None = Field(None, description="Only when the file states no depth unit")
     curves: list[str] | None = Field(None, description="Subset of curve mnemonics (default: all)")
+    data_set: str | None = Field(None, max_length=200, description="LAS 3.0 data section or DLIS 'logical file:frame' "
+                                 "(needed when the file holds more than one importable data set)")
 
 
 class LasImportIn(BaseModel):
@@ -44,8 +47,11 @@ class LasImportIn(BaseModel):
     replace: bool = False
 
 
+LOG_SUFFIXES = (".las", ".dlis")
+
+
 def _las_files(d: Path) -> list[Path]:
-    return sorted(p for p in (d / "files").rglob("*") if p.is_file() and p.suffix.lower() == ".las")
+    return sorted(p for p in (d / "files").rglob("*") if p.is_file() and p.suffix.lower() in LOG_SUFFIXES)
 
 
 def inspect_upload(db: Session, ds: Dataset, upload_id: str) -> dict:
@@ -55,22 +61,27 @@ def inspect_upload(db: Session, ds: Dataset, upload_id: str) -> dict:
     for p in _las_files(d):
         rel = str(p.relative_to(d))
         try:
-            s = inspect_las(p)
+            sums = inspect_file(p)
         except LasError as exc:
             errors.append({"path": rel, "error": str(exc)})
             continue
-        hole, how = match_hole(s, list(holes))
-        out.append({
+        for s in sums:
+            hole, how = match_hole(s, list(holes))
+            out.append(_entry(rel, p, s, hole, how, holes))
+    if not out and not errors:
+        raise ImportErrorTF("The upload contains no .las or .dlis files")
+    return {"files": out, "errors": errors, "holes": sorted(holes)}
+
+
+def _entry(rel: str, p: Path, s, hole, how, holes) -> dict:
+    return {"key": f"{rel}#{s.data_set}" if s.data_set else rel, "data_set": s.data_set or None,
+            "data_set_label": s.data_set_label, "format": s.format, "importable": s.refused is None, "refused": s.refused,
             "path": rel, "file": p.name, "version": s.version, "wrapped": s.wrapped, "well": s.well,
-            "index": {"mnemonic": s.index_mnemonic, "unit": s.index_unit}, "depth_unit": s.depth_unit,
+            "index": {"mnemonic": s.index_mnemonic, "unit": s.index_unit}, "depth_unit": s.depth_unit, "depth_factor": s.depth_factor,
             "start": s.start, "stop": s.stop, "step": s.step, "null": s.null_value, "samples": s.n_samples,
             "curves": [c.__dict__ for c in s.curves], "params": s.params, "depth_reference_hint": depth_offset_hint(s),
             "suggested_hole": hole, "match": how, "hole_total_depth": holes.get(hole) if hole else None,
-            "other": s.other, "warnings": s.warnings,
-        })
-    if not out and not errors:
-        raise ImportErrorTF("The upload contains no .las files")
-    return {"files": out, "errors": errors, "holes": sorted(holes)}
+            "other": s.other, "warnings": s.warnings}
 
 
 def import_logs(db: Session, project: Project, ds: Dataset, upload_id: str, req: LasImportIn) -> dict:
@@ -82,9 +93,14 @@ def import_logs(db: Session, project: Project, ds: Dataset, upload_id: str, req:
     sets = dict(meta.get("logs", {}))
     if req.log_set in sets and not req.replace:
         raise ImportErrorTF(f"Log set {req.log_set!r} already exists; choose another name or replace it")
-    names = [safe_filename(Path(f.path).name) for f in req.files]
+    names = [(safe_filename(Path(f.path).name), f.data_set or "") for f in req.files]
     if len(set(names)) != len(names):
-        raise ImportErrorTF("Two files with the same name in one log set")
+        raise ImportErrorTF("The same file (and data set) twice in one log set")
+    by_name: dict[str, str] = {}
+    for f in req.files:  # one stored copy per file name: two different files with the same name are refused
+        n = safe_filename(Path(f.path).name)
+        if by_name.setdefault(n, f.path) != f.path:
+            raise ImportErrorTF(f"Two different files named {n} in one log set")
 
     parsed = []
     for f in req.files:
@@ -95,7 +111,7 @@ def import_logs(db: Session, project: Project, ds: Dataset, upload_id: str, req:
             raise ImportErrorTF(f"File not found in upload: {f.path}")
         try:
             md, curves, summary, warnings = read_log(p, depth_unit=f.depth_unit, depth_offset_m=f.depth_offset_m,
-                                                     curves=f.curves, extra_nulls=req.extra_nulls)
+                                                     curves=f.curves, extra_nulls=req.extra_nulls, data_set=f.data_set)
         except LasError as exc:
             raise ImportErrorTF(str(exc)) from exc
         td = collars[f.hole_id].total_depth
@@ -107,6 +123,14 @@ def import_logs(db: Session, project: Project, ds: Dataset, upload_id: str, req:
             warnings.append(f"Header suggests the depth datum is {hint['datum_minus_ground_m']:g} m above ground "
                             f"(reference {hint.get('reference') or '?'}); the stated offset is {f.depth_offset_m:g} m")
         parsed.append((f, p, md, curves, summary, warnings))
+    seen: dict[tuple[str, str], str] = {}
+    for f, p, _md, curves, summary, _w in parsed:
+        for mn in curves:
+            where = f"{p.name}{f' [{summary.data_set}]' if summary.data_set else ''}"
+            other = seen.setdefault((f.hole_id, mn[:64]), where)
+            if other != where:
+                raise ImportErrorTF(f"Curve {mn} of {f.hole_id} comes from both {other} and {where}; import them in separate log sets "
+                                    "or choose the curves")
 
     # ---- store (replacing the log set if requested)
     if req.log_set in sets:
@@ -118,9 +142,11 @@ def import_logs(db: Session, project: Project, ds: Dataset, upload_id: str, req:
     file_meta = []
     for f, p, md, curves, s, warnings in parsed:
         name = safe_filename(p.name)
-        shutil.copy2(p, dest / name)
+        if not (dest / name).exists():
+            shutil.copy2(p, dest / name)
         file_meta.append({
-            "file": name, "sha256": sha256_file(dest / name), "hole_id": f.hole_id,
+            "file": name, "sha256": sha256_file(dest / name), "hole_id": f.hole_id, "format": s.format,
+            "data_set": s.data_set or None,
             "depth_unit_source": s.depth_unit or f.depth_unit, "depth_offset_m": f.depth_offset_m,
             "index": s.index_mnemonic, "well": s.well.get("WELL", ""), "null": s.null_value, "samples": int(md.size),
             "md_range_m": [round(float(md[0]), 4), round(float(md[-1]), 4)], "curves": list(curves), "warnings": warnings,
@@ -128,10 +154,10 @@ def import_logs(db: Session, project: Project, ds: Dataset, upload_id: str, req:
     run = record_completed_run(
         db, project_id=project.id, operation="import.las_logs", operation_version="1.0",
         parameters={"upload_id": upload_id, "dataset_id": str(ds.id), **req.model_dump(),
-                    "files_stored": [{k: fm[k] for k in ("file", "sha256", "hole_id", "depth_unit_source", "depth_offset_m")} for fm in file_meta]},
+                    "files_stored": [{k: fm[k] for k in ("file", "data_set", "sha256", "hole_id", "depth_unit_source", "depth_offset_m")} for fm in file_meta]},
         inputs=[str(ds.id)], outputs=[str(ds.id)],
         warnings=[f"{fm['file']}: {w}" for fm in file_meta for w in fm["warnings"]],
-        message=f"Imported {sum(len(fm['curves']) for fm in file_meta)} curves from {len(file_meta)} LAS file(s) into log set {req.log_set}",
+        message=f"Imported {sum(len(fm['curves']) for fm in file_meta)} curves from {len(file_meta)} log data set(s) into log set {req.log_set}",
     )
     rows = []
     for (f, p, md, curves, s, _w), fm in zip(parsed, file_meta, strict=True):
@@ -140,9 +166,10 @@ def import_logs(db: Session, project: Project, ds: Dataset, upload_id: str, req:
             c = info[mn]
             rows.append({
                 "dataset_id": ds.id, "collar_id": collars[f.hole_id].id, "log_set": req.log_set, "mnemonic": mn[:64],
-                "unit": c.unit[:64], "description": c.description[:255], "depth": [float(x) for x in md],
+                "unit": (c.unit or "")[:64], "description": (c.description or "")[:255], "depth": [float(x) for x in md],
                 "value": [float(x) for x in v], "source_file": fm["file"], "run_id": run.id,
                 "properties": {"api_code": c.api_code, "depth_offset_m": f.depth_offset_m, "depth_unit_source": fm["depth_unit_source"],
+                               "format": s.format, "data_set": s.data_set or None,
                                "valid_samples": int(np.isfinite(v).sum())},
             })
     for i in range(0, len(rows), 200):

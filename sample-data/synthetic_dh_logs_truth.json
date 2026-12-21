@@ -35,6 +35,59 @@
       "logged_upward": false,
       "null_res_m": null,
       "samples": 2371
+    },
+    "synthetic_log_syn_dh_02_las3.las": {
+      "hole_id": "SYN-DH-02",
+      "format": "LAS 3.0",
+      "depth_unit": "m",
+      "depth_offset_m": 0.0,
+      "data_sets": {
+        "Log": {
+          "samples": 1771,
+          "curves": [
+            "GR",
+            "DEN",
+            "NMR[1]",
+            "NMR[2]"
+          ],
+          "skipped": [
+            "LITH (text)"
+          ]
+        },
+        "Core": {
+          "samples": 18,
+          "curves": [
+            "CPOR",
+            "CDEN"
+          ]
+        },
+        "Tops": {
+          "importable": false
+        }
+      }
+    },
+    "synthetic_log_syn_dh_05.dlis": {
+      "hole_id": "SYN-DH-05",
+      "format": "DLIS",
+      "depth_unit": "0.1 in",
+      "depth_offset_m": 1.2,
+      "data_sets": {
+        "1:MAIN": {
+          "samples": 2371,
+          "curves": [
+            "GR",
+            "RES",
+            "DEN",
+            "MAGSUS"
+          ],
+          "skipped": [
+            "IMG (32 values per sample)"
+          ]
+        },
+        "1:TENSION": {
+          "importable": false
+        }
+      }
     }
   }
 }

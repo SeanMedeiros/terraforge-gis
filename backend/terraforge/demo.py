@@ -117,6 +117,21 @@ def build_demo(c, samples: Path, progress: Callable[[int, int, str], None] | Non
     }).raise_for_status().json()
     log(f"Downhole logs: {sum(len(f['curves']) for f in lres['files'])} curves in {len(lres['files'])} holes (log set WL-synthetic)")
 
+    # The same kind of logs delivered as LAS 3.0 (DH-02: a log section and a core section; a tops section that is
+    # refused because it is not indexed by depth) and DLIS (DH-05: depth in 0.1 in from a rig floor 1.20 m above the
+    # collar; a time-indexed frame that is refused). Every importable data set is its own row with its own offset.
+    xup = c.post("/api/uploads", files=[("files", (p.name, p.read_bytes())) for p in
+                                        (samples / "synthetic_log_syn_dh_02_las3.las", samples / "synthetic_log_syn_dh_05.dlis")]).raise_for_status().json()
+    xinsp = c.get(f"/api/datasets/{bh['id']}/boreholes/logs/inspect", params={"upload_id": xup["upload_id"]}).raise_for_status().json()
+    xoff = {"SYN-DH-05": 1.20}
+    ok = [f for f in xinsp["files"] if f["importable"]]
+    xres = c.post(f"/api/datasets/{bh['id']}/boreholes/logs/import", params={"upload_id": xup["upload_id"]}, json={
+        "log_set": "WL-synthetic-LAS3-DLIS", "files": [{"path": f["path"], "data_set": f["data_set"], "hole_id": f["suggested_hole"],
+                                                        "depth_offset_m": xoff.get(f["suggested_hole"], 0.0)} for f in ok],
+    }).raise_for_status().json()
+    log(f"Downhole logs (LAS 3.0 / DLIS): {len(xres['files'])} data sets imported, "
+        f"{len(xinsp['files']) - len(ok)} refused (not depth-indexed)")
+
     step('Checking geological attributes')
     # Bind the geological attribute schemas (fields matched by name; reported, not assumed)
     for ds_, sid in ((struct, "builtin:structural_measurement"), (faults, "builtin:fault"), (units, "builtin:geological_unit")):

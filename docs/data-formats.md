@@ -34,11 +34,25 @@ Behaviour on import:
 
 Every vector export includes a `tf_fid` column (TerraForge feature id) so that features can be traced back.
 
-## Downhole logs: LAS 1.2 / 2.0 (CWLS log ASCII standard)
+## Downhole logs: LAS 1.2 / 2.0 / 3.0 (CWLS log ASCII standard) and DLIS (API RP66 v1)
 
-Read with lasio; wrapped files are supported. The index must be measured depth, in metres or feet. Depth reference,
-null values and hole assignment are handled as described in [scientific/drillholes.md](scientific/drillholes.md#downhole-logs-las-12--20).
+- **LAS 1.2 / 2.0**: read with lasio; wrapped files are supported.
+- **LAS 3.0**: read by TerraForge's own parser (`geology/las3.py`, after the CWLS LAS 3.0 specification). Every data
+  section (`~Log_Data`, `~Core_Data[2]` …, with its `_Definition`) is a separate data set; `DLM` SPACE, COMMA and TAB,
+  quoted strings and arrays (`NMR[1]`, `NMR[2]` …) are read. Text (`{S}`), date/time (`{D}`, `{T}`) and non-numeric
+  channels are skipped and listed. Wrapped LAS 3.0 (`WRAP YES`, which the specification forbids) is refused, as
+  is a row whose number of values differs from the number of channels.
+- **DLIS**: read by TerraForge's own RP66 v1 reader (`geology/dlis.py`, pure Python + NumPy): visible and logical
+  record structure, TIF-wrapped files, all 27 representation codes (including IBM and VAX floats), FILE-HEADER,
+  ORIGIN, PARAMETER, CHANNEL and FRAME sets. Every frame of every logical file is a data set
+  (`<logical file>:<frame>`). A frame is importable only when its index is `BOREHOLE-DEPTH` in a length unit
+  (m, cm, mm, ft, in, 0.1 in); time-indexed frames are listed and refused. Channels with more than 16 values per
+  sample (images, waveforms) are skipped and listed; smaller arrays become one curve per element. Encrypted
+  records are skipped and counted. The reader is checked against dlisio (LGPL, used only by the tests).
+
+The index must be measured depth. Depth reference, null values and hole assignment are handled as described in
+[scientific/drillholes.md](scientific/drillholes.md#downhole-logs-las-12--20--30-dlis).
 
 The `.las` extension is shared with the binary ASPRS lidar format; files are told apart by content (`LASF`
-signature vs. a `~V` section). LAS 3.0 and DLIS are not supported. Export writes canonical LAS 2.0 (DEPT = MD from
-the collar in metres, NULL −999.25).
+signature vs. a `~V` section). Export writes canonical LAS 2.0 (DEPT = MD from the collar in metres, NULL −999.25)
+whatever the original format; the original file is exported too.

@@ -131,6 +131,8 @@ def classify(path: Path) -> str:
         return "ert"
     if ext in SEGY_EXT:
         return "seismic"
+    if ext == ".dlis":  # RP66 v1 downhole logs (imported through a borehole dataset)
+        return "welllog"
     if ext in POINTCLOUD_EXT:
         # ".las" is both the ASPRS lidar format (binary, signature "LASF") and the CWLS log ASCII standard
         # for downhole logs (text starting with a "~V" section). Decide by content, not by extension.
@@ -282,12 +284,15 @@ def inspect_path(path: Path, layer: str | None = None) -> dict:
 
             res = inspect_pointcloud(path)
         elif kind == "welllog":
-            from ..geology.welllogs import inspect_las
+            from ..geology.welllogs import inspect_file
 
-            s = inspect_las(path)
-            res = {"kind": "welllog", "driver": f"LAS {s.version} (downhole log)", "well": s.well.get("WELL", ""),
+            sums = inspect_file(path)
+            s = next((x for x in sums if x.refused is None), sums[0])
+            kind_name = "DLIS (RP66 v1)" if s.format == "DLIS" else f"LAS {s.version}"
+            res = {"kind": "welllog", "driver": f"{kind_name} (downhole log)", "well": s.well.get("WELL", ""),
                    "curves": [c.mnemonic for c in s.curves], "depth_unit": s.depth_unit, "samples": s.n_samples,
-                   "note": "Downhole log: add it to a drillhole dataset with Drillholes → Import downhole logs (LAS)."}
+                   "data_sets": [{"id": x.data_set, "label": x.data_set_label, "importable": x.refused is None} for x in sums if x.data_set],
+                   "note": "Downhole log: add it to a drillhole dataset with Drillholes → Import downhole logs (LAS/DLIS)."}
         else:
             res = inspect_vector(path, layer)
     except (InspectionError, StorageError):

@@ -91,21 +91,24 @@ The `borehole.desurvey` run records the method, the sample step and the dogleg t
 
 These are ordinary vector datasets: styling, filtering, attribute table, identify (with a link to the strip log), export and layouts all work on them.
 
-## Downhole logs (LAS 1.2 / 2.0)
+## Downhole logs (LAS 1.2 / 2.0 / 3.0, DLIS)
 
 Wireline or slimline logs (gamma ray, resistivity, density, susceptibility …) are attached to holes of a drillhole
 dataset. Each curve is stored as measured depth from the collar (m) plus values, grouped in a named **log set**
-(one logging campaign). Reading uses lasio (MIT).
+(one logging campaign). LAS 1.2/2.0 is read with lasio (MIT); LAS 3.0 and DLIS by TerraForge's own readers
+(see [data-formats.md](../data-formats.md)). A LAS 3.0 file can hold several data sections and a DLIS file several
+frames: each is a **data set** with its own row in the import, its own hole and its own depth offset. A curve can
+come from only one data set per hole and log set.
 
 | Rule | Behaviour |
 |---|---|
-| Depth index | Must be measured depth (`DEPT`, `DEPTH`, `MD` …). TVD/elevation-indexed files are refused: they cannot be placed along a deviated hole without knowing how they were computed. |
-| Depth unit | Taken from the index curve (`M`, `F`, `FT` …). A file without a recognisable unit must have one chosen explicitly; a stated unit is never reinterpreted (refused). |
+| Depth index | Must be measured depth (`DEPT`, `DEPTH`, `MD` …; in DLIS, a frame with `INDEX-TYPE = BOREHOLE-DEPTH`). TVD/elevation-indexed files are refused: they cannot be placed along a deviated hole without knowing how they were computed. Time-indexed DLIS frames and LAS 3.0 sections without a depth index (e.g. tops) are listed as not importable. |
+| Depth unit | Taken from the index channel (`M`, `F`, `FT` …; DLIS also `cm`, `mm`, `in`, `0.1 in`). A file without a recognisable unit must have one chosen explicitly; a stated unit is never reinterpreted (refused). |
 | Depth reference | LAS depths are measured from the logging datum. Stored MD = log depth − **depth offset**. The offset is a required input per file: 0 when the datum is the collar, otherwise the datum height above the collar, e.g. a rig floor. `DREF`/`EDF`/`EKB`/`EGL` header values are shown as hints and a contradiction is flagged, but they are never applied automatically. |
 | Missing data | Only the header `NULL` value (plus values the user lists) and ±inf. Sentinels such as -999 are not assumed. |
 | Order | Logs recorded upward are sorted; repeated depths are dropped (first kept); samples above the collar are dropped; samples below total depth are kept and reported. Every such action is a warning. |
 | Hole matching | `WELL`/`UWI` matched to hole ids exactly, then after removing separators and case (`SYN DH 04` → `SYN-DH-04`). Only a suggestion: the user confirms each file. |
-| Provenance | Originals stored unchanged with their SHA-256. The import is a processing run (`import.las_logs`) whose parameters record hole, depth unit and offset per file. |
+| Provenance | Originals stored unchanged with their SHA-256. The import is a processing run (`import.las_logs`) whose parameters record format, data set, hole, depth unit and offset per data set. |
 
 **Validation**:
 - **Contact alignment.** On the synthetic logs, curve contacts (mid-value crossings of GR or density) coincide with the
@@ -118,6 +121,16 @@ dataset. Each curve is stored as measured depth from the collar (m) plus values,
   | SYN-DH-06 | rig-floor datum with offset 0.80 m | 4 | 0.10 m |
 
   The same DH-06 file imported with offset 0 is wrong by 0.74–0.78 m, which the test detects.
+- **LAS 3.0 and DLIS.** The generator writes the same kind of synthetic logs for SYN-DH-02 as LAS 3.0 (comma
+  delimited; a log section with a two-element array and a text channel, a core section, a tops section) and for
+  SYN-DH-05 as DLIS (depth as float32 in tenths of an inch from a rig floor 1.20 m above the collar; a time-indexed
+  frame; a 32-element image channel). After import every sample lies at the depth at which it was generated
+  (within 10⁻⁴ m, the float32 resolution), and the curve contacts fall within 0.04–0.08 m (DH-02, 4 contacts) and
+  0.04–0.17 m (DH-05, 4 contacts; the 0.17 m case is a contact blurred by the 5 % noise) of the lithology contacts.
+  The DLIS file imported with offset 0 is wrong by more than 1 m, which the test detects.
+- **DLIS reader.** On files written by dliswriter (two logical files; int8–uint32, float32/64 channels; a
+  three-element array channel; a TIF-wrapped copy) the frames, channels, units, representation codes and every
+  value equal dlisio's. The IBM, VAX and FSHORT conversions are checked against worked bit patterns.
 - **Null interval.** SYN-DH-03's RES null interval is read as exactly 60.0–62.5 m.
 
 **Display and export**:
@@ -268,12 +281,16 @@ References:
   - the top-cut value is the user's choice (no automatic outlier or decile analysis);
   - composites are not recomputed automatically after edits (holes are flagged stale);
   - categorical fields other than the domain are not carried into composites.
-- **LAS**:
-  - LAS 3.0 and DLIS are not supported;
+- **Logs**:
   - only measured-depth logs can be imported;
-  - logs are not resampled on import (they are stored at their own sampling).
-- **Editing** works hole by hole: no bulk find-and-replace, and no reversion to an earlier revision other than
-  editing back. The history holds the values needed to do so.
+  - logs are not resampled on import (they are stored at their own sampling);
+  - LAS 3.0: wrapped files, and the `~Parameter`/`_Parameter` sections' use as zones, are not supported;
+    text and date/time channels are skipped;
+  - DLIS: only RP66 version 1 (version 2 files are refused); channels with more than 16 values per sample
+    (images, waveforms) are skipped; encrypted records are skipped; DLIS export is not offered (logs are exported
+    as LAS 2.0 plus the original file).
+- **Editing**: bulk edits and reverting a hole are available (see *Editing after import*); a revert does not
+  restore downhole logs.
 
 ## Sample data
 

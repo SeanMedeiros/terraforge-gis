@@ -13,6 +13,7 @@ Usage: python scripts/make_sample_data.py [output_dir]
 
 from __future__ import annotations
 
+import io
 import json
 import math
 import sys
@@ -217,6 +218,35 @@ _PETRO = {
 }
 
 
+def _log_profile(hid: str, collars, lith, assay):
+    """Deterministic petrophysical profile of a hole (no random numbers): measured depths every 0.1 m from 1 m
+    below the collar to 2 m above total depth, the rock properties of the logged lithology (gold zones: lower
+    resistivity, higher density and susceptibility), and the Gaussian tool response (sigma 0.25 m)."""
+    td = float(collars.loc[hid, "MAX_DEPTH"])
+    md = np.round(np.arange(1.0, td - 2.0 + 1e-9, 0.1), 3)
+    props = np.zeros((md.size, 4))
+    li = lith[lith.HOLE_ID == hid].sort_values("FROM")
+    last = "soil"
+    for k, m in enumerate(md):
+        row = li[(li.FROM <= m) & (li.TO > m)]
+        last = row.LITH.iloc[0] if len(row) else last  # unlogged gaps keep the previous rock
+        props[k] = _PETRO[last]
+    a = assay[(assay.HOLE_ID == hid) & (assay.Au_ppm > 0.5)]
+    for _, r in a.iterrows():
+        sel = (md >= r.FROM) & (md < r.TO)
+        props[sel, 1] *= 0.08
+        props[sel, 2] += 0.15
+        props[sel, 3] += 5.0
+    kern = np.exp(-0.5 * (np.arange(-10, 11) * 0.1 / 0.25) ** 2)
+    kern /= kern.sum()
+
+    def smooth(v):
+        pad = np.pad(v, 10, mode="edge")
+        return np.convolve(pad, kern, mode="same")[10:-10]
+
+    return md, props, smooth
+
+
 def drillhole_logs(out: Path) -> None:
     """SYNTHETIC LAS 2.0 downhole logs for four of the synthetic drillholes.
 
@@ -245,29 +275,7 @@ def drillhole_logs(out: Path) -> None:
         "SYN-DH-06": {"well": "SYN_DH_06", "unit": "m", "offset": 0.80, "upward": False, "dref": "RF"},
     }
     for hid, sp in specs.items():
-        td = float(collars.loc[hid, "MAX_DEPTH"])
-        md = np.round(np.arange(1.0, td - 2.0 + 1e-9, 0.1), 3)
-        props = np.zeros((md.size, 4))
-        li = lith[lith.HOLE_ID == hid].sort_values("FROM")
-        last = "soil"
-        for k, m in enumerate(md):
-            row = li[(li.FROM <= m) & (li.TO > m)]
-            last = row.LITH.iloc[0] if len(row) else last  # unlogged gaps keep the previous rock
-            props[k] = _PETRO[last]
-        a = assay[(assay.HOLE_ID == hid) & (assay.Au_ppm > 0.5)]
-        for _, r in a.iterrows():
-            sel = (md >= r.FROM) & (md < r.TO)
-            props[sel, 1] *= 0.08
-            props[sel, 2] += 0.15
-            props[sel, 3] += 5.0
-        # tool response: Gaussian, sigma 0.25 m (resistivity smoothed in log space)
-        kern = np.exp(-0.5 * (np.arange(-10, 11) * 0.1 / 0.25) ** 2)
-        kern /= kern.sum()
-
-        def smooth(v):
-            pad = np.pad(v, 10, mode="edge")
-            return np.convolve(pad, kern, mode="same")[10:-10]
-
+        md, props, smooth = _log_profile(hid, collars, lith, assay)
         gr = smooth(props[:, 0]) * (1 + rng.normal(0, 0.05, md.size))
         res = 10 ** (smooth(np.log10(props[:, 1])) + rng.normal(0, 0.02, md.size))
         den = smooth(props[:, 2]) + rng.normal(0, 0.01, md.size)
@@ -307,6 +315,116 @@ def drillhole_logs(out: Path) -> None:
         truth["files"][name] = {"hole_id": hid, "depth_unit": sp["unit"], "depth_offset_m": sp["offset"],
                                 "logged_upward": sp["upward"], "null_res_m": sp.get("null_res"), "samples": int(md.size)}
     (out / "synthetic_dh_logs_truth.json").write_text(json.dumps(truth, indent=2))
+
+
+def drillhole_logs_las3_dlis(out: Path) -> None:
+    """SYNTHETIC downhole logs of SYN-DH-02 as LAS 3.0 and of SYN-DH-05 as DLIS (RP66 v1), from the same
+    petrophysical profile as the LAS 2.0 samples (see drillhole_logs).
+
+    synthetic_log_syn_dh_02_las3.las — LAS 3.0, comma-delimited:
+      ~Log data set: DEPT (m), GR, DEN, a two-element array NMR[1..2], and a text channel LITH (skipped on import);
+      ~Core data set: core porosity/density every ~10 m (depth-indexed: importable as its own data set);
+      ~Tops data set: formation tops (text first channel: listed, not importable). DATE holds a time with a colon.
+    synthetic_log_syn_dh_05.dlis — DLIS written with dliswriter (MIT):
+      frame MAIN indexed by BOREHOLE-DEPTH in units of 0.1 in, recorded from a rig floor 1.20 m above the collar
+      (EDF/EGL parameters state it); GR, RES, DEN, MAGSUS and a 32-element image channel (skipped on import);
+      frame TENSION indexed by TIME (listed, not importable).
+    Their truth is added to synthetic_dh_logs_truth.json.
+    """
+    import csv as _csv
+
+    from dliswriter import DLISFile
+
+    rng = np.random.default_rng(SEED + 37)
+    collars = pd.read_csv(out / "synthetic_dh_collar.csv").set_index("HOLE_ID")
+    lith = pd.read_csv(out / "synthetic_dh_lithology.csv")
+    assay = pd.read_csv(out / "synthetic_dh_assay.csv")
+    truth_path = out / "synthetic_dh_logs_truth.json"
+    truth = json.loads(truth_path.read_text())
+
+    # ---- SYN-DH-02, LAS 3.0
+    hid = "SYN-DH-02"
+    md, props, smooth = _log_profile(hid, collars, lith, assay)
+    gr = smooth(props[:, 0]) * (1 + rng.normal(0, 0.05, md.size))
+    den = smooth(props[:, 2]) + rng.normal(0, 0.01, md.size)
+    t2a, t2b = 3.0 + 0.4 * rng.normal(size=md.size), 30.0 + 4 * rng.normal(size=md.size)
+    li = lith[lith.HOLE_ID == hid].sort_values("FROM")
+    code = []
+    for m in md:
+        row = li[(li.FROM <= m) & (li.TO > m)]
+        code.append(row.LITH.iloc[0] if len(row) else "")
+    lines = ["# SYNTHETIC DATA generated by scripts/make_sample_data.py. These are NOT real measurements.",
+             "~Version", "VERS.                 3.0 : CWLS LAS 3.0", "WRAP.                  NO : One line per depth step",
+             "DLM .               COMMA : Comma-delimited data",
+             "~Well", f"STRT.M {md[0]:.3f} : First index value", f"STOP.M {md[-1]:.3f} : Last index value",
+             "STEP.M 0.1 : Step", "NULL. -999.25 : Null value", "WELL. SYN-DH-02 : Well name",
+             "COMP. TerraForge GIS synthetic data : Company", "SRVC. SYNTHETIC - not a real logging service : Service company",
+             "FLD . Synthetic block, UTM 23S : Field", "DATE. 2026-11-25 10:30 : Logging date and time",
+             "UWI . SYN-DH-02 : Unique well identifier",
+             "~Log_Parameter", "RUNS.   1 : Run number {I}", "BHT .DEGC 31.5 : Bottom hole temperature {F}",
+             "~Log_Definition", "DEPT .M : Measured depth {F}", "GR   .API : Natural gamma ray {F}",
+             "DEN  .G/C3 : Bulk density {F}", "NMR[1] .ms : NMR T2 bin 1 {F}", "NMR[2] .ms : NMR T2 bin 2 {F}",
+             "LITH . : Logged lithology {S}",
+             "~Log_Data | Log_Definition"]
+    buf = io.StringIO()
+    w = _csv.writer(buf, lineterminator="\n")
+    for k, m in enumerate(md):
+        w.writerow([f"{m:.3f}", f"{gr[k]:.2f}", f"{den[k]:.3f}", f"{t2a[k]:.3f}", f"{t2b[k]:.2f}", code[k]])
+    lines += buf.getvalue().rstrip("\n").split("\n")
+    core_md = md[::100]
+    lines += ["~Core_Definition", "CORT .M : Core sample depth {F}", "CPOR .% : Core porosity {F}", "CDEN .G/C3 : Core grain density {F}",
+              "~Core_Data | Core_Definition"]
+    for m in core_md:
+        k = int(round((m - md[0]) / 0.1))
+        lines.append(f"{m:.2f},{max(0.5, 3 + rng.normal(0, 1)):.1f},{den[k] + 0.02:.3f}")
+    tops = li.groupby((li.LITH != li.LITH.shift()).cumsum()).first()
+    lines += ["~Tops_Definition", "TOPN . : Formation top {S}", "TOPT .M : Top depth {F}", "~Tops_Data | Tops_Definition"]
+    lines += [f'"{r.LITH}",{r.FROM:.2f}' for r in tops.itertuples()]
+    name = "synthetic_log_syn_dh_02_las3.las"
+    (out / name).write_text("\n".join(lines) + "\n")
+    truth["files"][name] = {"hole_id": hid, "format": "LAS 3.0", "depth_unit": "m", "depth_offset_m": 0.0,
+                            "data_sets": {"Log": {"samples": int(md.size), "curves": ["GR", "DEN", "NMR[1]", "NMR[2]"],
+                                                  "skipped": ["LITH (text)"]},
+                                          "Core": {"samples": int(core_md.size), "curves": ["CPOR", "CDEN"]},
+                                          "Tops": {"importable": False}}}
+
+    # ---- SYN-DH-05, DLIS (depth in 0.1 in from a rig floor 1.20 m above the collar)
+    hid = "SYN-DH-05"
+    md, props, smooth = _log_profile(hid, collars, lith, assay)
+    off = 1.20
+    gr = smooth(props[:, 0]) * (1 + rng.normal(0, 0.05, md.size))
+    res = 10 ** (smooth(np.log10(props[:, 1])) + rng.normal(0, 0.02, md.size))
+    den = smooth(props[:, 2]) + rng.normal(0, 0.01, md.size)
+    ms = np.maximum(0.0, smooth(props[:, 3]) * (1 + rng.normal(0, 0.03, md.size)))
+    tdep = np.round((md + off) / 0.00254, 2)
+    img = (50 + 10 * rng.normal(size=(md.size, 32))).astype(np.float32)
+    rl = float(collars.loc[hid, "RL"])
+    f = DLISFile()
+    lf = f.add_logical_file()
+    lf.add_origin("SYNTHETIC", well_name=hid, field_name="Synthetic block, UTM 23S",
+                  company="TerraForge GIS synthetic data", producer_name="SYNTHETIC - not a real logging service")
+    lf.add_parameter("EDF", long_name="Elevation of depth reference (rig floor)", values={"value": [round(rl + off, 2)], "units": "m"})
+    lf.add_parameter("EGL", long_name="Ground (collar) elevation", values={"value": [rl], "units": "m"})
+    lf.add_parameter("DREF", long_name="Depth reference", values=["RF"])
+    ch = [lf.add_channel("TDEP", data=tdep, units="0.1 in", cast_dtype=np.float32, long_name="Measured depth"),
+          lf.add_channel("GR", data=np.round(gr, 2).astype(np.float32), units="gAPI", long_name="Natural gamma ray", cast_dtype=np.float32),
+          lf.add_channel("RES", data=np.round(res, 3), units="ohm.m", long_name="Resistivity (focused)", cast_dtype=np.float64),
+          lf.add_channel("DEN", data=np.round(den, 3).astype(np.float32), units="g/cm3", long_name="Bulk density", cast_dtype=np.float32),
+          lf.add_channel("MAGSUS", data=np.round(ms, 3).astype(np.float32), units="", long_name="Magnetic susceptibility (1E-3 SI)",
+                         cast_dtype=np.float32),
+          lf.add_channel("IMG", data=img, dimension=32, units="", long_name="Acoustic image (32 sectors)", cast_dtype=np.float32)]
+    lf.add_frame("MAIN", channels=tuple(ch), index_type="BOREHOLE-DEPTH", spacing=round(0.1 / 0.00254, 4))
+    nt = 120
+    lf.add_frame("TENSION", channels=(lf.add_channel("ETIM", data=np.arange(nt, dtype=np.float64), units="s"),
+                                      lf.add_channel("TENS", data=np.round(800 + 20 * rng.normal(size=nt), 1), units="lbf")),
+                 index_type="TIME")
+    name = "synthetic_log_syn_dh_05.dlis"
+    f.write(out / name, show_progress=False)
+    truth["files"][name] = {"hole_id": hid, "format": "DLIS", "depth_unit": "0.1 in", "depth_offset_m": off,
+                            "data_sets": {"1:MAIN": {"samples": int(md.size), "curves": ["GR", "RES", "DEN", "MAGSUS"],
+                                                     "skipped": ["IMG (32 values per sample)"]},
+                                          "1:TENSION": {"importable": False}}}
+    truth_path.write_text(json.dumps(truth, indent=2))
 
 
 def wgs84_geojson(out: Path) -> None:
@@ -912,6 +1030,7 @@ def main() -> None:
     wgs84_geojson(out / "synthetic_outcrops_wgs84.geojson")
     drillholes(out, out / "synthetic_dem_utm23s.tif", g)
     drillhole_logs(out)
+    drillhole_logs_las3_dlis(out)
     magnetics(out, out / "synthetic_dem_utm23s.tif", g)
     mag_levelling(out)
     gravity(out, out / "synthetic_dem_utm23s.tif", g)

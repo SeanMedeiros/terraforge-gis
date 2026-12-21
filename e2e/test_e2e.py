@@ -1778,6 +1778,46 @@ def test_downhole_logs_workflow(page: Page):
     page.keyboard.press("Escape")
 
 
+def test_las3_and_dlis_logs_workflow(page: Page):
+    """LAS 3.0 and DLIS: one row per data set, refused data sets greyed out, DLIS depth in 0.1 in shown in metres,
+    the rig-floor offset taken explicitly, curves in the strip log."""
+    name = f"E2E LAS3 DLIS {int(time.time())}"
+    _api_seed_section_project(name)
+    page.goto(URL)
+    page.locator(".project-open", has_text=name).click()
+    expect(page.get_by_test_id("project-title")).to_contain_text(name)
+    page.get_by_test_id("menu-drillholes").click()
+    page.get_by_test_id("menu-las-import").click()
+    page.get_by_test_id("las-file-input").set_input_files([str(SAMPLES / "synthetic_log_syn_dh_02_las3.las"), str(SAMPLES / "synthetic_log_syn_dh_05.dlis")])
+    expect(page.get_by_test_id("las-files")).to_be_visible(timeout=30000)
+    l3, dl = "synthetic_log_syn_dh_02_las3.las", "synthetic_log_syn_dh_05.dlis"
+    expect(page.get_by_test_id(f"las-refused-{l3}#Tops")).to_contain_text("not a measured-depth index")
+    expect(page.get_by_test_id(f"las-refused-{dl}#1:TENSION")).to_contain_text("TIME")
+    expect(page.get_by_test_id(f"las-include-{dl}#1:TENSION")).to_be_disabled()
+    expect(page.get_by_test_id(f"las-hole-{l3}#Core")).to_have_value("SYN-DH-02")
+    expect(page.get_by_test_id(f"las-unit-{dl}#1:MAIN")).to_have_text("0.1 in")
+    expect(page.get_by_test_id(f"las-metres-{dl}#1:MAIN")).to_contain_text("2.2")  # 866.14 × 0.00254 m
+    expect(page.get_by_test_id(f"las-offset-{dl}#1:MAIN")).to_have_value("0")
+    page.get_by_test_id(f"las-use-hint-{dl}#1:MAIN").click()
+    expect(page.get_by_test_id(f"las-offset-{dl}#1:MAIN")).to_have_value("1.2")
+    page.get_by_test_id("las-set").fill("WL-LAS3-DLIS")
+    expect(page.get_by_test_id("las-do-import")).to_contain_text("Import 3 data set(s)")
+    shot(page, "l4_las3_dlis_import")
+    page.get_by_test_id("las-do-import").click()
+    summary = page.get_by_test_id("las-summary")
+    expect(summary).to_contain_text("[1:MAIN]", timeout=60000)
+    expect(summary).to_contain_text("[Core]")
+    expect(summary).to_contain_text("CPOR")
+    page.get_by_test_id("las-close").click()
+
+    page.get_by_test_id("menu-drillholes").click()
+    page.get_by_test_id("menu-bh-panel").click()
+    page.get_by_test_id("bh-hole-SYN-DH-05").click()
+    for mn in ("GR", "RES", "DEN", "MAGSUS"):
+        expect(page.get_by_test_id(f"bh-curve-{mn}")).to_be_visible(timeout=15000)
+    page.keyboard.press("Escape")
+
+
 def test_drillhole_editing_workflow(page: Page):
     """Correct a collar and fill an unlogged gap; the hole is revalidated, layers updated, history kept."""
     name = f"E2E drillhole edit {int(time.time())}"

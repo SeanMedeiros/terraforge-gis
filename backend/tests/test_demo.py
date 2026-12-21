@@ -59,6 +59,14 @@ def test_demo_build_through_the_api(client):
     kr = by["TMI kriged 50 m (synthetic)"]["metadata"]["geophysics"]["gridding"]["kriging"]
     assert kr["model_source"] == "fitted" and kr["singular"] == 0
 
+    # downhole logs from LAS 2.0, LAS 3.0 and DLIS; the depth-less and time-indexed data sets were refused, not imported
+    logs = by["Drillholes (synthetic)"]["metadata"]["logs"]
+    x = logs["WL-synthetic-LAS3-DLIS"]
+    got = {(f["file"], f.get("data_set")) for f in x["files"]}
+    assert got == {("synthetic_log_syn_dh_02_las3.las", "Log"), ("synthetic_log_syn_dh_02_las3.las", "Core"),
+                   ("synthetic_log_syn_dh_05.dlis", "1:MAIN")}, got
+    assert "WL-synthetic" in logs
+
     # processing history is genuine: the outputs were produced by recorded runs
     lin = client.get(f"/api/datasets/{by['TMI kriged 50 m (synthetic)']['id']}/lineage").json()
     assert "geophysics.grid" in {r["operation"] for r in lin["runs"]}

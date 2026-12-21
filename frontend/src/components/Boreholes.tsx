@@ -268,7 +268,7 @@ export function BoreholesPanel() {
             )}
             {tab === 'qc' && v && <IssueTable issues={v.issues.filter((i) => i.level !== 'info')} onHole={open} />}
             <div className="row gap wrap">
-              <button className="btn small" onClick={() => st.openDialog('las-import', { datasetId: ds.id })} data-testid="bh-las-import">Import downhole logs (LAS)…</button>
+              <button className="btn small" onClick={() => st.openDialog('las-import', { datasetId: ds.id })} data-testid="bh-las-import">Import downhole logs (LAS / DLIS)…</button>
               <button className="btn small" onClick={() => st.openDialog('bh-edit', { datasetId: ds.id, holeId: null })} data-testid="bh-add-hole">Add hole…</button>
               <button className="btn small" onClick={() => st.openDialog('bh-bulk', { datasetId: ds.id })} data-testid="bh-bulk">Bulk edit…</button>
               <button className="btn small" onClick={() => st.openDialog('bh-history', { datasetId: ds.id })} data-testid="bh-history">Edit history…</button>

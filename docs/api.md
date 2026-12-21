@@ -138,10 +138,14 @@ State-changing cookie requests must come from the same origin.
 - `GET /api/datasets/{id}/boreholes/holes/{hole_id}` also returns `logs` (curve list) and `revision`.
 - `GET /api/datasets/{id}/boreholes/export`: ZIP of canonical tables, plus `logs/` (CSV, canonical LAS and the originals) and `edits.json`.
 - **Downhole logs**:
-  - `GET /api/datasets/{id}/boreholes/logs/inspect?upload_id=`: per LAS file, the header, curves, depth unit, depth-reference hint and suggested hole.
+  - `GET /api/datasets/{id}/boreholes/logs/inspect?upload_id=`: one entry per data set (a LAS 1.2/2.0 file, a LAS 3.0
+    data section or a DLIS frame): `key` (`path#data_set`), `format` (`LAS`, `LAS3`, `DLIS`), `data_set`,
+    `importable` and `refused` (why not), header, curves, depth unit and `depth_factor` (m per unit),
+    depth-reference hint and suggested hole.
   - `POST /api/datasets/{id}/boreholes/logs/import?upload_id=` with body
-    `{log_set, files[{path, hole_id, depth_offset_m, depth_unit?, curves?}], extra_nulls?, replace?}`.
-    `depth_offset_m` is required; stored MD = log depth − offset.
+    `{log_set, files[{path, data_set?, hole_id, depth_offset_m, depth_unit?, curves?}], extra_nulls?, replace?}`.
+    `depth_offset_m` is required; stored MD = log depth − offset. `data_set` is required when the file holds more
+    than one importable data set. The same curve for one hole from two data sets is refused (422).
   - `GET /api/datasets/{id}/boreholes/logs`: log sets and the curve catalogue. `DELETE /api/datasets/{id}/boreholes/logs/{log_set}`.
   - `GET /api/datasets/{id}/boreholes/holes/{hole_id}/logs?mnemonics=GR,RES&step=`: curves (MD in m, `null` = no data).
     `step` block-averages them.
