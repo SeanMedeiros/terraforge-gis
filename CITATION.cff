@@ -16,12 +16,15 @@ authors:
     family-names: "Medeiros Souza"
     affiliation: "Independent Researcher"
     orcid: "https://orcid.org/0009-0001-2853-1140"
-version: "0.50.0"
+version: "0.50.1"
 doi: "10.5281/zenodo.25308740"
 identifiers:
   - type: doi
     value: "10.5281/zenodo.25308740"
     description: "Concept DOI: all versions (resolves to the latest)"
+  - type: doi
+    value: "10.5281/zenodo.25508970"
+    description: "Version 0.50.0 (uniform conditioning gives wrong results for skewed data; use 0.50.1 or later)"
   - type: doi
     value: "10.5281/zenodo.25505637"
     description: "Version 0.49.0"

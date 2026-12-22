@@ -127,7 +127,8 @@ class BlockModelUCOp(Operation):
 
         db = ctx.db
         pm = ctx.inputs["panels"]
-        warnings = list(self.validate(ctx.inputs, params))
+        self.validate(ctx.inputs, params)  # raises; its warnings are recorded by the job runner
+        warnings: list[str] = []
         meta = _panel_meta(pm)
         src = meta["source"]
         bh = db.get(Dataset, uuid.UUID(src["borehole_dataset_id"])) if src.get("borehole_dataset_id") else None

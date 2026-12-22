@@ -80,6 +80,9 @@ class Anamorphosis:
     captured: float  # Σ_{k≥1} φ_k² / variance
     zmin: float
     zmax: float
+    # the step function itself: φ(y) = zmin + Σ_j jumps_j 1{y ≥ bounds_j} (None when built from coefficients only)
+    bounds: np.ndarray | None = None
+    jumps: np.ndarray | None = None
 
 
 def empirical_phi(z: np.ndarray, w: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -113,7 +116,7 @@ def anamorphosis(z: np.ndarray, w: np.ndarray | None = None, n_terms: int = 100)
     coeffs[0] = m
     for k in range(1, n_terms):
         coeffs[k] = float((jump * H[k - 1] * gb).sum() / math.sqrt(k))
-    return Anamorphosis(coeffs, m, var, float((coeffs[1:] ** 2).sum() / var), float(zs[0]), float(zs[-1]))
+    return Anamorphosis(coeffs, m, var, float((coeffs[1:] ** 2).sum() / var), float(zs[0]), float(zs[-1]), b, jump)
 
 
 def support_coefficient(an: Anamorphosis, block_variance: float) -> float:

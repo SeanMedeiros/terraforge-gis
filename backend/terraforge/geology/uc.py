@@ -19,8 +19,11 @@ cut-off z_c = φ_r(y_c),
     Q(z_c) = E[φ_r(Y_v) 1{Y_v ≥ y_c} | y*] = ∫_{u_c}^{∞} φ_r(ρ y* + √(1 − ρ²) u) g(u) du,
     m(z_c) = Q / T,
 
-T and Q being fractions of the panel's tonnage (constant density). Q is integrated with Gauss–Legendre quadrature in
-u ∈ [u_c, 8] (u_c = (y_c − ρ y*)/√(1 − ρ²)); φ_r is the tabulated DGM block anamorphosis.
+T and Q being fractions of the panel's tonnage (constant density). Q is the upper tail, from u_c = (y_c − ρ y*)/√(1 − ρ²)
+to 8, of a trapezoid integral on 3 201 nodes of u ∈ [−8, 8] (shared by all cut-offs, so Q never increases with the
+cut-off). φ_r and φ_s are tabulated from the step anamorphosis exactly,
+φ_r(y) = E[φ(r y + √(1 − r²) U)] (:func:`block_table`): the truncated Hermite sum is only used for r, s and the
+variances, because it diverges in the tails when r is close to 1.
 
 Two identities check the computation and are tested: at a cut-off below all grades Q = Σ φ_n (rρ)^n η_n(y*) = φ_s(y*)
 = Z*_V (the panel estimate is returned: conditional unbiasedness), and averaging T and Q over Y*_V ~ N(0, 1) gives
@@ -72,6 +75,34 @@ def _monotone(f: np.ndarray) -> np.ndarray:
     return np.maximum.accumulate(f)
 
 
+def block_table(an: Anamorphosis, r: float, chunk: int = 2000) -> np.ndarray:
+    """φ_r on Y_GRID.
+
+    For an empirical anamorphosis (a step function φ(x) = z_0 + Σ_j Δ_j 1{x ≥ b_j}) the block transform is computed
+    exactly, φ_r(y) = E[φ(r y + √(1 − r²) U)] = z_0 + Σ_j Δ_j Φ((r y − b_j)/√(1 − r²)) — the integral form of
+    Σ_n φ_n rⁿ ηₙ(y) (Mehler's formula). It is monotone and stays within the data range for every y, whereas a
+    truncated Hermite sum diverges in the tails when r is close to 1. Without the step function (an anamorphosis
+    given by its coefficients), the Hermite sum is used on |y| ≤ 6, made monotone there and held constant beyond.
+    """
+    if an.bounds is not None and an.jumps is not None:
+        if r >= 1.0 - 1e-12:  # the step function itself
+            levels = an.zmin + np.concatenate([[0.0], np.cumsum(an.jumps)])
+            return levels[np.searchsorted(an.bounds, Y_GRID, side="right")]
+        sig = math.sqrt(1.0 - r * r)
+        out = np.empty_like(Y_GRID)
+        for a in range(0, len(Y_GRID), chunk):
+            y = Y_GRID[a:a + chunk, None]
+            out[a:a + chunk] = an.zmin + (an.jumps[None, :] * ndtr((r * y - an.bounds[None, :]) / sig)).sum(axis=1)
+        return out
+    f = block_phi(an, r)
+    core = np.flatnonzero(CORE)
+    g = f.copy()
+    g[core] = _monotone(f[core])
+    g[: core[0]] = g[core[0]]
+    g[core[-1] + 1:] = g[core[-1]]
+    return g
+
+
 def gaussian_of(values: np.ndarray, phi_grid: np.ndarray) -> tuple[np.ndarray, int, int]:
     """y = φ⁻¹(value) for a tabulated non-decreasing φ on Y_GRID (core region); values outside are clamped."""
     y, f = Y_GRID[CORE], _monotone(phi_grid[CORE])
@@ -98,7 +129,7 @@ def cutoff_gaussian(cutoffs: list[float], phi_grid: np.ndarray) -> np.ndarray:
 
 
 def uniform_conditioning(an: Anamorphosis, r: float, s: float, estimates: np.ndarray, cutoffs: list[float],
-                         nodes: int = 96, chunk: int = 4000) -> UCResult:
+                         n_u: int = 3201, chunk: int = 500) -> UCResult:
     """UC of panel estimates (finite values only) at the given cut-offs."""
     if not (0 < s <= r <= 1.0):
         raise SupportError(f"the support coefficients must satisfy 0 < s ≤ r ≤ 1 (r = {r:.4g}, s = {s:.4g}): the "
@@ -108,34 +139,37 @@ def uniform_conditioning(an: Anamorphosis, r: float, s: float, estimates: np.nda
         raise SupportError("panel estimates must be finite")
     rho = s / r
     sig = math.sqrt(max(1.0 - rho * rho, 1e-12))
-    phi_r = _monotone(block_phi(an, r))
-    phi_s = block_phi(an, s)
+    phi_r = block_table(an, r)
+    phi_s = block_table(an, s)
     ystar, nlo, nhi = gaussian_of(est, phi_s)
     yc = cutoff_gaussian(list(cutoffs), phi_r)
-    xg, wg = np.polynomial.legendre.leggauss(nodes)
+    U = np.linspace(-U_MAX, U_MAX, n_u)
+    du = U[1] - U[0]
+    gU = np.exp(-0.5 * U * U) / math.sqrt(2 * math.pi)
     n, nc = len(est), len(yc)
     T = np.empty((n, nc))
     Q = np.empty((n, nc))
     for a in range(0, n, chunk):
-        ys = ystar[a:a + chunk][:, None]
-        mu = rho * ys
+        mu = rho * ystar[a:a + chunk][:, None]
+        h = np.interp(mu + sig * U[None, :], Y_GRID, phi_r) * gU[None, :]
+        seg = (h[:, :-1] + h[:, 1:]) * (du / 2)
+        tail = np.zeros_like(h)  # tail[:, k] = ∫_{U_k}^{U_MAX} h (trapezoid), non-increasing in k for grades ≥ 0
+        tail[:, :-1] = np.cumsum(seg[:, ::-1], axis=1)[:, ::-1]
+        rows = np.arange(h.shape[0])
         for j, c in enumerate(yc):
             if c == -math.inf:
-                uc = np.full_like(mu, -U_MAX)
                 T[a:a + chunk, j] = 1.0
-            elif c == math.inf:
+                Q[a:a + chunk, j] = tail[:, 0]
+                continue
+            if c == math.inf:
                 T[a:a + chunk, j] = 0.0
                 Q[a:a + chunk, j] = 0.0
                 continue
-            else:
-                uc = np.clip((c - mu) / sig, -U_MAX, U_MAX)
-                T[a:a + chunk, j] = ndtr((mu[:, 0] - c) / sig)
-            half = (U_MAX - uc) / 2
-            u = uc + half * (xg[None, :] + 1)  # (m, nodes)
-            yv = mu + sig * u
-            fv = np.interp(yv, Y_GRID, phi_r)
-            g = np.exp(-0.5 * u * u) / math.sqrt(2 * math.pi)
-            Q[a:a + chunk, j] = (half[:, 0] * (fv * g * wg[None, :]).sum(axis=1))
+            T[a:a + chunk, j] = ndtr((mu[:, 0] - c) / sig)
+            pos = (np.clip((c - mu[:, 0]) / sig, -U_MAX, U_MAX) + U_MAX) / du
+            k = np.minimum(pos.astype(int), n_u - 2)
+            f = pos - k
+            Q[a:a + chunk, j] = tail[rows, k] * (1 - f) + tail[rows, k + 1] * f
     with np.errstate(invalid="ignore", divide="ignore"):
         M = np.where(T > 1e-9, Q / np.where(T > 1e-9, T, 1.0), np.nan)
     return UCResult(T, Q, M, ystar, nlo, nhi, rho, [float(v) for v in yc])

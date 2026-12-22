@@ -42,7 +42,7 @@ def test_lognormal_closed_form():
             T = ndtr((mu - math.log(c)) / tau)
             Q = math.exp(mu + tau * tau / 2) * ndtr((mu + tau * tau - math.log(c)) / tau)
             assert res.tonnage[i, j] == pytest.approx(T, abs=1e-6)
-            assert res.metal[i, j] == pytest.approx(Q, rel=1e-5, abs=1e-8)
+            assert res.metal[i, j] == pytest.approx(Q, rel=1e-4, abs=1e-8)
 
 
 def test_identities_on_an_empirical_anamorphosis():
@@ -54,14 +54,14 @@ def test_identities_on_an_empirical_anamorphosis():
     cut = [0.0, 0.3, 1.0, 2.0]
     # 1) below every grade, the expected metal is the panel estimate itself: E[Z_v | Z*_V] = Z*_V
     ys = np.linspace(-2.5, 2.5, 11)
-    ests = np.interp(ys, S.Y_GRID, S.block_phi(an, s))
+    ests = np.interp(ys, S.Y_GRID, UC.block_table(an, s))
     res = UC.uniform_conditioning(an, r, s, ests, [-1.0])
     assert np.allclose(res.metal[:, 0], ests, rtol=1e-4, atol=1e-5) and np.allclose(res.tonnage[:, 0], 1.0)
     # 2) averaging over Y*_V ~ N(0,1) gives the global DGM grade–tonnage curve of the SMUs
     yy = np.linspace(-6, 6, 2401)
     wy = np.exp(-yy**2 / 2) / math.sqrt(2 * math.pi) * (yy[1] - yy[0])
-    rg = UC.uniform_conditioning(an, r, s, np.interp(yy, S.Y_GRID, S.block_phi(an, s)), cut)
-    glob = S.tonnage_curve(np.maximum.accumulate(S.block_phi(an, r)), cut)
+    rg = UC.uniform_conditioning(an, r, s, np.interp(yy, S.Y_GRID, UC.block_table(an, s)), cut)
+    glob = S.tonnage_curve(UC.block_table(an, r), cut)
     for j in range(len(cut)):
         assert (rg.tonnage[:, j] * wy).sum() == pytest.approx(glob[j]["tonnage"], abs=2e-3)
         assert (rg.metal[:, j] * wy).sum() == pytest.approx(glob[j]["metal"], rel=2e-3, abs=1e-4)
@@ -69,6 +69,29 @@ def test_identities_on_an_empirical_anamorphosis():
     assert np.all(np.diff(rg.tonnage, axis=1) <= 1e-12) and np.all(np.diff(rg.metal, axis=1) <= 1e-7 * rg.metal.max())
     g = rg.grade[:, 1:]
     assert np.all((g >= np.array(cut[1:]) - 1e-6) | np.isnan(g))
+
+
+def test_exact_block_transform_when_r_is_close_to_one():
+    """Regression (v0.50.0, found verifying the installed app): with r ≈ 1 the truncated Hermite sum diverges in the
+    tails (−1.5e6 at y = −10 for skewed data) and the monotone envelope spread that to every panel (tonnage 1 and
+    grades of 2e5 for data below 1). The exact transform of the step anamorphosis stays within the data range."""
+    rng = np.random.default_rng(1)
+    z = np.round(np.exp(rng.normal(-3, 1.2, 400)), 3)
+    an = S.anamorphosis(z, None, 100)
+    assert np.abs(S.block_phi(an, 0.96)).max() > 1e4  # the Hermite sum misbehaves here …
+    for r in (1.0, 0.96, 0.6):
+        f = UC.block_table(an, r)
+        assert f.min() >= z.min() - 1e-12 and f.max() <= z.max() + 1e-12 and np.all(np.diff(f) >= -1e-12)
+        g = S.Y_GRID
+        assert float(np.trapezoid(f * np.exp(-g**2 / 2) / math.sqrt(2 * math.pi), g)) == pytest.approx(an.mean, rel=1e-4)
+    r, s = 0.96, 0.78
+    ests = np.quantile(z, [0.2, 0.5, 0.8])
+    cut = [0.05, 0.1, 0.3]
+    res = UC.uniform_conditioning(an, r, s, ests, cut)  # … UC does not
+    assert np.all(res.tonnage < 1) and np.all(res.tonnage[:, -1] < res.tonnage[:, 0])
+    g = res.grade[np.isfinite(res.grade)]
+    assert g.max() <= z.max() + 1e-9
+    assert np.allclose(UC.uniform_conditioning(an, r, s, ests, [-1.0]).metal[:, 0], ests, rtol=1e-3)
 
 
 def test_monte_carlo_conditional():
@@ -156,6 +179,9 @@ def test_uc_job(client, project, bh):  # noqa: F811
     assert np.all(t[0] >= t[1] - 1e-6) and np.all(t[1] >= t[2] - 1e-6) and np.all(q[0] >= q[1] - 1e-6)
     for a, c in zip(g, params["cutoffs"]):
         assert np.all((a >= c - 1e-6) | np.isnan(a))
+    zmax = max(client.get(f"/api/datasets/{pid}/blockmodel/samples").json()["value"])
+    assert all(np.nanmax(a) <= zmax + 1e-6 for a in g)  # SMU grades stay within the data range
+    assert all(np.all(a < 1) for a in t[1:])
     # the stored curve is the mean over the panels
     for j, row in enumerate(u["curve"]):
         assert row["tonnage"] == pytest.approx(float(t[j].astype(float).mean()), rel=1e-4)

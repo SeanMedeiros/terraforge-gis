@@ -148,12 +148,17 @@ expected proportion of selective mining units (SMUs) above each cut-off, their m
   Var(Z_v) = Var(Z) − γ̄(v,v); panel support coefficient r_V from the panel size and discretisation; and s for the
   kriged panels from Var(Z*_V).
   - Var(Z*_V) is the experimental variance of the panel estimates (default), or Var(Z_V) − mean σ²_K.
+  - φ_r and φ_s are computed exactly from the step anamorphosis, φ_r(y) = Σ Δ_j Φ((r y − b_j)/√(1 − r²)) + z_min
+    (the integral form of the Hermite sum). They stay within the data range for every y; the truncated Hermite sum,
+    used only for r, s and the variances, diverges in the tails when r is close to 1. (Version 0.50.0 used the
+    Hermite sum here; with r near 1 it produced proportions of 1 and grades far above the data. Fixed in 0.50.1.)
   - The SMU and the kriged panel are bi-Gaussian with correlation ρ = s/r. This follows from SMUs uniformly located in
     the panel (corr(Y_v, Y_V) = r_V/r) and conditionally unbiased panel estimates (corr(Y_V, Y*_V) = s/r_V).
 - **Per panel**, with y* = φ_s⁻¹(Z*_V) and the cut-off z_c = φ_r(y_c):
   - T(z_c) = Φ((ρ y* − y_c)/√(1 − ρ²)) — proportion of the panel's tonnage in SMUs above the cut-off;
   - Q(z_c) = ∫ φ_r(ρ y* + √(1 − ρ²) u) g(u) du over u ≥ (y_c − ρ y*)/√(1 − ρ²) — their metal per unit of panel
-    tonnage (Gauss–Legendre, 96 nodes, on u ≤ 8);
+    tonnage (upper tail of one trapezoid integral on 3 201 nodes of u ∈ [−8, 8], shared by all cut-offs, so Q never
+    increases with the cut-off);
   - m(z_c) = Q/T — their mean grade.
 - **Checks:**
   - the SMU must not be larger than the panel along any axis;
@@ -166,11 +171,13 @@ expected proportion of selective mining units (SMUs) above each cut-off, their m
   next to the global DGM curve of the SMUs over the whole domain.
 - **Tests:**
   - Lognormal case (exact Hermite expansion m σⁿ/√n!): Z_v given y* is lognormal, so T and Q have closed forms. The
-    computed values match them to 10⁻⁶ (T) and 10⁻⁵ relative (Q), and y* to 10⁻⁶.
+    computed values match them to 10⁻⁶ (T) and 10⁻⁴ relative (Q), and y* to 10⁻⁶.
   - Conditional unbiasedness: below every grade, Q equals the panel estimate (Σ φ_n (rρ)ⁿ ηₙ(y*) = φ_s(y*)), on a
     skewed empirical anamorphosis with 10 % zeros.
   - Averaging T and Q over Y*_V ~ N(0, 1) gives the global DGM curve of the SMUs (tonnage ± 0.002).
   - Monte Carlo of the bi-Gaussian pair (400 000 draws) agrees with T (± 0.003) and Q (± 1 %).
+  - Skewed data with r = 0.96 (where the Hermite sum reaches 10⁴ in the tails): the exact transforms stay within the
+    data range, are monotone and keep the mean; proportions stay below 1 and grades below the data maximum.
   - The job on the synthetic drillholes: estimates copied from the panels, proportions in [0, 1] and decreasing with
     the cut-off, grades above the cut-off, the stored curve equal to the mean over panels; validation refuses an SMU
     larger than the panel, decreasing cut-offs and a uniform-conditioning model as input.
