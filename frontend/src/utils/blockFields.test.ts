@@ -26,6 +26,12 @@ describe('viewFields', () => {
     const f = viewFields({ ranges, cokriging: {}, fields: [{ name: 'estimate', description: 'co-kriged Au_ppm' }, { name: 'n_samples', description: 'number of primary samples used' }] });
     expect(f).toEqual([['estimate', 'Co-kriged estimate'], ['n_samples', 'Number of primary samples used']]);
   });
+  it('lists a collocated co-kriging model from its metadata', () => {
+    const r = { estimate: [0, 1], secondary_weight: [0, 0.2] } as Record<string, [number, number]>;
+    const f = viewFields({ ranges: r, collocated: {}, fields: [{ name: 'estimate', description: 'collocated co-kriging estimate' },
+      { name: 'secondary_weight', description: 'weight of the secondary value' }, { name: 'n_holes', description: 'number of holes used' }] });
+    expect(f).toEqual([['estimate', 'Co-kriged estimate'], ['secondary_weight', 'Weight of the secondary value']]);
+  });
   it('lists a uniform-conditioning model from its metadata', () => {
     const r = { estimate: [0, 1], tonnage_1: [0, 1] } as Record<string, [number, number]>;
     const f = viewFields({ ranges: r, uc: {}, fields: [{ name: 'estimate', description: 'panel estimate (ordinary kriging)' },

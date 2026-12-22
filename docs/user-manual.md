@@ -327,6 +327,12 @@ See [scientific/drillholes.md](scientific/drillholes.md).
   - Co-kriging pays off when the secondary is sampled more densely than the primary. With both on the same
     intervals the gain is small, and the panel warns. See
     [scientific/kriging.md](scientific/kriging.md#coregionalisation-and-co-kriging).
+- **Collocated co-kriging**: in *Block model…*, choose a **Secondary**: a raster (a geophysical grid, say; pick the
+  band) or a block model (pick its field; the blocks then take that model's grid). Leave *Correlation ρ* empty to
+  compute it from the samples, or type a value. The button becomes *Co-krige*. The model's card shows ρ, the number
+  of pairs and the mean weight of the secondary; *View* colours the blocks by the estimate, the variance, the
+  secondary value or its weight. A warning appears when ρ is under 0.2: the secondary then barely changes the
+  estimates. See [scientific/kriging.md](scientific/kriging.md#collocated-co-kriging).
 
 ## 14. Geological cross-sections
 

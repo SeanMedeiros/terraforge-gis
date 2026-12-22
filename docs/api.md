@@ -261,6 +261,11 @@ State-changing cookie requests must come from the same origin.
     - output fields: `estimate`, `cokriging_variance`, `ok_variance`, `variance_reduction`, `secondary_weight`, `n_samples`, `n_secondary`, `n_holes`, `mean_distance`, `in_domain`;
     - `metadata.block_model.cokriging` holds `{secondary_field, secondary_unit, means, secondary_max_samples, correlation}`.
     - `blockmodel.krige`, `blockmodel.ik` and the change of support refuse coregionalisations; `blockmodel.cokrige` refuses single-variable variograms.
+  - Processing `blockmodel.cck` (collocated co-kriging, Markov model 1):
+    - inputs `boreholes`, exactly one of `secondary_raster` (raster) or `secondary_model` (block_model), optional `model` (geomodel);
+    - parameters as `blockmodel.krige` plus `secondary_band` (raster, default 1), `secondary_field` (block model; required), `rho?` (|ρ| < 1; default from the collocated pairs); `method` ok → `ock`, sk → `sck`. With a block-model secondary, its grid is used;
+    - output fields: `estimate`, `kriging_variance`, `secondary`, `secondary_weight`, `weight_sum`, `n_samples`, `n_holes`, `mean_distance`, `in_domain`; `metadata.block_model.collocated` holds `{secondary{kind, id, name, field|band}, support (point|block), rho, rho_source, rho_pairs, b, n_pairs, mean_z, mean_y, var_y, var_z_pairs}`.
+    - `blockmodel.uc` refuses collocated models.
   - Processing `blockmodel.ik` (indicator kriging):
     - inputs as `blockmodel.krige`;
     - parameters: `{name, variogram_ids[1..30], thresholds?, block_size[3], extent?, padding, units?, method (ok|sk), decluster, decluster_cell?, search{…}, discretisation[3]}`. One variogram per threshold (multiple-indicator), or one for all (median-indicator; `thresholds` then required). Without `thresholds`, they are taken from the indicator variograms;

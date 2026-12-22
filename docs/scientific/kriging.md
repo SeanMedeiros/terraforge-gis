@@ -330,10 +330,58 @@ Co-kriging…* estimates the first (primary) from its own samples and those of t
   - On fields simulated from a known LMC (Cholesky), both co-kriging methods lower the mean squared error against
     the truth.
 - **Limitations:**
-  - Two variables; ordinary co-kriging only (no simple, collocated or indicator co-kriging).
+  - Two variables; ordinary co-kriging only (no simple or indicator co-kriging; collocated co-kriging is below).
   - The structures' ranges are not fitted.
   - The standardised variant uses the global (not declustered) means.
   - No co-kriging cross-validation.
+
+## Collocated co-kriging
+
+*Drillholes ▸ Block model…*, with a **Secondary** chosen: the grades (primary, Z) are estimated from their samples
+and from one secondary value Y known at every block — a raster (a geophysical grid, for instance) or a field of
+another block model. Code: `terraforge/geology/collocated.py`, the processing operation `blockmodel.cck`.
+
+- **Markov model 1** (Xu et al. 1992; Almeida & Journel 1994). Only the secondary value at the block is used; it
+  screens the farther secondary values. The cross-covariance is then proportional to the primary covariance:
+  C_ZY(h) = b·C_Z(h), with b = ρ·σ_Y/σ_Z, where σ_Z² is the sill of the primary variogram and ρ, σ_Y² the
+  correlation and the secondary variance. No cross variogram or secondary variogram is needed.
+- **ρ, means and variance of Y** come from the collocated pairs: each sample with the secondary value at its
+  location (raster sampled at the sample's x, y; or the value of the block that contains it). The pairs are weighted
+  by length, and by the cell-declustering weights when declustering is on. ρ can also be typed in (|ρ| < 0.98).
+- **Support.**
+  - *Block model secondary* (`block`): its value is taken as the block average of Y. Primary–secondary covariance
+    b·C̄(x_i, V), secondary–block covariance b·C̄(V, V), secondary variance σ_Y². The blocks are those of the
+    secondary model (its grid, and its domain when it has one).
+  - *Raster secondary* (`point`): sampled at the block centre x₀. Primary–secondary covariance b·C(x_i − x₀),
+    secondary–block b·C̄(V, x₀). Every block of a column gets the same map value.
+- **Systems.** The primary samples are searched as for kriging. The secondary adds one row and one column.
+  - *Simple* (`sck`): Z* = m_Z + Σλ_i (z_i − m_Z) + ν (y₀ − m_Y). With ρ = 0, it is simple kriging.
+  - *Ordinary* (`ock`): the secondary is rescaled to the primary mean (y₀ − m_Y + m_Z) and Σλ_i + ν = 1 (Goovaerts
+    1997, §6.2.4).
+  - Variance: C̄(V,V) − Σλ_i C̄(x_i,V) − ν·cov(Y₀,V) (− the Lagrange multiplier for the ordinary system).
+- **Outputs:** `estimate`, `kriging_variance`, `secondary` (the value used), `secondary_weight` (ν), `weight_sum`
+  (Σλ_i), `n_samples`, `n_holes`, `mean_distance`. The secondary values at the samples are kept with the samples.
+- **Checks:**
+  - weak correlation (|ρ| < 0.2) is warned about: the secondary then changes the estimates little;
+  - samples without a secondary value are counted and left out of ρ;
+  - blocks without a secondary value are not estimated;
+  - a collocated model is refused as panels for uniform conditioning.
+- **Tests** (`tests/test_collocated.py`):
+  - both systems and both supports against an independent assembly and solution (10⁻⁹);
+  - ρ = 0 gives simple kriging exactly; ordinary weights add up to one;
+  - simulation: Gaussian fields with Y = 0.7 Z + noise (exactly MM1), 30 realisations, 25 data each. Collocated
+    co-kriging has under 75 % of the mean squared error of kriging, and its mean variance is within 10 % of its
+    actual mean squared error;
+  - jobs with a synthetic raster (the secondary at a block is the raster at its centre) and with a block model.
+- **Demo data.** The synthetic Au of the demo is not generated from any geophysical grid. On it, ρ is 0.19 with the
+  reduced-to-pole TMI, 0.15 with the Bouguer anomaly, −0.12 with K and −0.01 with the EM conductivity. The
+  estimates stay close to ordinary kriging (correlation 0.99), as they should. The demo has no collocated model for
+  that reason.
+- **Limitations:**
+  - Markov model 1 only. When the secondary is much smoother than the primary, MM1 over-states its weight; Markov
+    model 2 is not implemented.
+  - One correlation for the whole domain (no local or per-domain ρ).
+  - No cross-validation of the collocated model.
 
 ## Limitations
 
@@ -341,7 +389,7 @@ Co-kriging…* estimates the first (primary) from its own samples and those of t
 - **Domains:** hard domain boundaries come only from selecting one domain's samples (the variogram source) and from
   the unit restriction. There is no soft-boundary treatment.
 - **Not implemented:**
-  - kriging with external drift (indicator kriging and co-kriging are above);
+  - kriging with external drift (indicator kriging, co-kriging and collocated co-kriging are above);
   - the information effect (selection on future grade-control estimates), localised uniform conditioning and the
     indirect lognormal correction; the global and local changes of support (uniform conditioning, affine correction of
     indicator distributions) are above;
@@ -366,6 +414,12 @@ Co-kriging…* estimates the first (primary) from its own samples and those of t
   vol. 4. Kluwer.
 - Neufeld, C., Deutsch, C.V. (2005). Calculating recoverable reserves with uniform conditioning. *Proceedings of
   IAMG'05*, vol. 2, 1065–1070.
+
+- Xu, W., Tran, T.T., Srivastava, R.M., Journel, A.G. (1992). Integrating seismic data in reservoir modeling: the
+  collocated cokriging alternative. SPE 24742.
+- Almeida, A.S., Journel, A.G. (1994). Joint simulation of multiple variables with a Markov-type coregionalization
+  model. *Mathematical Geology* 26(5), 565–588.
+- Goovaerts, P. (1997). *Geostatistics for Natural Resources Evaluation*, ch. 6. Oxford University Press.
 
 - Journel, A.G., Huijbregts, C.J. (1978). *Mining Geostatistics*, ch. V. Academic Press.
 - Isaaks, E.H., Srivastava, R.M. (1989). *An Introduction to Applied Geostatistics*, ch. 12–13. Oxford University Press.

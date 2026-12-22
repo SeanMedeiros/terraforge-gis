@@ -1,4 +1,6 @@
+import atexit
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -12,6 +14,7 @@ TEST_DB = os.environ.get(
     "TERRAFORGE_TEST_DATABASE_URL", "postgresql+psycopg://terraforge:terraforge@localhost:5432/terraforge_test"
 )
 _DATA = tempfile.mkdtemp(prefix="tf-test-data-")
+atexit.register(shutil.rmtree, _DATA, ignore_errors=True)  # ~250 MB per run otherwise left in /tmp
 os.environ["TERRAFORGE_DATABASE_URL"] = TEST_DB
 os.environ["TERRAFORGE_DATA_DIR"] = _DATA
 

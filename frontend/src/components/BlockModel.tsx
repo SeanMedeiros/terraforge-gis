@@ -28,6 +28,8 @@ export type BlockModelMeta = {
   fields?: { name: string; description: string }[];
   indicator?: { variant: 'multiple' | 'median'; thresholds: number[]; global_cdf: number[]; class_means: number[];
     curve: { cutoff: number; fraction: number | null; volume: number; mean_above: number | null }[]; weights: string };
+  collocated?: { secondary: { kind: 'raster' | 'block_model'; id: string; name: string; field?: string; band?: number }; support: 'point' | 'block';
+    rho: number; rho_source: 'pairs' | 'given'; rho_pairs: number; b: number; n_pairs: number; mean_y: number; var_y: number };
   cokriging?: { secondary_field: string; secondary_unit: string | null; means: number[]; secondary_max_samples: number };
   uc?: { cutoffs: number[]; smu_size: number[]; panel_size: number[]; smu_per_panel: number; r: number; r_panel: number; s: number; rho: number;
     panel_model: { id: string; name: string }; variance_captured: number;
@@ -65,11 +67,19 @@ export function KrigeDialog({ payload, onClose }: { payload: { datasetId: string
   const [gmId, setGmId] = useState('');
   const [units, setUnits] = useState<number[]>([]);
   const [cv, setCv] = useState(true);
+  const [secId, setSecId] = useState('');
+  const [secField, setSecField] = useState('estimate');
+  const [secBand, setSecBand] = useState('1');
+  const [rho, setRho] = useState('');
   const [check, setCheck] = useState<{ valid: boolean; errors: string[]; warnings: string[] } | null>(null);
   const [busy, setBusy] = useState(false);
   const geomodels = Object.values(st.datasets).filter((d) => d.kind === 'geomodel');
   const gm = gmId ? st.datasets[gmId] : undefined;
   const gmUnits = (gm?.metadata as any)?.geomodel?.unit_ids as Record<string, string> | undefined;
+  const secondaries = Object.values(st.datasets).filter((d) => d.kind === 'raster' || (d.kind === 'block_model' && bmMeta(d) && !bmMeta(d)!.uc && !bmMeta(d)!.smu_support));
+  const sec = secId ? st.datasets[secId] : undefined;
+  const secFields = sec?.kind === 'block_model' ? (bmMeta(sec)?.fields ?? [{ name: 'estimate', description: '' }]).map((f) => f.name).filter((f) => f !== 'in_domain' && f !== 'model_unit') : [];
+  const op = sec ? 'blockmodel.cck' : 'blockmodel.krige';
   useEffect(() => {
     if (!st.project) return;
     api.vgList(st.project.id).then((l) => {
@@ -91,31 +101,33 @@ export function KrigeDialog({ payload, onClose }: { payload: { datasetId: string
     decluster: declus, decluster_cell: declus && declusCell.trim() ? Number(declusCell) : null,
     search: { ranges: ranges.every((r) => r.trim()) ? ranges.map(Number) : null, min_samples: Number(minS), max_samples: Number(maxS),
       max_per_hole: perHole.trim() ? Number(perHole) : null, max_per_octant: perOct.trim() ? Number(perOct) : null, min_octants: Number(minOct) || 0 },
-    discretisation: disc.map(Number), units: gmId ? units : null, cross_validation: cv,
+    discretisation: disc.map(Number), units: gmId ? units : null, cross_validation: sec ? false : cv,
+    ...(sec ? { rho: rho.trim() ? Number(rho) : null, ...(sec.kind === 'raster' ? { secondary_band: Number(secBand) || 1 } : { secondary_field: secField }) } : {}),
   });
-  const inputs = () => ({ boreholes: payload.datasetId, ...(gmId ? { model: gmId } : {}) });
+  const inputs = () => ({ boreholes: payload.datasetId, ...(gmId ? { model: gmId } : {}),
+    ...(sec ? { [sec.kind === 'raster' ? 'secondary_raster' : 'secondary_model']: sec.id } : {}) });
   useEffect(() => {
     if (!st.project || !vid) return;
-    const t = setTimeout(() => api.validateJob(st.project!.id, 'blockmodel.krige', inputs(), params()).then(setCheck).catch(() => setCheck(null)), 300);
+    const t = setTimeout(() => api.validateJob(st.project!.id, op, inputs(), params()).then(setCheck).catch(() => setCheck(null)), 300);
     return () => clearTimeout(t);
-  }, [vid, name, bs, padding, method, skMean, ranges, minS, maxS, perHole, perOct, minOct, declus, declusCell, disc, gmId, units, cv]);
+  }, [vid, name, bs, padding, method, skMean, ranges, minS, maxS, perHole, perOct, minOct, declus, declusCell, disc, gmId, units, cv, secId, secField, secBand, rho]);
   const run = async () => {
     if (!st.project) return;
     setBusy(true);
     try {
-      trackJob((await api.submitJob(st.project.id, 'blockmodel.krige', inputs(), params())).id);
-      st.toast('info', 'Kriging started; the block model appears in the drillhole panel.');
+      trackJob((await api.submitJob(st.project.id, op, inputs(), params())).id);
+      st.toast('info', sec ? 'Collocated co-kriging started; the block model appears in the drillhole panel.' : 'Kriging started; the block model appears in the drillhole panel.');
       onClose();
     } catch (e) { st.toast('error', (e as Error).message); } finally { setBusy(false); }
   };
   if (!ds) return null;
-  const tri = (v: string[], set: (x: string[]) => void, labels: string[], id: string, w = 60) => (
-    <>{labels.map((l, i) => <Field key={l} label={l}><input type="number" min={0} step="any" value={v[i]} style={{ width: w }} data-testid={`${id}-${i}`}
+  const tri = (v: string[], set: (x: string[]) => void, labels: string[], id: string, w = 60, disabled = false) => (
+    <>{labels.map((l, i) => <Field key={l} label={l}><input type="number" min={0} step="any" value={v[i]} style={{ width: w }} data-testid={`${id}-${i}`} disabled={disabled}
       onChange={(e) => set(v.map((x, j) => (j === i ? e.target.value : x)))} /></Field>)}</>);
   return (
     <Modal title={`Block model by kriging — ${ds.name}`} onClose={onClose} width={780} testId="bm-dialog"
       footer={<><button className="btn" onClick={onClose}>Cancel</button>
-        <button className="btn primary" onClick={run} disabled={busy || !check?.valid} data-testid="bm-run">{busy ? <Loader2 size={14} className="spin" /> : <Play size={14} />} Krige</button></>}>
+        <button className="btn primary" onClick={run} disabled={busy || !check?.valid} data-testid="bm-run">{busy ? <Loader2 size={14} className="spin" /> : <Play size={14} />} {sec ? 'Co-krige' : 'Krige'}</button></>}>
       {!vgs.length ? <p className="warn-text" data-testid="bm-no-variogram">Save a variogram model first (Variography…): the data, domain and model are taken from it.</p> : (<>
         <div className="row gap wrap">
           <Field label="Variogram model"><select value={vid} onChange={(e) => setVid(e.target.value)} data-testid="bm-variogram">
@@ -127,8 +139,8 @@ export function KrigeDialog({ payload, onClose }: { payload: { datasetId: string
         {vg?.fit && (vg.fit as any).warnings?.length > 0 && <div className="warn-text small">The variogram fit had warnings: {(vg.fit as any).warnings.join('; ')}</div>}
         <h4>Blocks</h4>
         <div className="row gap wrap">
-          {tri(bs, setBs, ['Size X (m)', 'Size Y (m)', 'Size Z (m)'], 'bm-bs')}
-          <Field label="Padding around data (m)"><input type="number" min={0} value={padding} onChange={(e) => setPadding(e.target.value)} style={{ width: 70 }} /></Field>
+          {tri(bs, setBs, ['Size X (m)', 'Size Y (m)', 'Size Z (m)'], 'bm-bs', 60, sec?.kind === 'block_model')}
+          <Field label="Padding around data (m)"><input type="number" min={0} value={padding} disabled={sec?.kind === 'block_model'} onChange={(e) => setPadding(e.target.value)} style={{ width: 70 }} /></Field>
           {tri(disc, setDisc, ['Discr. X', 'Discr. Y', 'Discr. Z'], 'bm-disc', 48)}
         </div>
         <div className="row gap wrap">
@@ -138,6 +150,22 @@ export function KrigeDialog({ payload, onClose }: { payload: { datasetId: string
             <label key={k} className="small"><input type="checkbox" checked={units.includes(Number(k))} data-testid={`bm-unit-${u}`}
               onChange={(e) => setUnits(e.target.checked ? [...units, Number(k)] : units.filter((x) => x !== Number(k)))} /> {u}</label>))}
         </div>
+        <h4>Secondary variable (collocated co-kriging)</h4>
+        <div className="row gap wrap">
+          <Field label="Secondary"><select value={secId} onChange={(e) => {
+            const d = st.datasets[e.target.value];
+            setSecId(e.target.value); setSecField('estimate');
+            if (d?.kind === 'block_model') { setBs(bmMeta(d)!.block_size.map(String)); setPadding('0'); }
+          }} data-testid="bm-secondary">
+            <option value="">none (kriging of the grades alone)</option>
+            {secondaries.map((d) => <option key={d.id} value={d.id}>{d.kind === 'raster' ? 'Raster' : 'Block model'}: {d.name}</option>)}</select></Field>
+          {sec?.kind === 'block_model' && <Field label="Field"><select value={secField} onChange={(e) => setSecField(e.target.value)} data-testid="bm-sec-field">
+            {secFields.map((f) => <option key={f} value={f}>{f}</option>)}</select></Field>}
+          {sec?.kind === 'raster' && <Field label="Band"><input type="number" min={1} value={secBand} onChange={(e) => setSecBand(e.target.value)} style={{ width: 50 }} /></Field>}
+          {sec && <Field label="Correlation ρ"><input type="number" min={-0.97} max={0.97} step="any" value={rho} placeholder="from the samples" onChange={(e) => setRho(e.target.value)} style={{ width: 110 }} data-testid="bm-rho" /></Field>}
+        </div>
+        {sec && <p className="small muted">Only the secondary value at each block is used, with Markov model 1: the cross-covariance is the grade covariance times
+          ρ·σ<sub>Y</sub>/σ<sub>Z</sub>. {sec.kind === 'raster' ? 'A raster is sampled at the block centres (and at the samples for ρ), so every block of a column gets the same value.' : 'The blocks take the grid of the secondary block model; samples get the value of the block they lie in.'}</p>}
         <h4>Kriging and search</h4>
         <div className="row gap wrap">
           <Field label="Method"><select value={method} onChange={(e) => setMethod(e.target.value as 'ok' | 'sk')} data-testid="bm-method"><option value="ok">Ordinary</option><option value="sk">Simple</option></select></Field>
@@ -156,7 +184,7 @@ export function KrigeDialog({ payload, onClose }: { payload: { datasetId: string
           {declus && <Field label="Cell (m)"><input type="number" min={0.1} value={declusCell} placeholder="search" onChange={(e) => setDeclusCell(e.target.value)} style={{ width: 70 }} /></Field>}
         </div>
         {vid && <ChangeOfSupport vid={vid} blockSize={bs.map(Number)} disc={disc.map(Number)} declus={declus} declusCell={declusCell.trim() ? Number(declusCell) : null} />}
-        <label className="small"><input type="checkbox" checked={cv} onChange={(e) => setCv(e.target.checked)} /> Leave-one-out cross-validation of the data</label>
+        <label className="small"><input type="checkbox" checked={cv && !sec} disabled={!!sec} onChange={(e) => setCv(e.target.checked)} /> Leave-one-out cross-validation of the data</label>
         {check && (check.errors.length > 0 || check.warnings.length > 0) && (
           <div className="small" data-testid="bm-check">{check.errors.map((e, i) => <div key={i} className="err-text">{e}</div>)}{check.warnings.map((w, i) => <div key={i} className="warn-text">{w}</div>)}</div>)}
       </>)}
@@ -195,6 +223,10 @@ export function BlockModelList({ ds }: { ds: Dataset }) {
                   <td>{Math.round(r.volume).toLocaleString()}</td><td className="muted">{(100 * b.uc!.global_dgm[i].tonnage).toFixed(1)}</td><td className="muted">{b.uc!.global_dgm[i].grade == null ? '—' : fmtNum(b.uc!.global_dgm[i].grade!, 4)}</td></tr>)}</tbody>
               </table>
               <div className="muted">Summed over the panels; “Global DGM” is the change of support of the whole domain without the panel estimates, for comparison.</div>
+            </> : b.collocated ? <>
+              <div><strong>{m.name}</strong> <span className="muted">· {b.method === 'sck' ? 'simple' : 'ordinary'} collocated co-kriging with {b.collocated.secondary.name}{b.collocated.secondary.field ? ` (${b.collocated.secondary.field})` : ''} · {b.variogram.name} v{b.variogram.version} · blocks {b.block_size.join(' × ')} m</span></div>
+              <div data-testid="bm-stats">{s.blocks_estimated.toLocaleString()} of {s.blocks_in_domain.toLocaleString()} blocks estimated · mean {fmtNum(s.estimate_mean ?? NaN, 4)} {b.unit ?? ''} (data {fmtNum(s.data_mean, 4)}, n = {s.data_n})
+                · ρ = {fmtNum(b.collocated.rho, 3)} ({b.collocated.rho_source === 'given' ? `given; ${fmtNum(b.collocated.rho_pairs, 3)} from` : 'from'} {b.collocated.n_pairs} pairs) · mean secondary weight {fmtNum((s as any).secondary_weight_mean ?? NaN, 3)}</div>
             </> : b.cokriging ? <>
               <div><strong>{m.name}</strong> <span className="muted">· {b.method === 'sock' ? 'standardised' : 'ordinary'} co-kriging with {b.cokriging.secondary_field} · {b.variogram.name} v{b.variogram.version} · blocks {b.block_size.join(' × ')} m</span></div>
               <div data-testid="bm-stats">{s.blocks_estimated.toLocaleString()} of {s.blocks_in_domain.toLocaleString()} blocks estimated · mean {fmtNum(s.estimate_mean ?? NaN, 4)} {b.unit ?? ''} (data {fmtNum(s.data_mean, 4)}, n = {s.data_n}; {b.cokriging.secondary_field} n = {(s as any).secondary_n})
@@ -212,7 +244,7 @@ export function BlockModelList({ ds }: { ds: Dataset }) {
             {b.warnings.map((w, i) => <div key={i} className="warn-text">{w}</div>)}
             <div className="row gap wrap" style={{ marginTop: 4 }}>
               <button className="btn small primary" onClick={() => st.openDialog('bm-view', { id: m.id })} data-testid="bm-open-view"><Box size={12} /> View</button>
-              {!b.uc && !b.indicator && !b.cokriging && !b.smu_support && <button className="btn small" onClick={() => st.openDialog('bm-uc', { id: m.id })} data-testid="bm-open-uc">Uniform conditioning…</button>}
+              {!b.uc && !b.indicator && !b.cokriging && !b.smu_support && !b.collocated && <button className="btn small" onClick={() => st.openDialog('bm-uc', { id: m.id })} data-testid="bm-open-uc">Uniform conditioning…</button>}
               {b.indicator && !b.smu_support && <button className="btn small" onClick={() => st.openDialog('bm-iks', { id: m.id })} data-testid="bm-open-iks">SMU support…</button>}
               {(['blocks.csv', 'blocks.vti'] as const).map((n) => <a key={n} className="btn small" href={`/api/datasets/${m.id}/blockmodel/download/${n}`} download><Download size={11} /> {n.split('.')[1].toUpperCase()}</a>)}
             </div>

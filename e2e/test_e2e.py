@@ -2164,6 +2164,22 @@ def test_block_model_workflow(page: Page):
     assert ucm["smu_per_panel"] == 400 and 0 < ucm["s"] <= ucm["r"] <= 1
     t = [r["tonnage"] for r in ucm["curve"]]
     assert t[0] >= t[1] >= t[2]
+    # collocated co-kriging with a secondary variable known at every block: here the Au panels field, through the UI
+    page.get_by_test_id("bh-krige").click()
+    page.get_by_test_id("bm-secondary").select_option(label="Block model: Au panels")
+    expect(page.get_by_test_id("bm-sec-field")).to_have_value("estimate")
+    expect(page.get_by_test_id("bm-bs-0")).to_have_value("100")  # the blocks of the secondary model
+    expect(page.get_by_test_id("bm-bs-0")).to_be_disabled()
+    page.get_by_test_id("bm-name").fill("Au collocated")
+    page.get_by_test_id("bm-min").fill("3")
+    expect(page.get_by_test_id("bm-run")).to_contain_text("Co-krige")
+    expect(page.get_by_test_id("bm-run")).to_be_enabled(timeout=10000)
+    shot(page, "e6d_collocated_cokriging")
+    page.get_by_test_id("bm-run").click()
+    card = page.get_by_test_id("bm-Au collocated")
+    expect(card.get_by_test_id("bm-stats")).to_contain_text("ρ =", timeout=120000)
+    co = next(d for d in c.get(f"/api/projects/{pid}/datasets").json() if d["name"] == "Au collocated")["metadata"]["block_model"]
+    assert co["collocated"]["support"] == "block" and co["block_size"] == [100.0, 100.0, 20.0] and 0 < co["collocated"]["rho"] < 1
 
 
 def test_indicator_kriging_workflow(page: Page):
