@@ -254,7 +254,8 @@ The scientific tests check numbers, not just that code runs. Examples:
 If you use TerraForge GIS in your work, please cite it. Every release from 0.41.0 on is archived on Zenodo with its
 own DOI:
 - **all versions** (always resolves to the latest): [10.5281/zenodo.25308740](https://doi.org/10.5281/zenodo.25308740);
-- **each version** has its own, e.g. 0.50.1: [10.5281/zenodo.25523838](https://doi.org/10.5281/zenodo.25523838),
+- **each version** has its own, e.g. 0.51.0: [10.5281/zenodo.25528430](https://doi.org/10.5281/zenodo.25528430),
+  0.50.1: [10.5281/zenodo.25523838](https://doi.org/10.5281/zenodo.25523838),
   0.50.0: [10.5281/zenodo.25508970](https://doi.org/10.5281/zenodo.25508970),
   0.49.0: [10.5281/zenodo.25505637](https://doi.org/10.5281/zenodo.25505637),
   0.48.0: [10.5281/zenodo.25489268](https://doi.org/10.5281/zenodo.25489268),
@@ -271,8 +272,8 @@ own DOI:
 
 Citation metadata is in [CITATION.cff](CITATION.cff) (GitHub's "Cite this repository" button gives APA and BibTeX).
 
-> Medeiros Souza, S. C. TerraForge GIS (version 0.50.1) [Computer software]. Zenodo.
-> https://doi.org/10.5281/zenodo.25523838
+> Medeiros Souza, S. C. TerraForge GIS (version 0.51.0) [Computer software]. Zenodo.
+> https://doi.org/10.5281/zenodo.25528430
 
 ## License
 
