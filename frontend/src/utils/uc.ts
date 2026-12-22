@@ -18,3 +18,14 @@ export function defaultCutoffs(mean: number | null | undefined): number[] {
   const r = (x: number) => Number(x.toPrecision(2));
   return [...new Set([r(mean / 2), r(mean), r(mean * 2)])];
 }
+
+type VgLike = { id: string; dataset_id?: string | null; source: Record<string, unknown> };
+const SAME = ['table', 'field', 'domain_table', 'domain_field', 'domain_value', 'bdl', 'negative_is_bdl', 'top_cut'];
+
+/** Variograms of the grades (not of indicators) on the same data as an indicator model's source. */
+export function gradeVariograms<T extends VgLike>(list: T[], src: Record<string, unknown>): T[] {
+  const norm = (v: unknown) => (v === undefined || v === '' ? null : v);
+  return list.filter((v) => v.source.indicator_threshold == null
+    && (!v.dataset_id || v.dataset_id === src.borehole_dataset_id)
+    && SAME.every((k) => norm(v.source[k]) === norm(src[k])));
+}

@@ -310,6 +310,10 @@ See [scientific/drillholes.md](scientific/drillholes.md).
   - The proportions are of sample-size volumes within each block, not of mining blocks. Read the warning about the
     upper tail: with few thresholds the top class carries one global mean. See
     [scientific/kriging.md](scientific/kriging.md#indicator-kriging).
+  - *SMU support…* (on an indicator model) corrects each block's distribution to mining-unit size: choose a variogram
+    of the grades (indicator variograms are not offered), the SMU size and the cut-offs (default: the thresholds).
+    The result lists the SMU tonnage, grade and volume above each cut-off next to the indicator model's own
+    proportions. See [scientific/kriging.md](scientific/kriging.md#change-of-support-of-indicator-distributions).
 - **Co-kriging**:
   - *Coregionalisation…*: choose the table, the primary (the variable to estimate) and the secondary, and
     optionally a domain and top-cuts, then *Compute*. Three plots appear per direction: each variable's variogram

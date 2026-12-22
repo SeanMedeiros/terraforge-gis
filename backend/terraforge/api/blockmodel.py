@@ -97,6 +97,12 @@ def swath(axis: Literal["x", "y", "z"] = "x", bands: int = Query(15, ge=2, le=20
 def cutoff(n: int = Query(25, ge=2, le=200), ds: Dataset = Depends(get_dataset)):
     """Volume and mean estimate above cut-off grades (no tonnage: density is not part of the model)."""
     b = _load(ds)
+    smu = (ds.metadata_ or {}).get("block_model", {}).get("smu_support")
+    if smu:
+        return {"rows": [{"cutoff": r["cutoff"], "volume": r["volume"], "mean_above": r["grade"], "fraction": r["tonnage"]}
+                         for r in smu["curve"]], "block_volume": float(np.prod(b["size"])), "uc": True,
+                "note": "Indicator distributions corrected to SMU support (affine): recoverable volume and grade of SMUs "
+                        "above each cut-off, summed over the panels (ideal selection; no information effect)."}
     ucm = (ds.metadata_ or {}).get("block_model", {}).get("uc")
     if ucm:
         return {"rows": [{"cutoff": r["cutoff"], "volume": r["volume"], "mean_above": r["grade"], "fraction": r["tonnage"]}

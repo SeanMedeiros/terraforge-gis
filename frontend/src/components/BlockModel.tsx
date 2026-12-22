@@ -33,6 +33,10 @@ export type BlockModelMeta = {
     panel_model: { id: string; name: string }; variance_captured: number;
     curve: { cutoff: number; tonnage: number; metal: number; grade: number | null; volume: number }[];
     global_dgm: { cutoff: number; tonnage: number; metal: number; grade: number | null }[] };
+  smu_support?: { method: string; f: number; cutoffs: number[]; smu_size: number[]; panel_size: number[]; smu_per_panel: number;
+    ik_model: { id: string; name: string }; variogram: { name: string; version: number };
+    curve: { cutoff: number; tonnage: number; metal: number; grade: number | null; volume: number }[];
+    point_curve: { cutoff: number; tonnage: number; metal: number; grade: number | null; volume: number }[] };
 };
 const bmMeta = (d: Dataset) => (d.metadata as { block_model?: BlockModelMeta }).block_model;
 const VIRIDIS = ['#440154', '#46327e', '#365c8d', '#277f8e', '#1fa187', '#4ac16d', '#a0da39', '#fde725'];
@@ -173,7 +177,16 @@ export function BlockModelList({ ds }: { ds: Dataset }) {
         const s = b.stats, cv = b.cross_validation;
         return (
           <div key={m.id} className="card small" style={{ padding: 8, marginBottom: 6 }} data-testid={`bm-${m.name}`}>
-            {b.uc ? <>
+            {b.smu_support ? <>
+              <div><strong>{m.name}</strong> <span className="muted">· {b.smu_support.ik_model.name} corrected to SMU {b.smu_support.smu_size.join(' × ')} m (affine, f = {fmtNum(b.smu_support.f, 3)}; variogram {b.smu_support.variogram.name} v{b.smu_support.variogram.version})</span></div>
+              <div data-testid="bm-stats">{s.blocks_estimated.toLocaleString()} panels of {b.smu_support.panel_size.join(' × ')} m ({fmtNum(b.smu_support.smu_per_panel, 4)} SMUs each)</div>
+              <table className="small" data-testid="bm-smu-curve" style={{ marginTop: 4 }}>
+                <thead><tr><th>Cut-off ({b.unit ?? b.field})</th><th>SMU tonnage %</th><th>Grade above</th><th>Volume (m³)</th><th className="muted">Points %</th><th className="muted">grade</th></tr></thead>
+                <tbody>{b.smu_support.curve.map((r, i) => <tr key={r.cutoff}><td>{fmtNum(r.cutoff, 4)}</td><td>{(100 * r.tonnage).toFixed(1)}</td><td>{r.grade == null ? '—' : fmtNum(r.grade, 4)}</td>
+                  <td>{Math.round(r.volume).toLocaleString()}</td><td className="muted">{(100 * b.smu_support!.point_curve[i].tonnage).toFixed(1)}</td><td className="muted">{b.smu_support!.point_curve[i].grade == null ? '—' : fmtNum(b.smu_support!.point_curve[i].grade!, 4)}</td></tr>)}</tbody>
+              </table>
+              <div className="muted">Summed over the panels; “Points” is the indicator model itself (point support), for comparison.</div>
+            </> : b.uc ? <>
               <div><strong>{m.name}</strong> <span className="muted">· uniform conditioning of {b.uc.panel_model.name} · SMU {b.uc.smu_size.join(' × ')} m in panels {b.uc.panel_size.join(' × ')} m ({fmtNum(b.uc.smu_per_panel, 4)} SMUs each)</span></div>
               <div data-testid="bm-stats">{s.blocks_estimated.toLocaleString()} panels · support coefficients r = {fmtNum(b.uc.r, 3)} (SMU), s = {fmtNum(b.uc.s, 3)} (panel estimates), ρ = {fmtNum(b.uc.rho, 3)}</div>
               <table className="small" data-testid="bm-uc-curve" style={{ marginTop: 4 }}>
@@ -199,7 +212,8 @@ export function BlockModelList({ ds }: { ds: Dataset }) {
             {b.warnings.map((w, i) => <div key={i} className="warn-text">{w}</div>)}
             <div className="row gap wrap" style={{ marginTop: 4 }}>
               <button className="btn small primary" onClick={() => st.openDialog('bm-view', { id: m.id })} data-testid="bm-open-view"><Box size={12} /> View</button>
-              {!b.uc && !b.indicator && !b.cokriging && <button className="btn small" onClick={() => st.openDialog('bm-uc', { id: m.id })} data-testid="bm-open-uc">Uniform conditioning…</button>}
+              {!b.uc && !b.indicator && !b.cokriging && !b.smu_support && <button className="btn small" onClick={() => st.openDialog('bm-uc', { id: m.id })} data-testid="bm-open-uc">Uniform conditioning…</button>}
+              {b.indicator && !b.smu_support && <button className="btn small" onClick={() => st.openDialog('bm-iks', { id: m.id })} data-testid="bm-open-iks">SMU support…</button>}
               {(['blocks.csv', 'blocks.vti'] as const).map((n) => <a key={n} className="btn small" href={`/api/datasets/${m.id}/blockmodel/download/${n}`} download><Download size={11} /> {n.split('.')[1].toUpperCase()}</a>)}
             </div>
           </div>

@@ -271,6 +271,10 @@ State-changing cookie requests must come from the same origin.
     - parameters `{name, smu_size[3], smu_discretisation[3], cutoffs[1..12] (increasing), decluster, decluster_cell?, variance (data|sill), panel_variance (experimental|kriging), hermite_terms}`;
     - output: a `block_model` on the panel grid with `estimate`, `y_star` and `tonnage_k`, `grade_k`, `metal_k` per cut-off; `metadata.block_model.uc` holds `{cutoffs, smu_size, panel_size, smu_per_panel, r, r_panel, s, rho, var_smu, var_panel, var_panel_estimates, variance_captured, curve[{cutoff, tonnage, metal, grade, volume}], global_dgm[…], panel_model{id, name}, declustering}`; `method` is `uc`.
     - `blockmodel/cutoff` on such a model returns the uniform-conditioning curve (`uc: true`).
+  - Processing `blockmodel.ik_support` (change of support of indicator distributions, affine):
+    - input `ik_model`: a `block_model` made by `blockmodel.ik`;
+    - parameters `{name, variogram_id (a variogram of the grades on the same data), smu_size[3], smu_discretisation[3], cutoffs? (≤ 12, increasing; default the thresholds), method: "affine"}`;
+    - output: a `block_model` with `estimate` (E-type), `local_variance_smu`, `tonnage_k`, `grade_k`, `metal_k`; `metadata.block_model.smu_support` holds `{method, f, gamma_bar_panel, gamma_bar_smu, cutoffs, smu_size, panel_size, smu_per_panel, curve[…], point_curve[…], variogram, ik_model}`; `blockmodel/cutoff` returns its curve.
   - Read-only endpoints under `/api/datasets/{id}/blockmodel/`:
     - `field.bin?field=`: float32 per block, x fastest, NaN = no value; the fields are those in `metadata.block_model.fields`;
     - `samples`: the data used;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { defaultCutoffs, smuCheck } from './uc';
+import { defaultCutoffs, gradeVariograms, smuCheck } from './uc';
 
 describe('smuCheck', () => {
   it('counts SMUs per panel and flags non-whole divisions', () => {
@@ -21,5 +21,19 @@ describe('defaultCutoffs', () => {
     expect(defaultCutoffs(1)).toEqual([0.5, 1, 2]);
     expect(defaultCutoffs(null)).toEqual([]);
     expect(defaultCutoffs(-1)).toEqual([]);
+  });
+});
+
+describe('gradeVariograms', () => {
+  it('keeps grade variograms of the same data and dataset', () => {
+    const src = { borehole_dataset_id: 'd1', table: 'comp', field: 'Au', top_cut: null };
+    const l = [
+      { id: 'a', dataset_id: 'd1', source: { table: 'comp', field: 'Au' } },
+      { id: 'b', dataset_id: 'd1', source: { table: 'comp', field: 'Au', indicator_threshold: 0.5 } },
+      { id: 'c', dataset_id: 'd2', source: { table: 'comp', field: 'Au' } },
+      { id: 'd', dataset_id: 'd1', source: { table: 'comp', field: 'Cu' } },
+      { id: 'e', dataset_id: 'd1', source: { table: 'comp', field: 'Au', top_cut: 5 } },
+    ];
+    expect(gradeVariograms(l, src).map((v) => v.id)).toEqual(['a']);
   });
 });

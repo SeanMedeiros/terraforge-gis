@@ -2233,7 +2233,29 @@ def test_indicator_kriging_workflow(page: Page):
     bm = next(d for d in c.get(f"/api/projects/{pid}/datasets").json() if d["kind"] == "block_model")
     meta = bm["metadata"]["block_model"]
     assert meta["indicator"]["thresholds"] == [t25, t50, t75] and meta["indicator"]["variant"] == "multiple"
-    page.keyboard.press("Escape")
+    # change of support of the local distributions: 10 × 10 × 5 m SMUs, with a variogram of the grades
+    page.get_by_test_id("bm-viewer").get_by_role("button", name="Close").click()
+    c.post(f"/api/projects/{pid}/variograms", json={
+        "name": "Au grade", "dataset_id": bh["id"], "source": src, "experimental": {}, "fit": None,
+        "model": {"nugget": 0.0002, "structures": [{"type": "spherical", "sill": 0.0008, "ranges": [300, 300, 60]}],
+                  "azimuth": 0, "dip": 0, "rake": 0}}).raise_for_status()
+    card.get_by_test_id("bm-open-iks").click()
+    expect(page.get_by_test_id("iks-dialog")).to_be_visible()
+    expect(page.get_by_test_id("iks-variogram")).to_contain_text("Au grade v1")
+    assert page.get_by_test_id("iks-variogram").locator("option").count() == 1  # the indicator variograms are not offered
+    for i, v in enumerate(("10", "10", "5")):
+        page.get_by_test_id(f"iks-smu-{i}").fill(v)
+    expect(page.get_by_test_id("iks-smu-summary")).to_contain_text("100 SMUs per panel")
+    expect(page.get_by_test_id("iks-cutoffs")).to_have_value(f"{t25:g}, {t50:g}, {t75:g}")
+    expect(page.get_by_test_id("iks-run")).to_be_enabled(timeout=10000)
+    shot(page, "e6d_indicator_smu_support")
+    page.get_by_test_id("iks-run").click()
+    smu = page.get_by_test_id("bm-Au MIK — SMU support").get_by_test_id("bm-smu-curve")
+    expect(smu).to_be_visible(timeout=120000)
+    assert smu.locator("tbody tr").count() == 3
+    sm = next(d for d in c.get(f"/api/projects/{pid}/datasets").json() if d["kind"] == "block_model"
+              and d["metadata"]["block_model"].get("smu_support"))["metadata"]["block_model"]["smu_support"]
+    assert 0 < sm["f"] < 1 and sm["cutoffs"] == [t25, t50, t75]
 
 
 def test_cokriging_workflow(page: Page):

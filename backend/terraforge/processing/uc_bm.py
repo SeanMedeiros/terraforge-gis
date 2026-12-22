@@ -67,6 +67,8 @@ def _panel_meta(ds) -> dict:
         raise OperationValidationError("Uniform conditioning needs panels kriged from the grades, not an indicator-kriging model")
     if meta.get("cokriging"):
         raise OperationValidationError("Uniform conditioning needs panels estimated by kriging of one variable, not co-kriging")
+    if meta.get("smu_support"):
+        raise OperationValidationError("The input is an indicator model corrected to SMU support, not a kriged panel model")
     if meta.get("uc"):
         raise OperationValidationError("The input is already a uniform-conditioning model: choose the kriged panel model")
     return meta

@@ -235,9 +235,43 @@ processing operation `blockmodel.ik`.
   - Simple IK beyond the range returns the global proportions, and the E-type the data mean.
   - Through the API, the job's E-type equals a direct computation from the stored samples.
 - **Limitations:**
-  - The proportions are those of point-support values within each block, not of mining blocks: there is no change
-    of support of the local distributions (no affine or indirect lognormal correction).
+  - The proportions are those of point-support values within each block, not of mining blocks; the change of support
+    of the local distributions is the next section.
   - No indicator cross-validation; no soft (prior-probability) data; no indicator co-kriging.
+
+## Change of support of indicator distributions
+
+An indicator-kriging model can be corrected to the support of selective mining units (*Block models* ▸ *SMU
+support…*). Code: `terraforge/geology/ik_support.py` and the processing operation `blockmodel.ik_support`.
+
+- **Local distribution of a panel:** the mixture Σ_j p_j F_j, with the panel's class probabilities p_j and the
+  (declustered) distribution F_j of the data in each class — the same model as the E-type. The data and weights are
+  reloaded from the indicator model's source and declustering cell; the class means must match the stored ones,
+  else the data changed and the run is refused.
+- **Variance adjustment factor:** f = D²(v|V) / D²(·|V) = (γ̄(V,V) − γ̄(v,v)) / γ̄(V,V), the dispersion variance of SMUs
+  within the panel over that of points (Krige's relation), from a variogram of the grades chosen by the user (indicator
+  variograms are refused) on the same data.
+- **Affine correction:** SMU grades within the panel follow m_V + √f (Z − m_V), Z from the panel's mixture. For a
+  cut-off z_c, with z* = m_V + (z_c − m_V)/√f:
+  - T(z_c) = Σ_j p_j P_j(Z > z*), the proportion of the panel in SMUs above the cut-off;
+  - Q(z_c) = (1 − √f) m_V T + √f Σ_j p_j E_j[Z 1{Z > z*}], their metal per unit of panel tonnage; grade Q/T.
+  These are exact sums over the sorted, weighted data of each class. “Above” is strict, as for the indicators.
+- **Output:** a block model on the panel grid with the E-type, the SMU local variance and, per cut-off (default: the
+  thresholds; at most 12), `tonnage_k`, `grade_k`, `metal_k`. The curve summed over the panels is listed next to the
+  indicator model's own (point-support) curve.
+- **Tests:**
+  - Brute force: enumerating every weighted datum of each panel's mixture, transforming it and summing gives the same
+    T and Q (to 10⁻¹²), the same mean and the corrected variance.
+  - f = 1 returns the kriged proportions at the thresholds (including data tied with a threshold); below every grade Q
+    is the E-type; the corrected variance is f times the point variance.
+  - Per panel, the SMU proportion above a cut-off is smaller than the point proportion where the cut-off is above the
+    panel mean and larger where it is below; grades are above their cut-off.
+  - The job on the synthetic drillholes: E-type kept, point curve equal to the indicator model's, these per-panel
+    inequalities, proportions in [0, 1]; an indicator variogram, an SMU larger than the panel and an already corrected
+    model are refused.
+- **Limits:** the affine correction keeps the shape of each local distribution — for skewed grades and small SMUs it
+  under-states the low-grade part and keeps a point-like upper tail (GSLIB's indirect lognormal correction is not
+  implemented); one f for all panels; no information effect; proportions, not locations, within each panel.
 
 ## Coregionalisation and co-kriging
 
@@ -305,8 +339,9 @@ Co-kriging…* estimates the first (primary) from its own samples and those of t
   the unit restriction. There is no soft-boundary treatment.
 - **Not implemented:**
   - kriging with external drift (indicator kriging and co-kriging are above);
-  - the information effect (selection on future grade-control estimates) and localised uniform conditioning; the
-    global and local (uniform conditioning) changes of support are above;
+  - the information effect (selection on future grade-control estimates), localised uniform conditioning and the
+    indirect lognormal correction; the global and local changes of support (uniform conditioning, affine correction of
+    indicator distributions) are above;
   - tonnage (no density model).
 
 ## References
