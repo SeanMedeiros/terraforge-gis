@@ -77,6 +77,8 @@ class BlockModelIKSupportOp(Operation):
         "One variance factor f for all panels, from a stationary grade variogram.",
         "Ideal selection on true SMU grades: no information effect.",
         "Proportions within each panel, not the location of the ore SMUs.",
+        "Within-class distributions are those of the data: with gaps in a sparse upper tail, proportions above cut-offs "
+        "inside a gap do not change with the support.",
     ]
 
     def validate(self, inputs, params: IKSupportParams) -> list[str]:

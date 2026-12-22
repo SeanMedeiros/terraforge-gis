@@ -271,7 +271,10 @@ support…*). Code: `terraforge/geology/ik_support.py` and the processing operat
     model are refused.
 - **Limits:** the affine correction keeps the shape of each local distribution — for skewed grades and small SMUs it
   under-states the low-grade part and keeps a point-like upper tail (GSLIB's indirect lognormal correction is not
-  implemented); one f for all panels; no information effect; proportions, not locations, within each panel.
+  implemented); one f for all panels; no information effect; proportions, not locations, within each panel. The
+  within-class distributions are those of the data, so in a sparse upper tail the proportion above a cut-off falls in
+  steps: on the demo drillholes (no data between 0.175 and 0.4165 ppm, nor between 0.84 and 1.6 ppm) the SMU and point
+  proportions above 0.3 and 1 ppm are equal. More thresholds in the tail, or more data, reduce this.
 
 ## Coregionalisation and co-kriging
 
