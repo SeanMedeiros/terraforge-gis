@@ -29,6 +29,10 @@ export type BlockModelMeta = {
   indicator?: { variant: 'multiple' | 'median'; thresholds: number[]; global_cdf: number[]; class_means: number[];
     curve: { cutoff: number; fraction: number | null; volume: number; mean_above: number | null }[]; weights: string };
   cokriging?: { secondary_field: string; secondary_unit: string | null; means: number[]; secondary_max_samples: number };
+  uc?: { cutoffs: number[]; smu_size: number[]; panel_size: number[]; smu_per_panel: number; r: number; r_panel: number; s: number; rho: number;
+    panel_model: { id: string; name: string }; variance_captured: number;
+    curve: { cutoff: number; tonnage: number; metal: number; grade: number | null; volume: number }[];
+    global_dgm: { cutoff: number; tonnage: number; metal: number; grade: number | null }[] };
 };
 const bmMeta = (d: Dataset) => (d.metadata as { block_model?: BlockModelMeta }).block_model;
 const VIRIDIS = ['#440154', '#46327e', '#365c8d', '#277f8e', '#1fa187', '#4ac16d', '#a0da39', '#fde725'];
@@ -169,7 +173,16 @@ export function BlockModelList({ ds }: { ds: Dataset }) {
         const s = b.stats, cv = b.cross_validation;
         return (
           <div key={m.id} className="card small" style={{ padding: 8, marginBottom: 6 }} data-testid={`bm-${m.name}`}>
-            {b.cokriging ? <>
+            {b.uc ? <>
+              <div><strong>{m.name}</strong> <span className="muted">· uniform conditioning of {b.uc.panel_model.name} · SMU {b.uc.smu_size.join(' × ')} m in panels {b.uc.panel_size.join(' × ')} m ({fmtNum(b.uc.smu_per_panel, 4)} SMUs each)</span></div>
+              <div data-testid="bm-stats">{s.blocks_estimated.toLocaleString()} panels · support coefficients r = {fmtNum(b.uc.r, 3)} (SMU), s = {fmtNum(b.uc.s, 3)} (panel estimates), ρ = {fmtNum(b.uc.rho, 3)}</div>
+              <table className="small" data-testid="bm-uc-curve" style={{ marginTop: 4 }}>
+                <thead><tr><th>Cut-off ({b.unit ?? b.field})</th><th>SMU tonnage %</th><th>Grade above</th><th>Volume (m³)</th><th className="muted">Global DGM %</th><th className="muted">grade</th></tr></thead>
+                <tbody>{b.uc.curve.map((r, i) => <tr key={r.cutoff}><td>{fmtNum(r.cutoff, 4)}</td><td>{(100 * r.tonnage).toFixed(1)}</td><td>{r.grade == null ? '—' : fmtNum(r.grade, 4)}</td>
+                  <td>{Math.round(r.volume).toLocaleString()}</td><td className="muted">{(100 * b.uc!.global_dgm[i].tonnage).toFixed(1)}</td><td className="muted">{b.uc!.global_dgm[i].grade == null ? '—' : fmtNum(b.uc!.global_dgm[i].grade!, 4)}</td></tr>)}</tbody>
+              </table>
+              <div className="muted">Summed over the panels; “Global DGM” is the change of support of the whole domain without the panel estimates, for comparison.</div>
+            </> : b.cokriging ? <>
               <div><strong>{m.name}</strong> <span className="muted">· {b.method === 'sock' ? 'standardised' : 'ordinary'} co-kriging with {b.cokriging.secondary_field} · {b.variogram.name} v{b.variogram.version} · blocks {b.block_size.join(' × ')} m</span></div>
               <div data-testid="bm-stats">{s.blocks_estimated.toLocaleString()} of {s.blocks_in_domain.toLocaleString()} blocks estimated · mean {fmtNum(s.estimate_mean ?? NaN, 4)} {b.unit ?? ''} (data {fmtNum(s.data_mean, 4)}, n = {s.data_n}; {b.cokriging.secondary_field} n = {(s as any).secondary_n})
                 · variance reduced by {fmtNum(100 * ((s as any).variance_reduction_mean ?? NaN), 2)} % on average by the secondary</div>
@@ -186,6 +199,7 @@ export function BlockModelList({ ds }: { ds: Dataset }) {
             {b.warnings.map((w, i) => <div key={i} className="warn-text">{w}</div>)}
             <div className="row gap wrap" style={{ marginTop: 4 }}>
               <button className="btn small primary" onClick={() => st.openDialog('bm-view', { id: m.id })} data-testid="bm-open-view"><Box size={12} /> View</button>
+              {!b.uc && !b.indicator && !b.cokriging && <button className="btn small" onClick={() => st.openDialog('bm-uc', { id: m.id })} data-testid="bm-open-uc">Uniform conditioning…</button>}
               {(['blocks.csv', 'blocks.vti'] as const).map((n) => <a key={n} className="btn small" href={`/api/datasets/${m.id}/blockmodel/download/${n}`} download><Download size={11} /> {n.split('.')[1].toUpperCase()}</a>)}
             </div>
           </div>

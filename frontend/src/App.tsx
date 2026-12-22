@@ -23,6 +23,7 @@ import { EmViewer } from './components/EM';
 import { PointCloudPanel, PointCloudViewer } from './components/PointCloud';
 import { BlockModelViewer, KrigeDialog } from './components/BlockModel';
 import { IndicatorKrigeDialog } from './components/IndicatorKrige';
+import { UniformConditioningDialog } from './components/UniformConditioning';
 import { CoKrigeDialog, CoregDialog } from './components/Coregionalisation';
 import { BhHistoryDialog, BulkEditDialog } from './components/BulkEdit';
 import { GeoModelBuilder, GeoModelPanel, GeoModelViewer } from './components/GeoModel';
@@ -94,6 +95,7 @@ function DialogHost() {
     case 'gm-view': return <GeoModelViewer payload={p} onClose={close} />;
     case 'bm-krige': return <KrigeDialog payload={p} onClose={close} />;
     case 'bm-ik': return <IndicatorKrigeDialog payload={p} onClose={close} />;
+    case 'bm-uc': return <UniformConditioningDialog payload={p} onClose={close} />;
     case 'coreg': return <CoregDialog payload={p} onClose={close} />;
     case 'bm-cok': return <CoKrigeDialog payload={p} onClose={close} />;
     case 'bh-bulk': return <BulkEditDialog payload={p} onClose={close} />;

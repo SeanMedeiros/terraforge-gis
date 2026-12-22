@@ -292,6 +292,12 @@ See [scientific/drillholes.md](scientific/drillholes.md).
       cut-off filter; x/y/z clipping; vertical exaggeration; samples), a swath plot along x, y or z, and the curve of
       volume and mean grade above cut-off.
     - Downloads: CSV of the estimated blocks and VTI for ParaView.
+    - *Uniform conditioning…* (on a kriged model) treats its blocks as panels and gives, for each panel, the
+      expected share of selective mining units (SMUs) above each cut-off, their grade and metal. Set the SMU size
+      (it must fit in the panel; the number of SMUs per panel is shown), up to 12 cut-offs, and the Gaussian-model
+      options. The result is a new block model listed with a table of SMU tonnage, grade and volume above each
+      cut-off, next to the global change of support for comparison. See
+      [scientific/kriging.md](scientific/kriging.md#uniform-conditioning-local-change-of-support).
 - **Indicator kriging** (*Indicator kriging…*):
   - Make the indicator variograms first: in *Variography…* type a threshold in *Indicator ≤*, compute, fit and save.
     Repeat for each threshold. The y axis then has no unit, and the sill is about p(1 − p).

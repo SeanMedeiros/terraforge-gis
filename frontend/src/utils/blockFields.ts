@@ -4,12 +4,13 @@ export const FIELD_LABEL: Record<string, string> = {
   n_samples: 'Samples used', mean_distance: 'Mean distance (m)',
 };
 
-type FieldsMeta = { fields?: { name: string; description: string }[]; ranges: Record<string, [number, number]>; indicator?: unknown; cokriging?: unknown };
+type FieldsMeta = { fields?: { name: string; description: string }[]; ranges: Record<string, [number, number]>; indicator?: unknown; cokriging?: unknown; uc?: unknown };
 
-/** Fields to colour by, with labels: the kriging fields, or those listed in an indicator or co-kriging model's metadata. */
+/** Fields to colour by, with labels: the kriging fields, or those listed in an indicator, co-kriging or
+ * uniform-conditioning model's metadata. */
 export function viewFields(b: FieldsMeta): [string, string][] {
-  if (b.fields?.length && (b.indicator || b.cokriging)) {
-    return b.fields.filter((f) => b.ranges[f.name]).map((f) => [f.name, f.name === 'estimate' ? (b.indicator ? 'E-type estimate' : 'Co-kriged estimate')
+  if (b.fields?.length && (b.indicator || b.cokriging || b.uc)) {
+    return b.fields.filter((f) => b.ranges[f.name]).map((f) => [f.name, f.name === 'estimate' ? (b.indicator ? 'E-type estimate' : b.uc ? 'Panel estimate' : 'Co-kriged estimate')
       : f.description.charAt(0).toUpperCase() + f.description.slice(1)]);
   }
   return Object.entries(FIELD_LABEL).filter(([k]) => b.ranges[k]);

@@ -26,4 +26,10 @@ describe('viewFields', () => {
     const f = viewFields({ ranges, cokriging: {}, fields: [{ name: 'estimate', description: 'co-kriged Au_ppm' }, { name: 'n_samples', description: 'number of primary samples used' }] });
     expect(f).toEqual([['estimate', 'Co-kriged estimate'], ['n_samples', 'Number of primary samples used']]);
   });
+  it('lists a uniform-conditioning model from its metadata', () => {
+    const r = { estimate: [0, 1], tonnage_1: [0, 1] } as Record<string, [number, number]>;
+    const f = viewFields({ ranges: r, uc: {}, fields: [{ name: 'estimate', description: 'panel estimate (ordinary kriging)' },
+      { name: 'tonnage_1', description: 'proportion of the panel in SMUs ≥ 0.5' }, { name: 'grade_1', description: 'mean grade of the SMUs ≥ 0.5' }] });
+    expect(f).toEqual([['estimate', 'Panel estimate'], ['tonnage_1', 'Proportion of the panel in SMUs ≥ 0.5']]);
+  });
 });

@@ -235,7 +235,7 @@ def test_full_workflow(page: Page):
     # 11. save, reload, reopen: layers and styles persist
     page.get_by_test_id("tb-save").click()
     expect(page.get_by_test_id("toast-success").last).to_contain_text("saved")
-    page.reload()
+    open_app(page)
     page.locator(".project-open", has_text=name).click()
     expect(page.get_by_test_id("layer-tree")).to_contain_text("hillshade")
     tree2 = page.get_by_test_id("layer-tree").inner_text()
@@ -600,7 +600,7 @@ def test_layout_composer_exports(page: Page):
     page.get_by_test_id("tb-save").click()
     expect(page.get_by_test_id("toast-success").last).to_contain_text("saved")
     # Layout persists with the project
-    page.reload()
+    open_app(page)
     page.locator(".project-open", has_text=name).click()
     page.get_by_test_id("menu-layout").click()
     expect(page.locator(".menu-item", has_text="Layout 1")).to_be_visible()
@@ -2126,6 +2126,45 @@ def test_block_model_workflow(page: Page):
     assert len(csv) == 2 + before
     page.keyboard.press("Escape")
 
+    # uniform conditioning needs large panels kriged from many samples (the 50 m blocks above, estimated from 3 samples
+    # each, vary like the samples and are refused): krige 100 × 100 × 20 m panels through the API, then condition them
+    page.get_by_test_id("bm-viewer").get_by_role("button", name="Close").click()
+    expect(page.get_by_test_id("bm-viewer")).to_be_hidden()
+    vid = next(v["id"] for v in c.get(f"/api/projects/{pid}/variograms").json() if v["name"] == "Au all composites")
+    job = c.post(f"/api/projects/{pid}/jobs", json={"operation": "blockmodel.krige", "inputs": {"boreholes": bh["id"]}, "parameters": {
+        "name": "Au panels", "variogram_id": vid, "block_size": [100, 100, 20], "padding": 0, "cross_validation": False,
+        "search": {"min_samples": 3, "max_samples": 24, "max_per_hole": 6}, "discretisation": [3, 3, 2]}}).raise_for_status().json()
+    for _ in range(240):
+        if c.get(f"/api/jobs/{job['id']}").json()["status"] in ("succeeded", "failed"):
+            break
+        time.sleep(0.5)
+    assert c.get(f"/api/jobs/{job['id']}").json()["status"] == "succeeded"
+    open_app(page)
+    page.locator(".project-open", has_text=name).click()
+    page.get_by_test_id("menu-drillholes").click()
+    page.get_by_test_id("menu-bh-panel").click()
+    page.get_by_test_id("bm-Au panels").get_by_test_id("bm-open-uc").click()
+    expect(page.get_by_test_id("uc-dialog")).to_be_visible()
+    for i, v in enumerate(("10", "10", "5")):
+        page.get_by_test_id(f"uc-smu-{i}").fill(v)
+    expect(page.get_by_test_id("uc-smu-summary")).to_contain_text("400 SMUs per panel")
+    page.get_by_test_id("uc-smu-0").fill("120")
+    expect(page.get_by_test_id("uc-smu-summary")).to_contain_text("larger than the panel along X")
+    expect(page.get_by_test_id("uc-run")).to_be_disabled()
+    page.get_by_test_id("uc-smu-0").fill("10")
+    page.get_by_test_id("uc-cutoffs").fill("0.01, 0.03, 0.05")
+    expect(page.get_by_test_id("uc-run")).to_be_enabled(timeout=10000)
+    shot(page, "e6c_uniform_conditioning")
+    page.get_by_test_id("uc-run").click()
+    curve = page.get_by_test_id("bm-uc-curve")
+    expect(curve).to_be_visible(timeout=120000)
+    assert curve.locator("tbody tr").count() == 3
+    ucm = next(d for d in c.get(f"/api/projects/{pid}/datasets").json() if d["kind"] == "block_model"
+               and d["metadata"]["block_model"].get("uc"))["metadata"]["block_model"]["uc"]
+    assert ucm["smu_per_panel"] == 400 and 0 < ucm["s"] <= ucm["r"] <= 1
+    t = [r["tonnage"] for r in ucm["curve"]]
+    assert t[0] >= t[1] >= t[2]
+
 
 def test_indicator_kriging_workflow(page: Page):
     """An indicator variogram made in the variography dialog, then multiple-indicator kriging into a block model."""
@@ -2907,7 +2946,7 @@ def test_multiple_map_views(page: Page):
     pane.get_by_test_id("pane-name").fill("Units only")
     page.get_by_test_id("tb-save").click()
     expect(page.get_by_test_id("toast-success").last).to_contain_text("saved")
-    page.reload()
+    open_app(page)
     page.locator(".project-open", has_text=name).click()
     pane = page.get_by_test_id("map-pane-Units only")
     expect(pane).to_be_visible()

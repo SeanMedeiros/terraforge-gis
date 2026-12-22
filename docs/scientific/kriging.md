@@ -134,8 +134,48 @@ domain, top-cut), optionally declustered.
   - Through the API, γ̄(v,v) equals the kriging module's block variance, metal at cut-off 0 equals the mean on
     every support, and block grade above a high cut-off is lower than sample grade.
 - **Scope:** global recoverable resources with ideal selection on true block grades. There is no information
-  effect (blocks are selected on estimates in practice) and no local (per-panel) estimate, as uniform conditioning
-  would give.
+  effect (blocks are selected on estimates in practice). The local, per-panel version is uniform conditioning, below.
+
+## Uniform conditioning (local change of support)
+
+A block model by ordinary kriging with large blocks (the *panels*) can be conditioned to give, for each panel, the
+expected proportion of selective mining units (SMUs) above each cut-off, their metal and mean grade (*Block models*
+▸ *Uniform conditioning…*). Code: `terraforge/geology/uc.py` and the processing operation `blockmodel.uc`.
+
+- **Data and model:** the samples, value handling and variogram model are those the panels were kriged with (read
+  from the panel model's metadata), optionally declustered for the anamorphosis.
+- **Discrete Gaussian model** (as above): point anamorphosis φ; SMU support coefficient r from
+  Var(Z_v) = Var(Z) − γ̄(v,v); panel support coefficient r_V from the panel size and discretisation; and s for the
+  kriged panels from Var(Z*_V).
+  - Var(Z*_V) is the experimental variance of the panel estimates (default), or Var(Z_V) − mean σ²_K.
+  - The SMU and the kriged panel are bi-Gaussian with correlation ρ = s/r. This follows from SMUs uniformly located in
+    the panel (corr(Y_v, Y_V) = r_V/r) and conditionally unbiased panel estimates (corr(Y_V, Y*_V) = s/r_V).
+- **Per panel**, with y* = φ_s⁻¹(Z*_V) and the cut-off z_c = φ_r(y_c):
+  - T(z_c) = Φ((ρ y* − y_c)/√(1 − ρ²)) — proportion of the panel's tonnage in SMUs above the cut-off;
+  - Q(z_c) = ∫ φ_r(ρ y* + √(1 − ρ²) u) g(u) du over u ≥ (y_c − ρ y*)/√(1 − ρ²) — their metal per unit of panel
+    tonnage (Gauss–Legendre, 96 nodes, on u ≤ 8);
+  - m(z_c) = Q/T — their mean grade.
+- **Checks:**
+  - the SMU must not be larger than the panel along any axis;
+  - a panel that is not a whole number of SMUs, panels estimated by simple kriging, a mean slope of regression below
+    0.9 and fewer than 4 SMUs per panel give warnings;
+  - s > r is refused (the estimates would vary more than the SMUs); s > r_V gives a warning;
+  - estimates outside the panel anamorphosis' range are set to its end values and counted.
+- **Output:** a block model on the panel grid with the panel estimate, its Gaussian value and, per cut-off (at most
+  12), `tonnage_k`, `grade_k` and `metal_k`. The curve summed over the panels (volume at constant density) is shown
+  next to the global DGM curve of the SMUs over the whole domain.
+- **Tests:**
+  - Lognormal case (exact Hermite expansion m σⁿ/√n!): Z_v given y* is lognormal, so T and Q have closed forms. The
+    computed values match them to 10⁻⁶ (T) and 10⁻⁵ relative (Q), and y* to 10⁻⁶.
+  - Conditional unbiasedness: below every grade, Q equals the panel estimate (Σ φ_n (rρ)ⁿ ηₙ(y*) = φ_s(y*)), on a
+    skewed empirical anamorphosis with 10 % zeros.
+  - Averaging T and Q over Y*_V ~ N(0, 1) gives the global DGM curve of the SMUs (tonnage ± 0.002).
+  - Monte Carlo of the bi-Gaussian pair (400 000 draws) agrees with T (± 0.003) and Q (± 1 %).
+  - The job on the synthetic drillholes: estimates copied from the panels, proportions in [0, 1] and decreasing with
+    the cut-off, grades above the cut-off, the stored curve equal to the mean over panels; validation refuses an SMU
+    larger than the panel, decreasing cut-offs and a uniform-conditioning model as input.
+- **Limits:** ideal selection on true SMU grades (no information effect); one DGM for the whole domain; the result
+  says how much of each panel is ore, not where in the panel it is (no localisation); no density model.
 
 ## Indicator kriging
 
@@ -258,8 +298,8 @@ Co-kriging…* estimates the first (primary) from its own samples and those of t
   the unit restriction. There is no soft-boundary treatment.
 - **Not implemented:**
   - kriging with external drift (indicator kriging and co-kriging are above);
-  - local change of support (uniform conditioning) and the information effect; the global change of support is
-    above;
+  - the information effect (selection on future grade-control estimates) and localised uniform conditioning; the
+    global and local (uniform conditioning) changes of support are above;
   - tonnage (no density model).
 
 ## References
@@ -274,8 +314,13 @@ Co-kriging…* estimates the first (primary) from its own samples and those of t
 
 - Matheron, G. (1976). Forecasting block grade distributions: the transfer functions. In *Advanced Geostatistics in
   the Mining Industry*, 239–251. Reidel.
-- Rivoirard, J. (1994). *Introduction to Disjunctive Kriging and Non-Linear Geostatistics*, ch. 4–5. Oxford.
-- Chilès, J.-P., Delfiner, P. (2012). *Geostatistics: Modeling Spatial Uncertainty*, 2nd ed., §6.8. Wiley.
+- Rivoirard, J. (1994). *Introduction to Disjunctive Kriging and Non-Linear Geostatistics*, ch. 4–5; uniform
+  conditioning. Oxford.
+- Chilès, J.-P., Delfiner, P. (2012). *Geostatistics: Modeling Spatial Uncertainty*, 2nd ed., §6.8 and ch. 6. Wiley.
+- Remacre, A.Z. (1989). Uniform conditioning versus indicator kriging. In Armstrong, M. (ed.), *Geostatistics*,
+  vol. 4. Kluwer.
+- Neufeld, C., Deutsch, C.V. (2005). Calculating recoverable reserves with uniform conditioning. *Proceedings of
+  IAMG'05*, vol. 2, 1065–1070.
 
 - Journel, A.G., Huijbregts, C.J. (1978). *Mining Geostatistics*, ch. V. Academic Press.
 - Isaaks, E.H., Srivastava, R.M. (1989). *An Introduction to Applied Geostatistics*, ch. 12–13. Oxford University Press.

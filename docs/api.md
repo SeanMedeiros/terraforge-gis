@@ -266,6 +266,11 @@ State-changing cookie requests must come from the same origin.
     - parameters: `{name, variogram_ids[1..30], thresholds?, block_size[3], extent?, padding, units?, method (ok|sk), decluster, decluster_cell?, search{…}, discretisation[3]}`. One variogram per threshold (multiple-indicator), or one for all (median-indicator; `thresholds` then required). Without `thresholds`, they are taken from the indicator variograms;
     - output: a `block_model` dataset with fields `estimate` (E-type), `local_variance`, `p_above_1…K`, `cdf_correction`, `n_samples`, `n_holes`, `mean_distance`, `in_domain`; `metadata.block_model.indicator` holds `{variant, thresholds, global_cdf, class_means, class_variances, class_counts, curve[{cutoff, fraction, volume, mean_above}], weights}`, `method` is `ik_ok` or `ik_sk`, and `variograms` lists the versions used.
     - `blockmodel.krige` and the change of support refuse indicator variograms.
+  - Processing `blockmodel.uc` (uniform conditioning):
+    - input `panels`: a `block_model` made by `blockmodel.krige` (indicator, co-kriging and uniform-conditioning models are refused);
+    - parameters `{name, smu_size[3], smu_discretisation[3], cutoffs[1..12] (increasing), decluster, decluster_cell?, variance (data|sill), panel_variance (experimental|kriging), hermite_terms}`;
+    - output: a `block_model` on the panel grid with `estimate`, `y_star` and `tonnage_k`, `grade_k`, `metal_k` per cut-off; `metadata.block_model.uc` holds `{cutoffs, smu_size, panel_size, smu_per_panel, r, r_panel, s, rho, var_smu, var_panel, var_panel_estimates, variance_captured, curve[{cutoff, tonnage, metal, grade, volume}], global_dgm[…], panel_model{id, name}, declustering}`; `method` is `uc`.
+    - `blockmodel/cutoff` on such a model returns the uniform-conditioning curve (`uc: true`).
   - Read-only endpoints under `/api/datasets/{id}/blockmodel/`:
     - `field.bin?field=`: float32 per block, x fastest, NaN = no value; the fields are those in `metadata.block_model.fields`;
     - `samples`: the data used;
