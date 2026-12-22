@@ -1,4 +1,4 @@
-# TerraForge GIS
+# <img src="frontend/public/logo.svg" width="48" height="48" alt="" align="top"> TerraForge GIS
 
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25308740.svg)](https://doi.org/10.5281/zenodo.25308740)
 

@@ -65,7 +65,7 @@ function LoginScreen({ setupRequired }: { setupRequired: boolean }) {
     <div className="login">
       <form className="card login-card" onSubmit={submit} data-testid="login-form">
         <div className="start-brand">
-          <svg viewBox="0 0 32 32" width="36" height="36"><rect width="32" height="32" rx="6" fill="#1d2a33" /><path d="M4 24 L12 12 L17 19 L21 14 L28 24 Z" fill="#c9a227" /><path d="M4 27 H28" stroke="#6fa3b8" strokeWidth="2" /></svg>
+          <img src="/logo.svg" width={36} height={36} alt="" />
           <div><h1>TerraForge GIS</h1><p className="muted">Sign in to this server</p></div>
         </div>
         {project && <p className="notice">Your session ended. Sign in again to continue with “{project.name}”; unsaved changes are kept.</p>}

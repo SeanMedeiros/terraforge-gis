@@ -36,7 +36,7 @@ export function StartScreen() {
     <div className="start">
       <div className="start-top">
       <div className="start-brand">
-        <svg viewBox="0 0 32 32" width="42" height="42"><rect width="32" height="32" rx="6" fill="#1d2a33" /><path d="M4 24 L12 12 L17 19 L21 14 L28 24 Z" fill="#c9a227" /><path d="M4 27 H28" stroke="#6fa3b8" strokeWidth="2" /></svg>
+        <img src="/logo.svg" width={42} height={42} alt="" />
         <div>
           <h1>TerraForge GIS</h1>
           <p className="muted">Open-source GIS for geology and geophysics · <span data-testid="health">{health}</span></p>
