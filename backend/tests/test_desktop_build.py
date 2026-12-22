@@ -239,6 +239,10 @@ def test_pypi_source_sdist_or_upstream_tag(monkeypatch):
 
 
 def test_gnu_mirrors():
+    assert B.gnu_mirrors(["https://cairographics.org/releases/cairo-1.18.6.tar.xz"])[1:] == [
+        "https://deb.debian.org/debian/pool/main/c/cairo/cairo_1.18.6.orig.tar.xz"]
+    assert B.gnu_mirrors(["http://cairographics.org/releases/pixman-0.46.4.tar.gz"])[1:] == [
+        "https://deb.debian.org/debian/pool/main/p/pixman/pixman_0.46.4.orig.tar.gz"]
     assert B.gnu_mirrors(["https://gmplib.org/download/gmp/gmp-6.3.0.tar.xz", "https://ftp.gnu.org/gnu/gmp/gmp-6.3.0.tar.xz"]) == [
         "https://gmplib.org/download/gmp/gmp-6.3.0.tar.xz", "https://ftp.gnu.org/gnu/gmp/gmp-6.3.0.tar.xz",
         "https://ftpmirror.gnu.org/gmp/gmp-6.3.0.tar.xz", "https://mirrors.kernel.org/gnu/gmp/gmp-6.3.0.tar.xz"]

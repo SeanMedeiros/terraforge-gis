@@ -536,17 +536,22 @@ MIRROR_RULES = (
     (r"https?://ftp\.gnu\.org/(?:pub/)?gnu/(.+)$", ("https://ftpmirror.gnu.org/{}", "https://mirrors.kernel.org/gnu/{}")),
     (r"https?://download\.savannah\.(?:non)?gnu\.org/releases/(.+)$",
      ("https://download-mirror.savannah.gnu.org/releases/{}", "https://download.savannah.nongnu.org/releases/{}")),
+    # cairographics.org timed out from the runners on 2026-12-20/21 (v0.47.0, v0.49.0, v0.50.0); Debian's .orig tarballs
+    # of cairo and pixman are the upstream release files (cairo 1.18.6: same SHA-256, checked 2026-12-22)
+    (r"https?://(?:www\.)?cairographics\.org/releases/(cairo|pixman)-([0-9][0-9.]*)\.(tar\.(?:xz|gz|bz2))$",
+     ("https://deb.debian.org/debian/pool/main/{0[0]}/{0}/{0}_{1}.orig.{2}",)),
 )
 
 
 def gnu_mirrors(urls: list[str]) -> list[str]:
-    """`urls` followed by the official mirror equivalents of GNU and Savannah URLs."""
+    """`urls` followed by the official mirror equivalents of GNU and Savannah URLs (and Debian's copies of the
+    cairographics.org releases)."""
     out = list(urls)
     for u in urls:
         for pattern, templates in MIRROR_RULES:
             m = re.match(pattern, u)
             if m:
-                out += [t.format(m.group(1)) for t in templates if t.format(m.group(1)) not in out]
+                out += [t.format(*m.groups()) for t in templates if t.format(*m.groups()) not in out]
     return out
 
 
