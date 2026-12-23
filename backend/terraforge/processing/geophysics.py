@@ -1155,6 +1155,12 @@ class ERTInvertParams(BaseModel):
     invert_ip: bool = Field(True, description="Also invert chargeability when IP data are present")
     ip_rel_error: float = Field(0.05, gt=0, le=0.5)
     ip_floor_mv_v: float = Field(2.0, gt=0, description="IP absolute error floor (mV/V)")
+    regularisation: Literal["smooth", "blocky"] = Field("smooth", description="smooth (L2) or blocky (IRLS, L1 on the gradients)")
+    max_irls: int = Field(15, ge=1, le=40, description="Maximum IRLS (re-weighting) iterations for the blocky model")
+    doi: bool = Field(False, description="Depth-of-investigation index (two more inversions with low and high reference models)")
+    doi_factor: float = Field(10.0, ge=2, le=100, description="The two DOI reference resistivities are ρ0/f and ρ0·f")
+    doi_cutoff: float = Field(0.1, gt=0, lt=1, description="Cells with |R| at or above this value are below the depth of investigation")
+    doi_alpha_scale: float = Field(1.0, ge=1e-3, le=10, description="Smallness weight of the two DOI inversions relative to the model's (smaller: deeper, less conservative DOI)")
     output_name: str | None = None
 
 
@@ -1171,6 +1177,8 @@ class ERTInvertOp(Operation):
         "Cockett, R. et al. (2015). SimPEG: an open source framework for simulation and gradient based parameter estimation in geophysical applications. Computers & Geosciences 85, 142-154.",
         "Oldenburg, D.W., Li, Y. (1994). Inversion of induced polarization data. Geophysics 59(9), 1327-1341.",
         "Oldenburg, D.W., Li, Y. (1999). Estimating depth of investigation in DC resistivity and IP surveys. Geophysics 64(2), 403-416.",
+        "Farquharson, C.G., Oldenburg, D.W. (1998). Non-linear inversion using general measures of data misfit and model structure. Geophysical Journal International 134(1), 213-227.",
+        "Fournier, D., Oldenburg, D.W. (2019). Inversion using spatially variable mixed ℓp norms. Geophysical Journal International 218(1), 268-282.",
         "Edwards, L.S. (1977). A modified pseudosection for resistivity and IP. Geophysics 42(5), 1020-1036.",
     ]
     limitations = [
@@ -1178,6 +1186,8 @@ class ERTInvertOp(Operation):
         "Smoothness regularisation produces smooth models: boundaries are blurred and values attenuated; models are non-unique.",
         "Low-coverage cells (see coverage) are controlled by the reference model, not by the data.",
         "IP inversion is linear (DC model fixed) and assumes small chargeabilities.",
+        "Blocky models (IRLS) favour piecewise-constant structure aligned with the mesh axes; they are not more 'true' than smooth models, only a different assumption.",
+        "The DOI index depends on the reference factor and the smallness weight; it is a guide, not a hard limit.",
     ]
 
     def validate(self, inputs, params) -> list[str]:
@@ -1222,8 +1232,20 @@ class ERTInvertOp(Operation):
             base = ei.default_mesh(ex, float(np.nanmax(rs.median_depth(ex - ex.min(), a, b, m, n))))
             spec = ei.MeshSpec(dx=params.cell_size or base.dx, dz=(params.cell_size or base.dx) / 2, depth=params.depth or base.depth)
         try:
+            span = 0.3 if params.doi else 0.6
             res, ictx = ei.invert_dc(ex, ez, a, b, m, n, d.r.to_numpy(float), rel_error=params.rel_error, floor=params.floor, spec=spec,
-                                     max_iter=params.max_iter, progress=lambda f, msg: ctx.progress(0.05 + 0.6 * f, msg))
+                                     max_iter=params.max_iter, regularisation=params.regularisation, max_irls=params.max_irls,
+                                     progress=lambda f, msg: ctx.progress(0.05 + span * f, msg))
+            doi = None
+            if params.doi:
+                rho0 = res.settings["regularisation"]["reference_rho"]
+                mspec = ei.MeshSpec(**{k: res.settings["mesh"][k] for k in ("dx", "dz", "depth", "n_pad", "pad_rate")})
+                doi = ei.doi_index(ex, ez, a, b, m, n, d.r.to_numpy(float), factor=params.doi_factor, rho0=rho0, rel_error=params.rel_error,
+                                   floor=res.settings["errors"]["floor_ohm"], spec=mspec, max_iter=max(2 * params.max_iter, 20),
+                                   alpha_s=res.settings["regularisation"]["alpha_s"] * params.doi_alpha_scale, regularisation=params.regularisation, max_irls=params.max_irls,
+                                   progress=lambda f, msg: ctx.progress(0.35 + 0.35 * f, msg))
+                if max(doi["chi2"]) > 2:
+                    ctx.warnings.append(f"A DOI inversion did not reach the target misfit (χ² {max(doi['chi2']):.2f}): its index is less reliable.")
         except ei.InversionError as exc:
             raise OperationValidationError(str(exc)) from exc
         ctx.warnings.extend(res.warnings)
@@ -1231,6 +1253,23 @@ class ERTInvertOp(Operation):
         payload = {"x_nodes": res.x_nodes, "z_nodes": res.z_nodes, "rho": res.values, "coverage": res.coverage, "ex": ex, "ez": ez,
                    "obs_rhoa": d.rhoa.to_numpy(float), "pred_rhoa": k * res.predicted, "pseudo_x": d.pseudo_x.to_numpy(float),
                    "median_depth": d.median_depth.to_numpy(float)}
+        doi_info = None
+        if doi is not None:
+            xc = (res.x_nodes[:-1] + res.x_nodes[1:]) / 2
+            surf = np.interp(xc, ex, ez)
+            dd = ei.doi_depth(res.z_nodes, doi["index"], surf, params.doi_cutoff)
+            payload["doi_index"] = doi["index"]
+            payload["doi_depth"] = dd
+            ctx.warnings.extend(doi["warnings"])
+            inner = (xc >= ex.min()) & (xc <= ex.max())
+            fin = dd[inner][np.isfinite(dd[inner])]
+            doi_info = {"method": "Oldenburg & Li (1999), two reference models", "factor": params.doi_factor, "cutoff": params.doi_cutoff,
+                        "alpha_s": res.settings["regularisation"]["alpha_s"] * params.doi_alpha_scale, "alpha_scale": params.doi_alpha_scale,
+                        "reference_rho": doi["reference_rho"], "chi2": doi["chi2"], "iterations": doi["iterations"],
+                        "depth_median": float(np.median(fin)) if fin.size else None,
+                        "depth_range": [float(fin.min()), float(fin.max())] if fin.size else None}
+            if fin.size == 0:
+                ctx.warnings.append("The DOI index stays below the cut-off down to the model base: the depth of investigation is deeper than the model.")
         ip_info = None
         if params.invert_ip and (ds.metadata_ or {}).get("ert", {}).get("has_ip"):
             ipv = d.ip.to_numpy(float)
@@ -1258,7 +1297,7 @@ class ERTInvertOp(Operation):
         rho_fin = res.values[np.isfinite(res.values)]
         nd.metadata_ = {"derived_from": str(ds.id), "operation": self.id, "ert_model": {
             "survey_id": str(ds.id), "line": line, "crs_name": ds.crs_name, "n_data_used": int(keep.sum()),
-            "settings": res.settings, "chi2_history": res.chi2_history, "beta_history": res.beta_history, "ip": ip_info,
+            "settings": res.settings, "chi2_history": res.chi2_history, "beta_history": res.beta_history, "ip": ip_info, "doi": doi_info,
             "rho_range": [float(rho_fin.min()), float(rho_fin.max())] if rho_fin.size else None, "warnings": res.warnings,
             "units": {"rho": "ohm.m", "eta": "V/V (×1000 = mV/V)", "coverage": "log10 normalised"}}}
         ctx.db.add(nd)

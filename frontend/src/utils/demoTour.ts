@@ -128,7 +128,7 @@ export function buildTour(datasets: Dataset[], layers: LayerNode[], sections: Se
     ['l:Complete Bouguer anomaly', 'd:Gravity stations — reduced (synthetic)'],
     () => ({ show: ['Complete Bouguer anomaly'], hide: [...GRIDS.filter((g) => g !== 'Complete Bouguer anomaly'), 'Geological units'], zoomTo: ds('Gravity stations — reduced (synthetic)')!.id }));
   add('ert', 'Resistivity and IP inversion',
-    'A 2-D resistivity/IP line across the fault, checked (negative readings, reciprocal errors) and inverted with SimPEG. The synthetic ground has a conductive, chargeable fault zone: compare it with the inverted section.',
+    'A 2-D resistivity/IP line across the fault, checked (negative readings, reciprocal errors) and inverted with SimPEG. The synthetic ground has a conductive, chargeable fault zone: compare it with the inverted section. The dashed line is the depth of investigation: below it the model follows the reference, not the data.',
     ['d:ERT/IP line across the fault (synthetic)', 'd:ERT/IP line — inverted model (synthetic)'],
     () => ({ panel: 'ert', dialog: { kind: 'ert-view', payload: { surveyId: ds('ERT/IP line across the fault (synthetic)')!.id, modelId: ds('ERT/IP line — inverted model (synthetic)')!.id } } }));
   add('radiometrics', 'Radiometric ternary image',

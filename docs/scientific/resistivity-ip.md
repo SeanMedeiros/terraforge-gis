@@ -103,6 +103,31 @@ QC writes flags only; values are never modified.
 - **Coverage**: S_j = √(Σ_i (J_ij/σ_i)²)/V_j at the final model, normalised and shown as log10. The model view
   fades cells below a threshold (default −2.5), where the data barely constrain the model and the reference model
   dominates (cf. Oldenburg & Li, 1999).
+- **Blocky models** (option *Blocky*): iteratively reweighted least squares (IRLS; Farquharson & Oldenburg 1998,
+  SimPEG `Sparse` regularisation and `UpdateIRLS`; Fournier & Oldenburg 2019). The smallness keeps the ℓ2 norm and
+  the x and z gradients take the ℓ1 norm (norms 2, 1, 1, gradient components): the model becomes piecewise constant
+  and boundaries sharper.
+  - The inversion first reaches the target misfit with ℓ2, then re-weights. The IRLS threshold starts at the
+    largest gradient and is divided by 1.5 per iteration; it stops after `max_irls` iterations (default 15) or when
+    the regularisation changes by less than 10⁻⁴.
+  - On a synthetic line (100 Ω·m over 1000 Ω·m below 10 m, a 20 Ω·m block 60–90 m along the line and 4–12 m deep,
+    2 % noise, 378 dipole–dipole data), the median |Δ log₁₀ ρ| to the true model in the top 18 m was 0.204 blocky vs
+    0.277 smooth, with χ² 1.1 and 0.85. The test asserts blocky < 0.85 × smooth.
+  - ℓ1 on gradient *components* favours boundaries along the mesh axes; dipping contacts come out stepped.
+- **Depth of investigation** (option *Depth of investigation*; Oldenburg & Li 1999). Two more inversions of the
+  same data, with homogeneous reference (and starting) models ρ0/f and ρ0·f (f = 10 by default, ρ0 the geometric
+  mean of ρa):
+  - R(x, z) = (m₁ − m₂)/(ln ρ_ref1 − ln ρ_ref2), m = ln ρ. R ≈ 0 where the data fix the model and R → 1 where the
+    model follows the reference.
+  - Same errors, mesh and regularisation as the model. The smallness weight α_s can be scaled for the DOI runs
+    (`doi_alpha_scale`, default 1). A smaller α_s gives a deeper, less conservative DOI: on the synthetic line,
+    0.01 × α_s moved the median DOI from 14 to 22 m.
+  - The iteration limit of the DOI runs is twice the model's (at least 20). A warning appears when either does not
+    reach χ² ≤ 2.
+  - The DOI depth of a column is the top of the run of cells with |R| ≥ cut-off (default 0.1) that reaches the model
+    base. The viewer fades those cells in the resistivity and chargeability tabs, draws the DOI as a dashed line, and
+    has a *DOI index* tab.
+  - On the synthetic above (smooth model), |R| was 0.08 in the top 6 m and 1.0 below 30 m, and the DOI was 22 m.
 - **Modelling-error check** (flat lines): the inversion mesh is run on a homogeneous half-space and compared with
   the analytic k. A warning is raised if the error exceeds the assumed data error.
 
@@ -151,8 +176,9 @@ These are qualitative recovery criteria. Smooth inversions do not recover sharp 
 - **2-D assumption**: bodies off the line or oblique to it are mapped into the section.
 - **Smooth, non-unique models**: boundaries are blurred, extreme values attenuated and thin layers lost. Read every
   model with its coverage and misfit.
-- Only the default smoothness (L2) regularisation is exposed. Robust/blocky (L1) norms and DOI by two reference
-  models are not implemented.
+- Blocky models use ℓ1 on the gradient components only (no ℓ0/compact norms, no robust ℓ1 data misfit).
+- The DOI index depends on the reference factor and the smallness weight; R is noisy cell to cell, and the cut-off
+  is a guide, not a hard limit. It costs two more inversions.
 - The IP inversion is linear: small chargeabilities, with the DC model fixed. Time-domain IP in ms cannot be
   inverted as mV/V without the instrument window, and is refused.
 - Datasets mixing pole and dipole receivers for one source are not supported in the inversion. Borehole electrodes
@@ -172,5 +198,9 @@ These are qualitative recovery criteria. Smooth inversions do not recover sharp 
 - Oldenburg, D.W., Li, Y. (1994). Inversion of induced polarization data. *Geophysics* 59(9), 1327–1341.
 - Oldenburg, D.W., Li, Y. (1999). Estimating depth of investigation in DC resistivity and IP surveys. *Geophysics*
   64(2), 403–416.
+- Farquharson, C.G., Oldenburg, D.W. (1998). Non-linear inversion using general measures of data misfit and model
+  structure. *Geophysical Journal International* 134(1), 213–227.
+- Fournier, D., Oldenburg, D.W. (2019). Inversion using spatially variable mixed ℓp norms. *Geophysical Journal
+  International* 218(1), 268–282.
 - Günther, T., Rücker, C., Spitzer, K. (2006). Three-dimensional modelling and inversion of DC resistivity data
   incorporating topography – II. Inversion. *Geophys. J. Int.* 166, 506–517.

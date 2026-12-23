@@ -217,7 +217,8 @@ Last update: 2026-12-16 (session 65: release 0.40.0; Bingham statistics).
 | 2.5-D DC inversion (SimPEG), topography, χ² target, coverage, mesh modelling-error check | ✅ | synthetic fault zone recovered |
 | Linear IP inversion (η ≥ 0) | ✅ | fault-zone η 0.094 vs 0.08 |
 | Model viewer (ρ with coverage fading, η, misfit, convergence), SVG and model CSV export | ☑️ | E2E |
-| L1/blocky regularisation, DOI by two reference models, 3-D / time-lapse inversion | ⬜ | |
+| Blocky (ℓ1 on gradient components, IRLS) regularisation; depth-of-investigation index from two reference models (Oldenburg & Li 1999) with DOI depth, viewer fade, dashed line and index tab | ✅ | blocky closer to a blocky synthetic than smooth (0.204 vs 0.277); R 0.08 shallow / 1.0 deep; DOI column rule; API (smooth DOI on the demo line); E2E |
+| 3-D / time-lapse inversion | ⬜ | |
 | Radiometrics registration (K/eU/eTh fields, per-channel units %/ppm/cps, stated corrections), per-channel QC | ✅ | |
 | Per-channel gridding; QC exclusion strictly from the gridded channel's own QC | ✅ | refusal tested |
 | IAEA (2003) dose rate and masked ratios (`radiometrics.derived`), grid ratios | ✅ | coefficients and masking tested |

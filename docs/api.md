@@ -197,10 +197,11 @@ State-changing cookie requests must come from the same origin.
   - Writes flags (values untouched) and records an `ert.qc` run.
 - `GET /api/datasets/{id}/ert/pseudosection`: plotting positions (mean x, Edwards median depth), ρa, IP, flags, reciprocal errors.
 - Processing `resistivity.invert` (SimPEG):
-  - Parameters `{rel_error, floor, max_iter, cell_size, depth, exclude_flagged, invert_ip, ip_rel_error, ip_floor_mv_v}`.
+  - Parameters `{rel_error, floor, max_iter, cell_size, depth, exclude_flagged, invert_ip, ip_rel_error, ip_floor_mv_v, regularisation (smooth|blocky), max_irls, doi, doi_factor, doi_cutoff, doi_alpha_scale}`.
+  - With `doi`, `metadata.ert_model.doi` holds `{method, factor, cutoff, alpha_s, alpha_scale, reference_rho[2], chi2[2], iterations[2], depth_median, depth_range}`.
   - Produces an `ert_model` dataset.
-- `GET /api/datasets/{id}/ert/model`: core-mesh resistivity, chargeability and coverage, plus observed/predicted ρa and settings.
-- `GET /api/datasets/{id}/ert/model.csv`: cell centres with along-line x, elevation, easting/northing, ρ, η and coverage.
+- `GET /api/datasets/{id}/ert/model`: core-mesh resistivity, chargeability and coverage, plus observed/predicted ρa and settings; `doi_index` (same grid) and `doi_depth` (per column, m below the surface) when computed.
+- `GET /api/datasets/{id}/ert/model.csv`: cell centres with along-line x, elevation, easting/northing, ρ, η, coverage and the DOI index.
 
 ## Radiometrics
 - Registration: `PUT /api/datasets/{id}/geophysics` with `method = radiometrics`, `channel_kind ∈ {concentration, count_rate, dose_rate}` and a `radiometrics` block:

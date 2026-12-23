@@ -104,7 +104,7 @@ export function ErtPanel() {
   const e = ds?.metadata.ert as Record<string, any> | undefined;
   const [busy, setBusy] = useState(false);
   const [qp, setQp] = useState({ max_recip_pct: 5, rhoa_min: 0.1, rhoa_max: 1e6 });
-  const [ip, setIp] = useState({ rel: 3, iters: 15, cell: '', depth: '', exclude: true, invertIp: true });
+  const [ip, setIp] = useState({ rel: 3, iters: 15, cell: '', depth: '', exclude: true, invertIp: true, reg: 'smooth', doi: false, doiFactor: 10 });
   useEffect(() => { setIp((p) => ({ ...p, exclude: !!e?.qc })); }, [ds?.id, !!e?.qc]);
 
   const runQc = async () => {
@@ -118,7 +118,8 @@ export function ErtPanel() {
   };
   const runInv = async () => {
     if (!ds || !st.project) return;
-    const params: Record<string, unknown> = { rel_error: ip.rel / 100, max_iter: ip.iters, exclude_flagged: ip.exclude, invert_ip: ip.invertIp };
+    const params: Record<string, unknown> = { rel_error: ip.rel / 100, max_iter: ip.iters, exclude_flagged: ip.exclude, invert_ip: ip.invertIp,
+      regularisation: ip.reg, doi: ip.doi, doi_factor: ip.doiFactor };
     if (ip.cell) params.cell_size = Number(ip.cell);
     if (ip.depth) params.depth = Number(ip.depth);
     setBusy(true);
@@ -169,6 +170,12 @@ export function ErtPanel() {
               <Field label="Depth (m)"><input type="number" placeholder="auto" value={ip.depth} onChange={(x) => setIp({ ...ip, depth: x.target.value })} style={{ width: 60 }} /></Field>
             </div>
             <label className="check small"><input type="checkbox" checked={ip.exclude} onChange={(x) => setIp({ ...ip, exclude: x.target.checked })} /> Exclude QC-flagged data</label>
+            <div className="row gap wrap">
+              <Field label="Model"><select value={ip.reg} onChange={(x) => setIp({ ...ip, reg: x.target.value })} data-testid="ert-reg">
+                <option value="smooth">Smooth (L2)</option><option value="blocky">Blocky (L1 on gradients, IRLS)</option></select></Field>
+              <label className="check small"><input type="checkbox" checked={ip.doi} onChange={(x) => setIp({ ...ip, doi: x.target.checked })} data-testid="ert-doi" /> Depth of investigation (2 more inversions)</label>
+              {ip.doi && <Field label="Reference factor"><input type="number" min={2} max={100} value={ip.doiFactor} onChange={(x) => setIp({ ...ip, doiFactor: +x.target.value })} style={{ width: 60 }} data-testid="ert-doi-factor" /></Field>}
+            </div>
             {e.has_ip && <label className="check small"><input type="checkbox" checked={ip.invertIp} onChange={(x) => setIp({ ...ip, invertIp: x.target.checked })} /> Invert IP (chargeability)</label>}
             <button className="btn primary" onClick={runInv} disabled={busy} data-testid="ert-invert"><Layers size={13} /> Invert</button>
           </>
@@ -181,7 +188,7 @@ export function ErtPanel() {
                 const mm = m.metadata.ert_model as Record<string, any>;
                 return (
                   <tr key={m.id}>
-                    <td>{m.name}<div className="muted">χ² {fmtNum(mm?.settings?.final_chi2, 2)} · {mm?.settings?.iterations} it. · {mm?.n_data_used} data{mm?.ip ? ' · IP' : ''}</div></td>
+                    <td>{m.name}<div className="muted">{mm?.settings?.regularisation?.type === 'blocky' ? 'blocky · ' : ''}χ² {fmtNum(mm?.settings?.final_chi2, 2)} · {mm?.settings?.iterations} it. · {mm?.n_data_used} data{mm?.ip ? ' · IP' : ''}{mm?.doi?.depth_median != null ? ` · DOI ≈ ${fmtNum(mm.doi.depth_median, 0)} m` : ''}</div></td>
                     <td style={{ textAlign: 'right' }}><button className="icon-btn" title="Open" onClick={() => st.openDialog('ert-view', { surveyId: mm?.survey_id, modelId: m.id })} data-testid={`ert-open-model-${m.name}`}><Eye size={14} /></button></td>
                   </tr>
                 );
@@ -202,7 +209,7 @@ const ML = 70;
 const MR = 110;
 const FONT = 'Helvetica, Arial, sans-serif';
 
-type Tab = 'pseudo' | 'model' | 'ip' | 'misfit';
+type Tab = 'pseudo' | 'model' | 'ip' | 'misfit' | 'doi';
 
 function ColorBar({ x, y, h, lo, hi, label, log }: { x: number; y: number; h: number; lo: number; hi: number; label: string; log: boolean }) {
   const n = 64;
@@ -225,6 +232,7 @@ export function ErtViewer({ payload, onClose }: { payload: { surveyId: string; m
   const [tab, setTab] = useState<Tab>(payload.modelId ? 'model' : 'pseudo');
   const [mask, setMask] = useState(-2.5);
   const [useMask, setUseMask] = useState(true);
+  const [useDoi, setUseDoi] = useState(true);
   const svgRef = useRef<SVGSVGElement>(null);
   const survey = st.datasets[payload.surveyId];
   const model: Dataset | undefined = payload.modelId ? st.datasets[payload.modelId] : undefined;
@@ -288,7 +296,19 @@ export function ErtViewer({ payload, onClose }: { payload: { surveyId: string; m
         bar = <ColorBar x={VW - MR + 18} y={60} h={Math.min(H, 260)} lo={-lim} hi={lim} label="misfit (%)" log={false} />;
       }
     } else if (mod) {
-      const grid = tab === 'model' ? mod.rho : mod.eta;
+      const cut = mod.meta.doi?.cutoff ?? 0.1;
+      if (tab === 'doi' && mod.doi_index) {
+        title = `Depth-of-investigation index R (Oldenburg & Li 1999; references ×1/${fmtNum(mod.meta.doi?.factor, 0)} and ×${fmtNum(mod.meta.doi?.factor, 0)})`;
+        const xn = mod.x_nodes, zn = mod.z_nodes;
+        body = [];
+        mod.doi_index.forEach((row, j) => row.forEach((v, i) => {
+          if (v === null) return;
+          const p = Math.min(1, Math.max(0, Math.abs(v)));
+          body.push(<rect key={`${i}-${j}`} x={X(xn[i])} y={Y(zn[j + 1])} width={(xn[i + 1] - xn[i]) * s + 0.4} height={(zn[j + 1] - zn[j]) * s + 0.4} fill={rgb(turbo(p))} />);
+        }));
+        bar = <ColorBar x={VW - MR + 18} y={60} h={Math.min(H, 260)} lo={0} hi={1} label="|R|" log={false} />;
+      }
+      const grid = tab === 'model' ? mod.rho : tab === 'ip' ? mod.eta : null;
       if (grid) {
         const isIp = tab === 'ip';
         const flat = grid.flat().map((v) => (v === null ? NaN : isIp ? v * 1000 : v));
@@ -302,7 +322,8 @@ export function ErtViewer({ payload, onClose }: { payload: { surveyId: string; m
           const val = isIp ? v * 1000 : v;
           const p = isIp ? (val - lo) / (hi - lo || 1) : logPos(val, lo, hi);
           const c = mod.coverage[j]?.[i];
-          const faded = useMask && !isIp && c !== null && c < mask;
+          const r = mod.doi_index?.[j]?.[i];
+          const faded = (useMask && !isIp && c !== null && c < mask) || (useDoi && r != null && Math.abs(r) >= cut);
           body.push(<rect key={`${i}-${j}`} x={X(xn[i])} y={Y(zn[j + 1])} width={(xn[i + 1] - xn[i]) * s + 0.4} height={(zn[j + 1] - zn[j]) * s + 0.4}
             fill={rgb(turbo(p))} fillOpacity={faded ? 0.25 : 1} />);
         }));
@@ -320,6 +341,12 @@ export function ErtViewer({ payload, onClose }: { payload: { surveyId: string; m
         <text x={ML} y={40} fontSize={11} fontFamily={FONT} fill="#333">{`${title} · V.E. ×1 · ${survey?.crs?.name ?? ''} · azimuth ${fmtNum((survey?.metadata.ert as any)?.line?.azimuth_grid_deg, 1)}°`}</text>
         {/SYNTHETIC|synthetic/.test(`${survey?.name} ${survey?.source_filename}`) && <text x={VW - MR} y={22} textAnchor="end" fontSize={12} fontWeight={700} fill="#c92a2a" fontFamily={FONT}>SYNTHETIC DATA</text>}
         <g>{body}</g>
+        {mod && mod.doi_depth && tab !== 'pseudo' && tab !== 'misfit' && (() => {
+          const xc = mod.x_nodes.slice(0, -1).map((x, i) => (x + mod.x_nodes[i + 1]) / 2);
+          const pts = xc.map((x, i) => [x, mod.doi_depth![i]] as const).filter(([x, d]) => d !== null && x >= ex[0] && x <= ex[ex.length - 1]);
+          const zs = (x: number) => { let k = 0; while (k < ex.length - 2 && ex[k + 1] < x) k++; const t = (x - ex[k]) / ((ex[k + 1] - ex[k]) || 1); return ez[k] + t * (ez[k + 1] - ez[k]); };
+          return pts.length > 1 ? <path d={pts.map(([x, d], i) => `${i ? 'L' : 'M'}${X(x).toFixed(1)},${Y(zs(x) - (d as number)).toFixed(1)}`).join('')} fill="none" stroke="#111" strokeWidth={1.3} strokeDasharray="6 4" data-testid="ert-doi-line" /> : null;
+        })()}
         <path d={ex.map((x, i) => `${i ? 'L' : 'M'}${X(x).toFixed(1)},${Y(surf(ez[i], x)).toFixed(1)}`).join('')} fill="none" stroke="#5c3d1e" strokeWidth={1.4} />
         {ex.map((x, i) => <path key={i} d={`M${X(x)},${Y(ez[i]) - 2}l-3,-6h6z`} fill="#212529" />)}
         {xt.map((x) => <g key={`x${x}`}><line x1={X(x)} x2={X(x)} y1={top + H} y2={top + H + 5} stroke="#333" /><text x={X(x)} y={top + H + 18} textAnchor="middle" fontSize={10.5} fontFamily={FONT}>{fmtNum(x, 0)}</text></g>)}
@@ -327,7 +354,7 @@ export function ErtViewer({ payload, onClose }: { payload: { surveyId: string; m
         {zt.map((z) => <g key={`z${z}`}><line x1={ML - 5} x2={ML} y1={Y(z)} y2={Y(z)} stroke="#333" /><text x={ML - 8} y={Y(z) + 4} textAnchor="end" fontSize={10.5} fontFamily={FONT}>{fmtNum(z, 0)}</text></g>)}
         <text transform={`translate(${ML - 48},${top + H / 2}) rotate(-90)`} textAnchor="middle" fontSize={11} fontFamily={FONT}>{tab === 'pseudo' || tab === 'misfit' ? 'Elevation − median depth (m)' : 'Elevation (m)'}</text>
         {bar}
-        {mod && tab !== 'pseudo' && <text x={ML} y={totalH - 10} fontSize={9.5} fill="#555" fontFamily={FONT}>{`${mod.meta.settings.engine} · ${mod.meta.settings.iterations} iterations · χ² ${fmtNum(mod.meta.settings.final_chi2, 2)} · error ${fmtNum(mod.meta.settings.errors.relative * 100, 1)} % · ${mod.meta.n_data_used} data${tab === 'model' && useMask ? ` · faded: log10 coverage < ${mask}` : ''}`}</text>}
+        {mod && tab !== 'pseudo' && <text x={ML} y={totalH - 10} fontSize={9.5} fill="#555" fontFamily={FONT}>{`${mod.meta.settings.engine} · ${mod.meta.settings.iterations} iterations · χ² ${fmtNum(mod.meta.settings.final_chi2, 2)} · error ${fmtNum(mod.meta.settings.errors.relative * 100, 1)} % · ${mod.meta.n_data_used} data${mod.meta.settings.regularisation?.type === 'blocky' ? ' · blocky (IRLS)' : ''}${tab === 'model' && useMask ? ` · faded: log10 coverage < ${mask}` : ''}${(tab === 'model' || tab === 'ip') && useDoi && mod.doi_index ? ` · faded: DOI |R| ≥ ${mod.meta.doi?.cutoff ?? 0.1}` : ''}${mod.meta.doi?.depth_median != null ? ` · DOI median ${fmtNum(mod.meta.doi.depth_median, 1)} m` : ''}`}</text>}
       </svg>
     );
   };
@@ -341,9 +368,11 @@ export function ErtViewer({ payload, onClose }: { payload: { surveyId: string; m
           <button className={`tab ${tab === 'model' ? 'active' : ''}`} onClick={() => setTab('model')} disabled={!mod} data-testid="ert-tab-model">Resistivity model</button>
           <button className={`tab ${tab === 'ip' ? 'active' : ''}`} onClick={() => setTab('ip')} disabled={!mod?.eta} data-testid="ert-tab-ip">Chargeability model</button>
           <button className={`tab ${tab === 'misfit' ? 'active' : ''}`} onClick={() => setTab('misfit')} disabled={!mod} data-testid="ert-tab-misfit">Misfit</button>
+          {mod?.doi_index && <button className={`tab ${tab === 'doi' ? 'active' : ''}`} onClick={() => setTab('doi')} data-testid="ert-tab-doi">DOI index</button>}
         </div>
         <span className="sb-spacer" />
         {tab === 'model' && <label className="check small"><input type="checkbox" checked={useMask} onChange={(e) => setUseMask(e.target.checked)} /> Fade low coverage &lt; <input type="number" step={0.5} value={mask} onChange={(e) => setMask(+e.target.value)} style={{ width: 52 }} /></label>}
+        {(tab === 'model' || tab === 'ip') && mod?.doi_index && <label className="check small"><input type="checkbox" checked={useDoi} onChange={(e) => setUseDoi(e.target.checked)} data-testid="ert-fade-doi" /> Fade below the DOI (|R| ≥ {fmtNum(mod.meta.doi?.cutoff ?? 0.1, 2)}; dashed line)</label>}
         <button className="btn" onClick={() => downloadSvg(svgRef.current, `${(survey?.name ?? 'ert').replace(/[^\w-]+/g, '_')}_${tab}.svg`)} data-testid="ert-export-svg"><FileDown size={14} /> SVG</button>
         {model && <button className="btn" onClick={() => downloadUrl(api.ertModelCsvUrl(model.id))} data-testid="ert-export-csv"><Download size={14} /> Model CSV</button>}
         <button className="icon-btn" onClick={onClose} aria-label="Close"><X size={16} /></button>

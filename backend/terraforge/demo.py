@@ -241,7 +241,7 @@ def build_demo(c, samples: Path, progress: Callable[[int, int, str], None] | Non
         "name": "ERT/IP line across the fault (synthetic)", "path": up_e["items"][0]["path"], "format": "unified", "crs": einfo["crs"],
         "line_start": einfo["line_start"], "azimuth": einfo["azimuth_grid_deg"], "elevation": "file"}).raise_for_status().json()
     eqc = c.post(f"/api/datasets/{ert_ds['id']}/ert/qc", json={}).raise_for_status().json()
-    ert_model_id = job("resistivity.invert", {"survey": ert_ds["id"]}, {"max_iter": 12, "output_name": "ERT/IP line — inverted model (synthetic)"})
+    ert_model_id = job("resistivity.invert", {"survey": ert_ds["id"]}, {"max_iter": 12, "doi": True, "output_name": "ERT/IP line — inverted model (synthetic)"})
     log(f"ERT: QC flagged {eqc['n_flagged']}, inverted model {ert_model_id}")
 
     step('Radiometrics: grids, ternary image, ratios')

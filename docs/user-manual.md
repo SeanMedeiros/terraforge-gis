@@ -500,11 +500,16 @@ See [scientific/gravity.md](scientific/gravity.md).
 4. **Invert**:
    - data error (default 3 %), iterations, optional cell size and depth;
    - flagged data excluded;
-   - optionally IP.
+   - optionally IP;
+   - *Model*: *Smooth (L2)* or *Blocky* (sharp, piecewise-constant boundaries);
+   - *Depth of investigation*: two more inversions with low and high reference resistivities (reference factor,
+     default 10). It takes about three times as long.
 
    The inversion runs in the background (SimPEG, 2.5-D).
 5. Open the model. The tabs show:
-   - resistivity, with low-coverage cells faded;
+   - resistivity, with low-coverage cells faded and, when computed, the cells below the depth of investigation
+     faded and the DOI drawn as a dashed line;
+   - the DOI index (when computed);
    - chargeability;
    - the misfit pseudosection;
    - convergence and settings.

@@ -4,7 +4,7 @@
 
 **Open-source GIS for geology and geophysics.** A self-hosted web GIS (React + MapLibre, FastAPI + PostGIS + GDAL/PROJ) aimed at geological surveys, universities, consultancies and exploration teams.
 
-> Status: **v0.52 (latest release: [v0.52.0](https://github.com/SeanMedeiros/terraforge-gis/releases/tag/v0.52.0)) — GIS core (Phase 2) with OGC/STAC web services (WFS paging, authenticated services, vector tiles, WMTS on any tile grid), geological mapping, structural geology and map layouts (Phase 3), drillholes with downhole logs and editing, and geological cross-sections with fence diagrams in 3-D (Phase 4), magnetics with diurnal correction (including a distant base station), tie-line levelling, heading and lag corrections, micro-levelling, drape-to-level and level-to-drape continuation (equivalent sources) and IGRF-14, gravity (Earth tide, ocean loading, geoid model and indirect effect, marine and airborne Bouguer), resistivity/IP, radiometrics, 2-D seismic display and electromagnetics (Phase 5), 3-D implicit geological modelling (Phase 6), lidar point clouds and raster tools (Phase 7), and production readiness (Phase 8): multi-user accounts with private projects and roles, an audit log, verified Docker Compose deployment, and checksummed backup/restore.** See [CHECKLIST.md](CHECKLIST.md) for the honest, per-feature status.
+> Status: **v0.53 (latest release: [v0.53.0](https://github.com/SeanMedeiros/terraforge-gis/releases/tag/v0.53.0)) — GIS core (Phase 2) with OGC/STAC web services (WFS paging, authenticated services, vector tiles, WMTS on any tile grid), geological mapping, structural geology and map layouts (Phase 3), drillholes with downhole logs and editing, and geological cross-sections with fence diagrams in 3-D (Phase 4), magnetics with diurnal correction (including a distant base station), tie-line levelling, heading and lag corrections, micro-levelling, drape-to-level and level-to-drape continuation (equivalent sources) and IGRF-14, gravity (Earth tide, ocean loading, geoid model and indirect effect, marine and airborne Bouguer), resistivity/IP, radiometrics, 2-D seismic display and electromagnetics (Phase 5), 3-D implicit geological modelling (Phase 6), lidar point clouds and raster tools (Phase 7), and production readiness (Phase 8): multi-user accounts with private projects and roles, an audit log, verified Docker Compose deployment, and checksummed backup/restore.** See [CHECKLIST.md](CHECKLIST.md) for the honest, per-feature status.
 
 ![Demo project (synthetic data)](docs/img/demo-project.png)
 
@@ -133,6 +133,7 @@ the Docker image include the sample data.
   - Geometric factors and Edwards median depths verified against closed forms.
   - QC with reciprocal errors; pseudosections.
   - **2.5-D DC + IP inversion through SimPEG**, with topography, coverage, misfit and a mesh modelling-error check. It recovers a synthetic fault zone (17.6 vs 15 Ω·m; η 0.094 vs 0.08).
+  - Smooth or **blocky** (ℓ1, IRLS) models, and the **depth of investigation** (Oldenburg & Li index from two reference models) drawn on the section.
 - **Raster tools**:
   - raster calculator with a whitelisted expression engine (A–F, bands, `where`, comparisons), warping other grids onto A's with a warning;
   - clip by polygons, resample, contours (marching squares), zonal and focal statistics, polygonise, mosaic, histogram matching and viewshed (exact line of sight, curvature and refraction).
@@ -236,7 +237,7 @@ Details: [docs/installation.md](docs/installation.md) · Development: [docs/deve
 
 | Suite | Command | Count |
 |---|---|---|
-| Backend (real PostGIS) | `cd backend && pytest` | 623 |
+| Backend (real PostGIS) | `cd backend && pytest` | 627 |
 | Frontend unit | `cd frontend && npm test` | 139 |
 | Browser end-to-end | `pytest e2e/` (server running; the multi-user test starts its own) | 30 workflows (demo project and guided tour, GIS core, multiple map views, web services (OGC), authenticated, reprojected and vector-tile services, geology, layouts, drillholes, downhole logs (LAS 2.0, LAS 3.0 and DLIS), drillhole editing, compositing, grade statistics, variography, block models, uniform conditioning and collocated co-kriging, indicator kriging and its SMU support, co-kriging, bulk edits and revert, cross-sections and fence diagrams, magnetics, magnetic levelling, micro-levelling and IGRF removal, gravity, resistivity/IP, radiometrics, seismic, electromagnetics, 3-D model, point clouds, raster tools, multi-user accounts and sharing); fails on any CSP violation |
 

@@ -269,7 +269,9 @@ def model_payload(ds: Dataset) -> dict:
            "coverage": grid(z["coverage"]), "eta": grid(z["eta"]) if "eta" in z.files else None,
            "electrodes": {"x": z["ex"].round(4).tolist(), "z": z["ez"].round(4).tolist()},
            "observed_rhoa": z["obs_rhoa"].round(6).tolist(), "predicted_rhoa": z["pred_rhoa"].round(6).tolist(),
-           "pseudo_x": z["pseudo_x"].round(4).tolist(), "median_depth": z["median_depth"].round(4).tolist(), "meta": meta}
+           "pseudo_x": z["pseudo_x"].round(4).tolist(), "median_depth": z["median_depth"].round(4).tolist(), "meta": meta,
+           "doi_index": grid(z["doi_index"]) if "doi_index" in z.files else None,
+           "doi_depth": [None if not math.isfinite(v) else round(float(v), 4) for v in z["doi_depth"]] if "doi_depth" in z.files else None}
     return out
 
 
@@ -286,6 +288,8 @@ def model_csv(ds: Dataset) -> str:
             "resistivity_ohm_m": z["rho"].ravel(), "coverage_log10": z["coverage"].ravel()}
     if "eta" in z.files:
         rows["chargeability_mV_V"] = z["eta"].ravel() * 1000
+    if "doi_index" in z.files:
+        rows["doi_index"] = z["doi_index"].ravel()
     df = pd.DataFrame(rows).dropna(subset=["resistivity_ohm_m"])
     head = f"# TerraForge GIS inverted resistivity model ({meta.get('settings', {}).get('engine', '')}); CRS {meta.get('crs_name', '')}; cell centres\n"
     return head + df.to_csv(index=False)

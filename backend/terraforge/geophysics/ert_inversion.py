@@ -167,8 +167,15 @@ def forward(ex, ez, a, b, m, n, rho_fn, spec: MeshSpec | None = None, eta_fn=Non
 
 def invert_dc(ex, ez, a, b, m, n, r, *, rel_error: float = 0.03, floor: float | None = None, spec: MeshSpec | None = None,
               max_iter: int = 12, alpha_s: float | None = None, beta0_ratio: float = 10.0, chifact: float = 1.0,
-              reference_rho: float | None = None, progress=None) -> tuple[InversionResult, dict]:
-    """Invert transfer resistances R (Ω). Returns the result and the objects needed for IP (internal)."""
+              reference_rho: float | None = None, regularisation: str = "smooth", max_irls: int = 15, start_rho: float | None = None,
+              progress=None) -> tuple[InversionResult, dict]:
+    """Invert transfer resistances R (Ω). Returns the result and the objects needed for IP (internal).
+
+    ``regularisation``: "smooth" (L2 on the model and its gradients) or "blocky" (IRLS: L2 smallness, L1 on the
+    gradient components — sharp boundaries, piecewise-constant models).
+    """
+    if regularisation not in ("smooth", "blocky"):
+        raise InversionError(f"Unknown regularisation '{regularisation}'")
     L = _imports()
     t0 = time.time()
     ex, ez = np.asarray(ex, float), np.asarray(ez, float)
@@ -203,9 +210,14 @@ def invert_dc(ex, ez, a, b, m, n, r, *, rel_error: float = 0.03, floor: float | 
         data = L["sdata"].Data(survey, dobs=dobs, standard_deviation=std)
         dmis = L["data_misfit"].L2DataMisfit(data=data, simulation=sim)
         a_s = alpha_s if alpha_s is not None else 1.0 / spec.dx**2
-        reg = L["regularization"].WeightedLeastSquares(mesh, active_cells=active, reference_model=np.full(nact, np.log(rho0)),
-                                                        alpha_s=a_s, alpha_x=1.0, alpha_y=1.0)
-        opt = L["optimization"].InexactGaussNewton(maxIter=max_iter, cg_maxiter=30, cg_rtol=1e-3)
+        if regularisation == "blocky":
+            reg = L["regularization"].Sparse(mesh, active_cells=active, reference_model=np.full(nact, np.log(rho0)), norms=[2.0, 1.0, 1.0],
+                                             gradient_type="components", alpha_s=a_s, alpha_x=1.0, alpha_y=1.0)
+        else:
+            reg = L["regularization"].WeightedLeastSquares(mesh, active_cells=active, reference_model=np.full(nact, np.log(rho0)),
+                                                            alpha_s=a_s, alpha_x=1.0, alpha_y=1.0)
+        n_iter = max_iter + (max_irls if regularisation == "blocky" else 0)
+        opt = L["optimization"].InexactGaussNewton(maxIter=n_iter, cg_maxiter=30, cg_rtol=1e-3)
         prob = L["inverse_problem"].BaseInvProblem(dmis, reg, opt)
         hist: dict[str, list] = {"chi2": [], "beta": []}
 
@@ -214,12 +226,17 @@ def invert_dc(ex, ez, a, b, m, n, r, *, rel_error: float = 0.03, floor: float | 
                 hist["chi2"].append(float(self.invProb.phi_d) / len(dobs))
                 hist["beta"].append(float(self.invProb.beta))
                 if progress:
-                    progress(min(0.95, len(hist["chi2"]) / max_iter), f"iteration {len(hist['chi2'])}: χ² = {hist['chi2'][-1]:.3g}")
+                    progress(min(0.95, len(hist["chi2"]) / n_iter), f"iteration {len(hist['chi2'])}: χ² = {hist['chi2'][-1]:.3g}")
 
-        dirs = [L["directives"].BetaEstimate_ByEig(beta0_ratio=beta0_ratio, random_seed=1), L["directives"].BetaSchedule(coolingFactor=2, coolingRate=1),
-                L["directives"].TargetMisfit(chifact=chifact), L["directives"].UpdatePreconditioner(), _Track()]
+        beta_est = L["directives"].BetaEstimate_ByEig(beta0_ratio=beta0_ratio, random_seed=1)
+        if regularisation == "blocky":
+            irls = L["directives"].UpdateIRLS(max_irls_iterations=max_irls, chifact_target=chifact, f_min_change=1e-4, irls_cooling_factor=1.5, verbose=False)
+            dirs = [irls, beta_est, L["directives"].UpdatePreconditioner(), _Track()]
+        else:
+            dirs = [beta_est, L["directives"].BetaSchedule(coolingFactor=2, coolingRate=1),
+                    L["directives"].TargetMisfit(chifact=chifact), L["directives"].UpdatePreconditioner(), _Track()]
         inv = L["inversion"].BaseInversion(prob, directiveList=dirs)
-        m0 = np.full(nact, np.log(rho0))
+        m0 = np.full(nact, np.log(start_rho or rho0))
         mrec = inv.run(m0)
         pred = sim.dpred(mrec)
         J = sim.getJ(mrec)
@@ -253,12 +270,15 @@ def invert_dc(ex, ez, a, b, m, n, r, *, rel_error: float = 0.03, floor: float | 
     if hist["chi2"] and chi2 < 0.3:
         warn.append("χ² < 0.3: data may be over-fit or errors over-estimated.")
     settings = {"engine": f"SimPEG {L['simpeg'].__version__} (discretize {L['discretize'].__version__})", "simulation": "Simulation2DNodal (2.5-D)",
-                "model": "ln(rho), active cells", "regularisation": {"alpha_s": a_s, "alpha_x": 1.0, "alpha_z": 1.0, "reference_rho": rho0},
+                "model": "ln(rho), active cells", "regularisation": {"type": regularisation, "alpha_s": a_s, "alpha_x": 1.0, "alpha_z": 1.0, "reference_rho": rho0}
+                | ({"norms": {"smallness": 2, "x_gradient": 1, "z_gradient": 1}, "gradient_type": "components", "max_irls_iterations": max_irls}
+                   if regularisation == "blocky" else {}),
                 "errors": {"relative": rel_error, "floor_ohm": fl}, "beta0_ratio": beta0_ratio, "cooling": "factor 2 per iteration",
                 "target_chi2": chifact, "max_iter": max_iter, "mesh": spec.__dict__ | {"n_cells": int(mesh.n_cells), "n_active": nact},
                 "final_chi2": chi2, "iterations": len(hist["chi2"]), "runtime_s": round(time.time() - t0, 1),
                 "homogeneous_modelling_error": model_err}
     r_out = InversionResult(res[0], res[1], res[2], res[3], pred_out, hist["chi2"], hist["beta"], settings, warn)
+    r_out.model_active = mrec  # ln(rho) on the active cells (for the DOI index)
     return r_out, {"mesh": mesh, "active": active, "rho_full": np.where(active, rho_full, 1e8), "survey_args": (ex, ez, a, b, m, n), "core": core}
 
 
@@ -312,6 +332,52 @@ def invert_ip(ctx: dict, ip_vv: np.ndarray, *, rel_error: float = 0.05, floor: f
     return InversionResult(res[0], res[1], res[2], res[3], pred_out, hist["chi2"], hist["beta"], settings, [])
 
 
+def doi_index(ex, ez, a, b, m, n, r, *, factor: float = 10.0, rho0: float | None = None, progress=None, **kw) -> dict:
+    """Depth-of-investigation index (Oldenburg & Li 1999): two inversions of the same data, each with a different
+    homogeneous reference (and starting) model, ρ_ref1 = ρ0/f and ρ_ref2 = ρ0·f::
+
+        R(x, z) = (m1 − m2) / (ln ρ_ref1 − ln ρ_ref2),    m = ln ρ
+
+    R ≈ 0 where the data fix the model; R → 1 where the model just follows the reference. ``kw`` are passed to
+    :func:`invert_dc` (same errors, mesh and regularisation as the model being interpreted).
+    """
+    if not factor > 1:
+        raise InversionError("The DOI factor must be greater than 1")
+    out = []
+    for i, ref in enumerate((rho0 / factor, rho0 * factor)):
+        res, ictx = invert_dc(ex, ez, a, b, m, n, r, reference_rho=ref, start_rho=ref,
+                              progress=(lambda f, msg, i=i: progress((i + f) / 2, f"DOI inversion {i + 1}/2: {msg}")) if progress else None, **kw)
+        out.append((res, ictx))
+    (r1, c1), (r2, _) = out
+    mesh, active, core = c1["mesh"], c1["active"], c1["core"]
+    rfull = np.full(mesh.n_cells, np.nan)
+    rfull[active] = (r1.model_active - r2.model_active) / (np.log(rho0 / factor) - np.log(rho0 * factor))
+    xs, zs, R, _ = _core(mesh, core, rfull, rfull)
+    return {"x_nodes": xs, "z_nodes": zs, "index": R, "reference_rho": [rho0 / factor, rho0 * factor], "factor": factor,
+            "chi2": [r1.settings["final_chi2"], r2.settings["final_chi2"]], "iterations": [r1.settings["iterations"], r2.settings["iterations"]],
+            "warnings": [f"DOI inversion {i + 1}: {w}" for i, rr in enumerate((r1, r2)) for w in rr.warnings]}
+
+
+def doi_depth(z_nodes, index, surface, cutoff: float = 0.1) -> np.ndarray:
+    """Per column (``index`` is (nz, nx) with z ascending, row 0 deepest), the depth below ``surface`` (elevation per
+    column) of the top of the run of cells with |R| ≥ cutoff that reaches the model base: the model is constrained
+    by the data above it. NaN when the deepest cell is already below the cut-off (DOI deeper than the model)."""
+    nz, nx = index.shape
+    out = np.full(nx, np.nan)
+    for j in range(nx):
+        col = np.abs(index[:, j])
+        ok = np.isfinite(col)
+        if not ok.any():
+            continue
+        k = 0
+        while k < nz and (not ok[k] or col[k] >= cutoff):
+            k += 1
+        if k == 0:
+            continue
+        out[j] = max(0.0, float(surface[j]) - float(z_nodes[k]))
+    return out
+
+
 def _core(mesh, core, values_full, cov_full):
     nx, nz = mesh.shape_cells
     v = values_full.reshape((nx, nz), order="F")[core].T  # (nz, nx), z ascending
@@ -321,4 +387,4 @@ def _core(mesh, core, values_full, cov_full):
     return xs, zs, v, c
 
 
-__all__ = ["InversionError", "MeshSpec", "InversionResult", "default_mesh", "build_mesh", "forward", "invert_dc", "invert_ip"]
+__all__ = ["InversionError", "MeshSpec", "InversionResult", "default_mesh", "build_mesh", "forward", "invert_dc", "invert_ip", "doi_index", "doi_depth"]

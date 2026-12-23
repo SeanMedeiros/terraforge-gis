@@ -612,7 +612,9 @@ export interface ErtPseudo {
 export interface ErtModel {
   x_nodes: number[]; z_nodes: number[]; rho: (number | null)[][]; coverage: (number | null)[][]; eta: (number | null)[][] | null;
   electrodes: { x: number[]; z: number[] }; observed_rhoa: number[]; predicted_rhoa: number[]; pseudo_x: number[]; median_depth: number[];
-  meta: { settings: Record<string, any>; chi2_history: number[]; ip: Record<string, any> | null; warnings: string[]; n_data_used: number; line: Record<string, any>; crs_name: string };
+  meta: { settings: Record<string, any>; chi2_history: number[]; ip: Record<string, any> | null; warnings: string[]; n_data_used: number; line: Record<string, any>; crs_name: string;
+    doi?: { factor: number; cutoff: number; reference_rho: number[]; chi2: number[]; depth_median: number | null; depth_range: number[] | null } | null };
+  doi_index?: (number | null)[][] | null; doi_depth?: (number | null)[] | null;
 }
 
 export interface GmSeries { name: string; kind: 'stratigraphic' | 'fault'; relation: 'erode' | 'onlap'; units: string[] }
