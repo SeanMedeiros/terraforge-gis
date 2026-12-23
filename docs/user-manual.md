@@ -506,10 +506,20 @@ See [scientific/gravity.md](scientific/gravity.md).
      default 10). It takes about three times as long.
 
    The inversion runs in the background (SimPEG, 2.5-D).
+
+   **Time-lapse.** With two surveys of the same line, select the earlier one in the panel as the baseline. Under
+   *Time-lapse*, choose the monitor survey and the method, then click *Time-lapse*:
+   - *Difference* (default): the monitor model is tied to the baseline model. Set the *repeat error* to how well
+     a measurement repeats between the surveys (default 1 %).
+   - *Two independent inversions*.
+
+   The result opens on the *Change (%)* tab. The demo project includes a repeat survey of its line after a
+   synthetic infiltration.
 5. Open the model. The tabs show:
    - resistivity, with low-coverage cells faded and, when computed, the cells below the depth of investigation
      faded and the DOI drawn as a dashed line;
    - the DOI index (when computed);
+   - the change in resistivity, for a time-lapse model;
    - chargeability;
    - the misfit pseudosection;
    - convergence and settings.

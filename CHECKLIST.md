@@ -218,7 +218,8 @@ Last update: 2026-12-16 (session 65: release 0.40.0; Bingham statistics).
 | Linear IP inversion (η ≥ 0) | ✅ | fault-zone η 0.094 vs 0.08 |
 | Model viewer (ρ with coverage fading, η, misfit, convergence), SVG and model CSV export | ☑️ | E2E |
 | Blocky (ℓ1 on gradient components, IRLS) regularisation; depth-of-investigation index from two reference models (Oldenburg & Li 1999) with DOI depth, viewer fade, dashed line and index tab | ✅ | blocky closer to a blocky synthetic than smooth (0.204 vs 0.277); R 0.08 shallow / 1.0 deep; DOI column rule; API (smooth DOI on the demo line); E2E |
-| 3-D / time-lapse inversion | ⬜ | |
+| Time-lapse inversion of two surveys of a line: difference inversion (LaBrecque & Yang 2001, smallness and smoothness on m − m₀, repeat error) or independent inversions; % change view; demo repeat survey | ✅ | difference artefacts 0.70 % vs 1.64 % independent, zone −40.5 % (true −40); sample line −60.0 % (true −60), 0.19 % far; API; E2E |
+| 3-D inversion; 4-D (more than two surveys) | ⬜ | |
 | Radiometrics registration (K/eU/eTh fields, per-channel units %/ppm/cps, stated corrections), per-channel QC | ✅ | |
 | Per-channel gridding; QC exclusion strictly from the gridded channel's own QC | ✅ | refusal tested |
 | IAEA (2003) dose rate and masked ratios (`radiometrics.derived`), grid ratios | ✅ | coefficients and masking tested |

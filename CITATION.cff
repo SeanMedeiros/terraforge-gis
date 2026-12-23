@@ -16,7 +16,7 @@ authors:
     family-names: "Medeiros Souza"
     affiliation: "Independent Researcher"
     orcid: "https://orcid.org/0009-0001-2853-1140"
-version: "0.53.0"
+version: "0.54.0"
 doi: "10.5281/zenodo.25308740"
 identifiers:
   - type: doi

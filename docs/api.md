@@ -198,6 +198,7 @@ State-changing cookie requests must come from the same origin.
 - `GET /api/datasets/{id}/ert/pseudosection`: plotting positions (mean x, Edwards median depth), ρa, IP, flags, reciprocal errors.
 - Processing `resistivity.invert` (SimPEG):
   - Parameters `{rel_error, floor, max_iter, cell_size, depth, exclude_flagged, invert_ip, ip_rel_error, ip_floor_mv_v, regularisation (smooth|blocky), max_irls, doi, doi_factor, doi_cutoff, doi_alpha_scale}`.
+- Processing `resistivity.timelapse` (inputs `baseline`, `monitor`, both `ert`): parameters `{method (difference|independent), rel_error, change_rel_error, floor, max_iter, cell_size, depth, exclude_flagged, max_electrode_shift}`. Output `ert_model` whose `metadata.ert_model.timelapse` holds `{method, baseline_id/name, monitor_id/name, n_common, electrode_shift_m, change_rel_error, baseline_chi2, monitor_chi2, change_range}`; `/ert/model` adds `rho_baseline` and `change` (%), and the CSV `baseline_resistivity_ohm_m` and `change_pct`.
   - With `doi`, `metadata.ert_model.doi` holds `{method, factor, cutoff, alpha_s, alpha_scale, reference_rho[2], chi2[2], iterations[2], depth_median, depth_range}`.
   - Produces an `ert_model` dataset.
 - `GET /api/datasets/{id}/ert/model`: core-mesh resistivity, chargeability and coverage, plus observed/predicted ρa and settings; `doi_index` (same grid) and `doi_depth` (per column, m below the surface) when computed.

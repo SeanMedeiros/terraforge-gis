@@ -4,7 +4,7 @@ import { api } from '../api/client';
 import type { Dataset, ErtModel, ErtPseudo, InspectItem } from '../api/types';
 import { addDatasetsAsLayers } from '../store/projectActions';
 import { useStore } from '../store/store';
-import { logPos, logTicks, rgb, robustRange, turbo } from '../utils/colormap';
+import { diverging, logPos, logTicks, rgb, robustRange, turbo } from '../utils/colormap';
 import { ticks } from '../utils/sectionGeom';
 import { trackJob } from './ProcessingPanel';
 import { downloadSvg } from './StructuralPanel';
@@ -106,6 +106,25 @@ export function ErtPanel() {
   const [qp, setQp] = useState({ max_recip_pct: 5, rhoa_min: 0.1, rhoa_max: 1e6 });
   const [ip, setIp] = useState({ rel: 3, iters: 15, cell: '', depth: '', exclude: true, invertIp: true, reg: 'smooth', doi: false, doiFactor: 10 });
   useEffect(() => { setIp((p) => ({ ...p, exclude: !!e?.qc })); }, [ds?.id, !!e?.qc]);
+  const others = surveys.filter((d) => d.id !== ds?.id);
+  const [tl, setTl] = useState({ monitor: '', method: 'difference', repeat: 1 });
+  const monitor = others.find((d) => d.id === tl.monitor) ?? others[0];
+  const runTl = async () => {
+    if (!ds || !monitor || !st.project) return;
+    const params: Record<string, unknown> = { method: tl.method, rel_error: ip.rel / 100, change_rel_error: tl.repeat / 100, max_iter: ip.iters, exclude_flagged: ip.exclude };
+    if (ip.cell) params.cell_size = Number(ip.cell);
+    if (ip.depth) params.depth = Number(ip.depth);
+    const inputs = { baseline: ds.id, monitor: monitor.id };
+    setBusy(true);
+    try {
+      const v = await api.validateJob(st.project.id, 'resistivity.timelapse', inputs, params);
+      if (!v.valid) { st.toast('error', v.errors.join('; ')); return; }
+      for (const w of v.warnings) st.toast('warning', w);
+      const r = await api.submitJob(st.project.id, 'resistivity.timelapse', inputs, params);
+      trackJob(r.id);
+      st.toast('info', 'Time-lapse inversion queued — progress in the processing panel');
+    } catch (err) { st.toast('error', (err as Error).message); } finally { setBusy(false); }
+  };
 
   const runQc = async () => {
     if (!ds) return;
@@ -178,6 +197,20 @@ export function ErtPanel() {
             </div>
             {e.has_ip && <label className="check small"><input type="checkbox" checked={ip.invertIp} onChange={(x) => setIp({ ...ip, invertIp: x.target.checked })} /> Invert IP (chargeability)</label>}
             <button className="btn primary" onClick={runInv} disabled={busy} data-testid="ert-invert"><Layers size={13} /> Invert</button>
+            {!!others.length && (
+              <>
+                <h4>Time-lapse (this survey as the baseline)</h4>
+                <div className="row gap wrap">
+                  <Field label="Monitor survey"><select value={monitor?.id ?? ''} onChange={(x) => setTl({ ...tl, monitor: x.target.value })} data-testid="ert-tl-monitor">
+                    {others.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></Field>
+                  <Field label="Method"><select value={tl.method} onChange={(x) => setTl({ ...tl, method: x.target.value })} data-testid="ert-tl-method">
+                    <option value="difference">Difference (monitor tied to the baseline model)</option><option value="independent">Two independent inversions</option></select></Field>
+                  {tl.method === 'difference' && <Field label="Repeat error (%)"><input type="number" min={0.1} step={0.1} value={tl.repeat} onChange={(x) => setTl({ ...tl, repeat: +x.target.value })} style={{ width: 60 }} data-testid="ert-tl-repeat" /></Field>}
+                </div>
+                <p className="small muted">Uses the data error, iterations, mesh and QC settings above, and only the quadripoles usable in both surveys. The repeat error is the repeatability of a measurement between the two surveys (smaller than the data error); too small a value turns noise into change.</p>
+                <button className="btn" onClick={runTl} disabled={busy || !monitor} data-testid="ert-tl-run"><Layers size={13} /> Time-lapse</button>
+              </>
+            )}
           </>
         )}
         {!!models.length && (
@@ -188,7 +221,7 @@ export function ErtPanel() {
                 const mm = m.metadata.ert_model as Record<string, any>;
                 return (
                   <tr key={m.id}>
-                    <td>{m.name}<div className="muted">{mm?.settings?.regularisation?.type === 'blocky' ? 'blocky · ' : ''}χ² {fmtNum(mm?.settings?.final_chi2, 2)} · {mm?.settings?.iterations} it. · {mm?.n_data_used} data{mm?.ip ? ' · IP' : ''}{mm?.doi?.depth_median != null ? ` · DOI ≈ ${fmtNum(mm.doi.depth_median, 0)} m` : ''}</div></td>
+                    <td>{m.name}<div className="muted">{mm?.settings?.regularisation?.type === 'blocky' ? 'blocky · ' : ''}χ² {fmtNum(mm?.settings?.final_chi2, 2)} · {mm?.settings?.iterations} it. · {mm?.n_data_used} data{mm?.ip ? ' · IP' : ''}{mm?.doi?.depth_median != null ? ` · DOI ≈ ${fmtNum(mm.doi.depth_median, 0)} m` : ''}{mm?.timelapse ? ` · time-lapse (${mm.timelapse.method}) vs ${mm.timelapse.baseline_name}` : ''}</div></td>
                     <td style={{ textAlign: 'right' }}><button className="icon-btn" title="Open" onClick={() => st.openDialog('ert-view', { surveyId: mm?.survey_id, modelId: m.id })} data-testid={`ert-open-model-${m.name}`}><Eye size={14} /></button></td>
                   </tr>
                 );
@@ -209,15 +242,15 @@ const ML = 70;
 const MR = 110;
 const FONT = 'Helvetica, Arial, sans-serif';
 
-type Tab = 'pseudo' | 'model' | 'ip' | 'misfit' | 'doi';
+type Tab = 'pseudo' | 'model' | 'ip' | 'misfit' | 'doi' | 'change';
 
-function ColorBar({ x, y, h, lo, hi, label, log }: { x: number; y: number; h: number; lo: number; hi: number; label: string; log: boolean }) {
+function ColorBar({ x, y, h, lo, hi, label, log, cmap = turbo }: { x: number; y: number; h: number; lo: number; hi: number; label: string; log: boolean; cmap?: (t: number) => [number, number, number] }) {
   const n = 64;
   const tks = log ? logTicks(lo, hi) : ticks(lo, hi, 5);
   const pos = (v: number) => (log ? logPos(v, lo, hi) : (v - lo) / (hi - lo));
   return (
     <g>
-      {[...Array(n).keys()].map((i) => <rect key={i} x={x} y={y + h - ((i + 1) / n) * h} width={14} height={h / n + 0.5} fill={rgb(turbo(i / (n - 1)))} />)}
+      {[...Array(n).keys()].map((i) => <rect key={i} x={x} y={y + h - ((i + 1) / n) * h} width={14} height={h / n + 0.5} fill={rgb(cmap(i / (n - 1)))} />)}
       <rect x={x} y={y} width={14} height={h} fill="none" stroke="#333" strokeWidth={0.6} />
       {tks.map((t) => { const p = pos(t); return Number.isFinite(p) ? <g key={t}><line x1={x + 14} x2={x + 18} y1={y + h - p * h} y2={y + h - p * h} stroke="#333" /><text x={x + 21} y={y + h - p * h + 4} fontSize={10} fontFamily={FONT}>{fmtNum(t, t < 1 ? 3 : t < 10 ? 1 : 0)}</text></g> : null; })}
       <text transform={`translate(${x + 62},${y + h / 2}) rotate(90)`} textAnchor="middle" fontSize={11} fontFamily={FONT}>{label}</text>
@@ -238,7 +271,7 @@ export function ErtViewer({ payload, onClose }: { payload: { surveyId: string; m
   const model: Dataset | undefined = payload.modelId ? st.datasets[payload.modelId] : undefined;
   useEffect(() => {
     if (payload.surveyId) api.ertPseudo(payload.surveyId).then(setPs).catch((e) => st.toast('error', e.message));
-    if (payload.modelId) api.ertModel(payload.modelId).then(setMod).catch((e) => st.toast('error', e.message));
+    if (payload.modelId) api.ertModel(payload.modelId).then((m) => { setMod(m); if (m.change) setTab('change'); }).catch((e) => st.toast('error', e.message));
   }, [payload.surveyId, payload.modelId]);
 
   const view = useMemo(() => {
@@ -297,6 +330,22 @@ export function ErtViewer({ payload, onClose }: { payload: { surveyId: string; m
       }
     } else if (mod) {
       const cut = mod.meta.doi?.cutoff ?? 0.1;
+      if (tab === 'change' && mod.change) {
+        const t = mod.meta.timelapse;
+        const vals = mod.change.flat().filter((v): v is number => v !== null && Number.isFinite(v)).map(Math.abs).sort((p, q) => p - q);
+        const lim = Math.max(5, vals.length ? vals[Math.floor(0.98 * (vals.length - 1))] : 5);
+        title = `Resistivity change 100·(ρ monitor/ρ baseline − 1) % · ${t?.method === 'difference' ? 'difference inversion' : 'independent inversions'}${t ? ` · ${t.monitor_name} vs ${t.baseline_name}` : ''}`;
+        const xn = mod.x_nodes, zn = mod.z_nodes;
+        body = [];
+        mod.change.forEach((row, j) => row.forEach((v, i) => {
+          if (v === null) return;
+          const c = mod.coverage[j]?.[i];
+          const faded = useMask && c !== null && c !== undefined && c < mask;
+          body.push(<rect key={`${i}-${j}`} x={X(xn[i])} y={Y(zn[j + 1])} width={(xn[i + 1] - xn[i]) * s + 0.4} height={(zn[j + 1] - zn[j]) * s + 0.4}
+            fill={rgb(diverging((v + lim) / (2 * lim)))} fillOpacity={faded ? 0.25 : 1}><title>{`${fmtNum(v, 1)} %`}</title></rect>);
+        }));
+        bar = <ColorBar x={VW - MR + 18} y={60} h={Math.min(H, 260)} lo={-lim} hi={lim} label="change (%)" log={false} cmap={diverging} />;
+      }
       if (tab === 'doi' && mod.doi_index) {
         title = `Depth-of-investigation index R (Oldenburg & Li 1999; references ×1/${fmtNum(mod.meta.doi?.factor, 0)} and ×${fmtNum(mod.meta.doi?.factor, 0)})`;
         const xn = mod.x_nodes, zn = mod.z_nodes;
@@ -368,10 +417,11 @@ export function ErtViewer({ payload, onClose }: { payload: { surveyId: string; m
           <button className={`tab ${tab === 'model' ? 'active' : ''}`} onClick={() => setTab('model')} disabled={!mod} data-testid="ert-tab-model">Resistivity model</button>
           <button className={`tab ${tab === 'ip' ? 'active' : ''}`} onClick={() => setTab('ip')} disabled={!mod?.eta} data-testid="ert-tab-ip">Chargeability model</button>
           <button className={`tab ${tab === 'misfit' ? 'active' : ''}`} onClick={() => setTab('misfit')} disabled={!mod} data-testid="ert-tab-misfit">Misfit</button>
+          {mod?.change && <button className={`tab ${tab === 'change' ? 'active' : ''}`} onClick={() => setTab('change')} data-testid="ert-tab-change">Change (%)</button>}
           {mod?.doi_index && <button className={`tab ${tab === 'doi' ? 'active' : ''}`} onClick={() => setTab('doi')} data-testid="ert-tab-doi">DOI index</button>}
         </div>
         <span className="sb-spacer" />
-        {tab === 'model' && <label className="check small"><input type="checkbox" checked={useMask} onChange={(e) => setUseMask(e.target.checked)} /> Fade low coverage &lt; <input type="number" step={0.5} value={mask} onChange={(e) => setMask(+e.target.value)} style={{ width: 52 }} /></label>}
+        {(tab === 'model' || tab === 'change') && <label className="check small"><input type="checkbox" checked={useMask} onChange={(e) => setUseMask(e.target.checked)} /> Fade low coverage &lt; <input type="number" step={0.5} value={mask} onChange={(e) => setMask(+e.target.value)} style={{ width: 52 }} /></label>}
         {(tab === 'model' || tab === 'ip') && mod?.doi_index && <label className="check small"><input type="checkbox" checked={useDoi} onChange={(e) => setUseDoi(e.target.checked)} data-testid="ert-fade-doi" /> Fade below the DOI (|R| ≥ {fmtNum(mod.meta.doi?.cutoff ?? 0.1, 2)}; dashed line)</label>}
         <button className="btn" onClick={() => downloadSvg(svgRef.current, `${(survey?.name ?? 'ert').replace(/[^\w-]+/g, '_')}_${tab}.svg`)} data-testid="ert-export-svg"><FileDown size={14} /> SVG</button>
         {model && <button className="btn" onClick={() => downloadUrl(api.ertModelCsvUrl(model.id))} data-testid="ert-export-csv"><Download size={14} /> Model CSV</button>}

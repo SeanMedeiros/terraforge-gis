@@ -1,0 +1,17 @@
+{
+ "baseline": "synthetic_ert_line.ohm",
+ "change": {
+  "x_m": [
+   150.0,
+   185.0
+  ],
+  "depth_m": [
+   0.0,
+   5.0
+  ],
+  "factor": 0.4,
+  "change_pct": -60.0
+ },
+ "noise": "baseline 1.5 % draw repeated + independent 0.5 %",
+ "note": "SYNTHETIC; forward-modelled with SimPEG on a 1.25 m mesh"
+}

@@ -1305,7 +1305,131 @@ class ERTInvertOp(Operation):
         return [nd]
 
 
-GEOPHYSICS_OPS = GEOPHYSICS_OPS + (ERTInvertOp,)
+class ERTTimeLapseParams(BaseModel):
+    method: Literal["difference", "independent"] = Field("difference", description="difference (LaBrecque & Yang 2001) or independent inversions")
+    rel_error: float = Field(0.03, gt=0, le=0.5, description="Relative error of the baseline (and, independent, monitor) data")
+    change_rel_error: float = Field(0.01, gt=0, le=0.5, description="Relative error of the shifted monitor data: the repeatability")
+    floor: float | None = Field(None, gt=0, description="Absolute error floor (Ω); default 0.1 % of the median |R|")
+    max_iter: int = Field(15, ge=1, le=50)
+    cell_size: float | None = Field(None, gt=0)
+    depth: float | None = Field(None, gt=0)
+    exclude_flagged: bool = True
+    max_electrode_shift: float = Field(0.05, gt=0, description="Electrodes of the two surveys may differ by at most this (m)")
+    output_name: str | None = None
+
+
+class ERTTimeLapseOp(Operation):
+    id = "resistivity.timelapse"
+    title = "Resistivity time-lapse inversion"
+    category = "Geophysics / Resistivity-IP"
+    description = ("Change in resistivity between a baseline and a monitor survey of the same line (same electrodes and "
+                   "quadripoles): difference inversion (the monitor model regularised towards the baseline model) or two "
+                   "independent inversions on the same mesh.")
+    version = "1.0"
+    inputs = [InputSpec("baseline", "ert", "Baseline survey"), InputSpec("monitor", "ert", "Monitor survey (same line, later)")]
+    Params = ERTTimeLapseParams
+    output_kind = "ert_model"
+    references = [
+        "LaBrecque, D.J., Yang, X. (2001). Difference inversion of ERT data: a fast inversion method for 3-D in situ monitoring. Journal of Environmental and Engineering Geophysics 6(2), 83-89.",
+        "Daily, W., Ramirez, A., LaBrecque, D., Nitao, J. (1992). Electrical resistivity tomography of vadose water movement. Water Resources Research 28(5), 1429-1442.",
+        "Cockett, R., Kang, S., Heagy, L.J., Pidlisecky, A., Oldenburg, D.W. (2015). SimPEG: An open source framework for simulation and gradient based parameter estimation in geophysical applications. Computers & Geosciences 85, 142-154.",
+    ]
+    limitations = [
+        "2.5-D, one line; both surveys must use the same electrodes and share quadripoles (only the common ones are used).",
+        "Difference inversion assumes the baseline model is adequate and the repeat error is given correctly; too small a repeat error makes noise look like change.",
+        "No temperature correction of resistivity, and no 4-D (space-time regularised) inversion of more than two surveys.",
+        "Resistivity only (no IP time-lapse).",
+    ]
+
+    def validate(self, inputs, params) -> list[str]:
+        b, m = inputs["baseline"], inputs["monitor"]
+        for ds in (b, m):
+            if ds.kind != "ert":
+                raise OperationValidationError("Both inputs must be resistivity/IP surveys")
+            if params.exclude_flagged and not (ds.metadata_ or {}).get("ert", {}).get("qc"):
+                raise OperationValidationError(f"exclude_flagged requires a QC run on '{ds.name}'; run QC or set exclude_flagged = false")
+        if b.id == m.id:
+            raise OperationValidationError("Choose two different surveys")
+        nb, nm = ((ds.metadata_ or {}).get("ert", {}).get("n_electrodes") for ds in (b, m))
+        if nb and nm and nb != nm:
+            raise OperationValidationError(f"The surveys have different electrode counts ({nb} and {nm})")
+        return []
+
+    def execute(self, ctx: ExecContext, params) -> list[Dataset]:
+        from ..geophysics import ert_inversion as ei
+        from ..geophysics import resistivity as rs
+        from ..services.ert import load_tables
+
+        bds, mds = ctx.inputs["baseline"], ctx.inputs["monitor"]
+        el0, d0 = load_tables(bds)
+        el1, d1 = load_tables(mds)
+        if len(el0) != len(el1):
+            raise OperationValidationError("The surveys have different electrode counts")
+        shift = float(np.max(np.hypot(el0.x.to_numpy(float) - el1.x.to_numpy(float), el0.z.to_numpy(float) - el1.z.to_numpy(float))))
+        if shift > params.max_electrode_shift:
+            raise OperationValidationError(f"Electrode positions differ by up to {shift:.3g} m (limit {params.max_electrode_shift:g} m)")
+
+        def usable(dat, name):
+            keep = np.isfinite(dat.r.to_numpy(float)) & (dat.rhoa.to_numpy(float) > 0)
+            if params.exclude_flagged:
+                keep &= ~(dat["flags"].fillna("").astype(str).str.len() > 0).to_numpy()
+            return dat[keep]
+
+        u0, u1 = usable(d0, bds.name), usable(d1, mds.name)
+        key = ["a", "b", "m", "n"]
+        j = u0.merge(u1[key + ["r", "rhoa"]], on=key, suffixes=("", "_mon"))
+        n_common = len(j)
+        if n_common < 10:
+            raise OperationValidationError(f"Only {n_common} usable quadripoles are common to both surveys")
+        dropped = max(len(d0), len(d1)) - n_common
+        if dropped:
+            ctx.warnings.append(f"{dropped} quadripole(s) not usable in both surveys were left out; {n_common} used.")
+        ex, ez = el0.x.to_numpy(float), el0.z.to_numpy(float)
+        a, b, m, n = (j[c].to_numpy(int) for c in key)
+        spec = None
+        if params.cell_size or params.depth:
+            base = ei.default_mesh(ex, float(np.nanmax(rs.median_depth(ex - ex.min(), a, b, m, n))))
+            spec = ei.MeshSpec(dx=params.cell_size or base.dx, dz=(params.cell_size or base.dx) / 2, depth=params.depth or base.depth)
+        r0, rt = j.r.to_numpy(float), j.r_mon.to_numpy(float)
+        try:
+            R = ei.invert_timelapse(ex, ez, a, b, m, n, r0, rt, method=params.method, spec=spec, rel_error=params.rel_error,
+                                    change_rel_error=params.change_rel_error, floor=params.floor, max_iter=params.max_iter,
+                                    progress=lambda f, msg: ctx.progress(0.05 + 0.9 * f, ("baseline: " if f < 0.5 else "monitor: ") + msg))
+        except ei.InversionError as exc:
+            raise OperationValidationError(str(exc)) from exc
+        base, mon = R["baseline"], R["monitor"]
+        ctx.warnings.extend(R["warnings"])
+        k = j.k.to_numpy(float)
+        pred_t = mon.predicted - base.predicted + r0 if params.method == "difference" else mon.predicted
+        payload = {"x_nodes": mon.x_nodes, "z_nodes": mon.z_nodes, "rho": mon.values, "rho_baseline": base.values, "change": R["change"],
+                   "coverage": mon.coverage, "ex": ex, "ez": ez, "obs_rhoa": j.rhoa_mon.to_numpy(float), "pred_rhoa": k * pred_t,
+                   "pseudo_x": j.pseudo_x.to_numpy(float), "median_depth": j.median_depth.to_numpy(float)}
+        out_id = uuid.uuid4()
+        out_dir = _dataset_dir(out_id)
+        np.savez_compressed(out_dir / "model.npz", **payload)
+        ch = R["change"][np.isfinite(R["change"])]
+        rho_fin = mon.values[np.isfinite(mon.values)]
+        nd = Dataset(id=out_id, project_id=ctx.project.id, kind="ert_model", data_status="processed",
+                     name=params.output_name or f"{mds.name} vs {bds.name} — time-lapse", source_format="derived", crs_wkt=mds.crs_wkt,
+                     crs_epsg=mds.crs_epsg, crs_name=mds.crs_name, crs_origin="inherited", bounds_native=mds.bounds_native,
+                     bounds_wgs84=mds.bounds_wgs84, produced_by_run_id=ctx.run_id, storage_path=None)
+        nd.metadata_ = {"derived_from": str(mds.id), "operation": self.id, "ert_model": {
+            "survey_id": str(mds.id), "line": (mds.metadata_ or {}).get("ert", {}).get("line", {}), "crs_name": mds.crs_name,
+            "n_data_used": n_common, "settings": mon.settings, "chi2_history": mon.chi2_history, "beta_history": mon.beta_history,
+            "ip": None, "doi": None, "rho_range": [float(rho_fin.min()), float(rho_fin.max())] if rho_fin.size else None,
+            "warnings": R["warnings"],
+            "timelapse": {"method": params.method, "baseline_id": str(bds.id), "baseline_name": bds.name, "monitor_id": str(mds.id),
+                          "monitor_name": mds.name, "n_common": n_common, "electrode_shift_m": shift,
+                          "change_rel_error": params.change_rel_error if params.method == "difference" else None,
+                          "baseline_chi2": base.settings["final_chi2"], "monitor_chi2": mon.settings["final_chi2"],
+                          "change_range": [float(np.percentile(ch, 2)), float(np.percentile(ch, 98))] if ch.size else None},
+            "units": {"rho": "ohm.m", "change": "% (100·(ρ_monitor/ρ_baseline − 1))", "coverage": "log10 normalised"}}}
+        ctx.db.add(nd)
+        ctx.db.flush()
+        return [nd]
+
+
+GEOPHYSICS_OPS = GEOPHYSICS_OPS + (ERTInvertOp, ERTTimeLapseOp)
 
 
 # ------------------------------------------------------------------ radiometrics

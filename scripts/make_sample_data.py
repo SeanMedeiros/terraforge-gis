@@ -720,6 +720,52 @@ def resistivity(out: Path, dem_path: Path, geology_path: Path) -> None:
         "note": "SYNTHETIC; forward-modelled with SimPEG Simulation2DNodal on a 1.25 m mesh"}, indent=1))
 
 
+ERT_MONITOR = {"x_m": [150.0, 185.0], "depth_m": [0.0, 5.0], "factor": 0.4}
+
+
+def ert_monitor(out: Path) -> None:
+    """SYNTHETIC repeat (monitor) survey of synthetic_ert_line: same electrodes and quadripoles, after an
+    infiltration that lowers the resistivity of the weathered layer by 60 % (x 150-185 m, 0-5 m deep).
+
+    The model is otherwise the baseline model (re-read from synthetic_ert_line.json). Noise: the baseline's
+    1.5 % draw is repeated (errors that recur in a repeat survey: electrode contact, positions, modelling) and an
+    independent 0.5 % is added (repeatability). The 3 sign-flipped data recur; the planted reciprocal error does not.
+    """
+    import json as _json
+    import sys as _s
+    _s.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
+    from terraforge.geophysics import ert_inversion as ei
+    from terraforge.geophysics import resistivity as rsv
+
+    base = rsv.parse_unified((out / "synthetic_ert_line.ohm").read_text())
+    info = _json.loads((out / "synthetic_ert_line.json").read_text())
+    ex, ez = base["electrodes"][:, 0], base["electrodes"][:, 1]
+    d = base["data"]
+    a2, b2, m2, n2 = (np.asarray(d[c]) for c in "abmn")  # parse_unified returns 0-based indices
+    mod = info["model"]
+    x_fault, fzw, fzd = mod["fault_zone"]["x_at_surface_m"], mod["fault_zone"]["width_m"] / 2, mod["fault_zone"]["dip_deg"]
+
+    def rho_fn(x, z):
+        depth = np.interp(x, ex, ez) - z
+        fz = np.abs((x - x_fault) - depth / math.tan(math.radians(fzd))) < fzw
+        r = np.where(depth < mod["weathered_depth_m"], float(mod["weathered_ohm_m"]), float(mod["bedrock_ohm_m"]))
+        qb = mod["quartz_block"]
+        r = np.where((x > qb["x_m"][0]) & (x < qb["x_m"][1]) & (depth > qb["depth_m"][0]) & (depth < qb["depth_m"][1]), float(qb["rho_ohm_m"]), r)
+        r = np.where(fz & (depth > 3), float(mod["fault_zone"]["rho_ohm_m"]), r)
+        wet = (x > ERT_MONITOR["x_m"][0]) & (x < ERT_MONITOR["x_m"][1]) & (depth >= ERT_MONITOR["depth_m"][0]) & (depth < ERT_MONITOR["depth_m"][1])
+        return np.where(wet, r * ERT_MONITOR["factor"], r)
+
+    e = np.random.default_rng(SEED + 13).standard_normal(len(a2))  # the baseline's noise draw
+    f = ei.forward(ex, ez, a2, b2, m2, n2, rho_fn, ei.MeshSpec(dx=1.25, dz=0.625, depth=60.0))
+    r = f["r"] * (1 + 0.015 * e) * (1 + 0.005 * np.random.default_rng(SEED + 14).standard_normal(len(a2)))
+    r[[30, 140, 210]] *= -1
+    rsv.write_unified(out / "synthetic_ert_line_monitor.ohm", ex, ez, a2, b2, m2, n2, {"r": r})
+    (out / "synthetic_ert_line_monitor.json").write_text(_json.dumps({
+        "baseline": "synthetic_ert_line.ohm", "change": {"x_m": ERT_MONITOR["x_m"], "depth_m": ERT_MONITOR["depth_m"],
+                                                         "factor": ERT_MONITOR["factor"], "change_pct": -60.0},
+        "noise": "baseline 1.5 % draw repeated + independent 0.5 %", "note": "SYNTHETIC; forward-modelled with SimPEG on a 1.25 m mesh"}, indent=1))
+
+
 RADIO_UNITS = {  # K %, eU ppm, eTh ppm — typical values for the lithologies (SYNTHETIC)
     "Pmq": (0.5, 0.8, 4.0), "Pms": (2.4, 2.3, 12.0), "Pmv": (0.7, 0.6, 2.5), "Ng": (4.2, 5.5, 26.0),
 }
@@ -1035,6 +1081,7 @@ def main() -> None:
     mag_levelling(out)
     gravity(out, out / "synthetic_dem_utm23s.tif", g)
     resistivity(out, out / "synthetic_dem_utm23s.tif", g)
+    ert_monitor(out)
     radiometrics(out, g)
     seismic(out, g)
     fdem(out, g)
@@ -1078,6 +1125,8 @@ def write_readme(out: Path) -> None:
         "| synthetic_ert_line.ohm / .json | 2-D resistivity/IP line (unified data format: electrodes x/z, quadripoles a b m n, R in ohm, IP in mV/V) "
         "across the NE fault, forward-modelled with SimPEG from the model in the .json (which also gives the line start and azimuth). "
         "Deliberate QC issues: 3 negative R, one reciprocal pair 20 % apart |\n"
+        "| synthetic_ert_line_monitor.ohm / .json | repeat survey of the same line (same electrodes and quadripoles, R only) after an "
+        "infiltration: −60 % resistivity at x 150–185 m, 0–5 m deep. Noise: the baseline's 1.5 % draw repeated plus 0.5 % new; the 3 negative R recur |\n"
         "| synthetic_radiometrics_utm23s.csv | airborne gamma-ray survey, corrected concentrations K_PCT (%), EU_PPM, ETH_PPM; LINE, FID, X/Y "
         "(EPSG:31983). Unit values: Pmq 0.5 % / 0.8 / 4 ppm, Pms 2.4 / 2.3 / 12, Pmv 0.7 / 0.6 / 2.5, Ng 4.2 / 5.5 / 26; potassic alteration "
         "(+2 % K, +0.8 ppm eU) within 150 m of the NE fault; footprint averaging and counting-like noise |\n"

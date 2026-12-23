@@ -242,6 +242,12 @@ def build_demo(c, samples: Path, progress: Callable[[int, int, str], None] | Non
         "line_start": einfo["line_start"], "azimuth": einfo["azimuth_grid_deg"], "elevation": "file"}).raise_for_status().json()
     eqc = c.post(f"/api/datasets/{ert_ds['id']}/ert/qc", json={}).raise_for_status().json()
     ert_model_id = job("resistivity.invert", {"survey": ert_ds["id"]}, {"max_iter": 12, "doi": True, "output_name": "ERT/IP line — inverted model (synthetic)"})
+    # a repeat survey of the same line after an infiltration (SYNTHETIC), for the time-lapse inversion (run by the user)
+    up_m = upload(samples / "synthetic_ert_line_monitor.ohm")
+    ert_mon = c.post(f"/api/projects/{pid}/ert/import", params={"upload_id": up_m["upload_id"]}, json={
+        "name": "ERT line — repeat survey after infiltration (synthetic)", "path": up_m["items"][0]["path"], "format": "unified", "crs": einfo["crs"],
+        "line_start": einfo["line_start"], "azimuth": einfo["azimuth_grid_deg"], "elevation": "file"}).raise_for_status().json()
+    c.post(f"/api/datasets/{ert_mon['id']}/ert/qc", json={}).raise_for_status()
     log(f"ERT: QC flagged {eqc['n_flagged']}, inverted model {ert_model_id}")
 
     step('Radiometrics: grids, ternary image, ratios')

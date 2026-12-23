@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { logPos, logTicks, robustRange, turbo } from './colormap';
+import { diverging, logPos, logTicks, robustRange, turbo } from './colormap';
 
 describe('colormaps', () => {
   it('turbo spans dark blue to dark red', () => {
@@ -20,5 +20,15 @@ describe('colormaps', () => {
     const [lo, hi] = robustRange(v, true);
     expect(lo).toBeGreaterThan(1);
     expect(hi).toBeLessThan(1e9);
+  });
+});
+
+describe('diverging', () => {
+  it('runs blue → white → red and clamps', () => {
+    expect(diverging(0)).toEqual([33, 102, 172]);
+    expect(diverging(0.5)).toEqual([255, 255, 255]);
+    expect(diverging(1)).toEqual([178, 24, 43]);
+    expect(diverging(-3)).toEqual(diverging(0));
+    expect(diverging(0.25)).toEqual([144, 179, 214]);
   });
 });

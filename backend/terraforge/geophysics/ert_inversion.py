@@ -168,11 +168,12 @@ def forward(ex, ez, a, b, m, n, rho_fn, spec: MeshSpec | None = None, eta_fn=Non
 def invert_dc(ex, ez, a, b, m, n, r, *, rel_error: float = 0.03, floor: float | None = None, spec: MeshSpec | None = None,
               max_iter: int = 12, alpha_s: float | None = None, beta0_ratio: float = 10.0, chifact: float = 1.0,
               reference_rho: float | None = None, regularisation: str = "smooth", max_irls: int = 15, start_rho: float | None = None,
-              progress=None) -> tuple[InversionResult, dict]:
+              reference_model: np.ndarray | None = None, progress=None) -> tuple[InversionResult, dict]:
     """Invert transfer resistances R (Ω). Returns the result and the objects needed for IP (internal).
 
     ``regularisation``: "smooth" (L2 on the model and its gradients) or "blocky" (IRLS: L2 smallness, L1 on the
-    gradient components — sharp boundaries, piecewise-constant models).
+    gradient components — sharp boundaries, piecewise-constant models). ``reference_model`` (ln ρ on the active
+    cells of the same mesh, e.g. a baseline model) replaces the homogeneous reference and starting model.
     """
     if regularisation not in ("smooth", "blocky"):
         raise InversionError(f"Unknown regularisation '{regularisation}'")
@@ -202,6 +203,9 @@ def invert_dc(ex, ez, a, b, m, n, r, *, rel_error: float = 0.03, floor: float | 
     rho0 = reference_rho or float(np.exp(np.median(np.log(rhoa))))
     maps = L["maps"]
     nact = int(active.sum())
+    if reference_model is not None and len(reference_model) != nact:
+        raise InversionError("The reference model does not match the mesh")
+    mref = np.asarray(reference_model, float) if reference_model is not None else np.full(nact, np.log(rho0))
     rmap = maps.ExpMap(mesh) * maps.InjectActiveCells(mesh, active, np.log(1e8))
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
@@ -211,11 +215,13 @@ def invert_dc(ex, ez, a, b, m, n, r, *, rel_error: float = 0.03, floor: float | 
         dmis = L["data_misfit"].L2DataMisfit(data=data, simulation=sim)
         a_s = alpha_s if alpha_s is not None else 1.0 / spec.dx**2
         if regularisation == "blocky":
-            reg = L["regularization"].Sparse(mesh, active_cells=active, reference_model=np.full(nact, np.log(rho0)), norms=[2.0, 1.0, 1.0],
-                                             gradient_type="components", alpha_s=a_s, alpha_x=1.0, alpha_y=1.0)
-        else:
-            reg = L["regularization"].WeightedLeastSquares(mesh, active_cells=active, reference_model=np.full(nact, np.log(rho0)),
-                                                            alpha_s=a_s, alpha_x=1.0, alpha_y=1.0)
+            reg = L["regularization"].Sparse(mesh, active_cells=active, reference_model=mref, norms=[2.0, 1.0, 1.0],
+                                             gradient_type="components", alpha_s=a_s, alpha_x=1.0, alpha_y=1.0,
+                                             reference_model_in_smooth=reference_model is not None)
+        else:  # with a model-valued reference (time-lapse), the smoothness acts on m − m_ref too
+            reg = L["regularization"].WeightedLeastSquares(mesh, active_cells=active, reference_model=mref,
+                                                            alpha_s=a_s, alpha_x=1.0, alpha_y=1.0,
+                                                            reference_model_in_smooth=reference_model is not None)
         n_iter = max_iter + (max_irls if regularisation == "blocky" else 0)
         opt = L["optimization"].InexactGaussNewton(maxIter=n_iter, cg_maxiter=30, cg_rtol=1e-3)
         prob = L["inverse_problem"].BaseInvProblem(dmis, reg, opt)
@@ -236,7 +242,7 @@ def invert_dc(ex, ez, a, b, m, n, r, *, rel_error: float = 0.03, floor: float | 
             dirs = [beta_est, L["directives"].BetaSchedule(coolingFactor=2, coolingRate=1),
                     L["directives"].TargetMisfit(chifact=chifact), L["directives"].UpdatePreconditioner(), _Track()]
         inv = L["inversion"].BaseInversion(prob, directiveList=dirs)
-        m0 = np.full(nact, np.log(start_rho or rho0))
+        m0 = mref.copy() if reference_model is not None else np.full(nact, np.log(start_rho or rho0))
         mrec = inv.run(m0)
         pred = sim.dpred(mrec)
         J = sim.getJ(mrec)
@@ -332,6 +338,48 @@ def invert_ip(ctx: dict, ip_vv: np.ndarray, *, rel_error: float = 0.05, floor: f
     return InversionResult(res[0], res[1], res[2], res[3], pred_out, hist["chi2"], hist["beta"], settings, [])
 
 
+def invert_timelapse(ex, ez, a, b, m, n, r0, rt, *, method: str = "difference", spec: MeshSpec | None = None, progress=None,
+                     rel_error: float = 0.03, change_rel_error: float | None = None, **kw) -> dict:
+    """Time-lapse inversion of a baseline (``r0``) and a monitor (``rt``) survey on the same quadripoles.
+
+    - ``difference`` (LaBrecque & Yang 2001): invert the baseline; then invert the monitor data shifted by the
+      baseline misfit, d' = r_t − r_0 + F(m_0), with the baseline model as reference and starting model. Errors that
+      repeat in both surveys (electrode positions, systematic noise, modelling error) cancel, and the regularisation
+      penalises m − m_0, so only the changes the data need appear.
+    - ``independent``: invert the monitor on its own, on the same mesh.
+
+    ``change_rel_error`` is the relative error of the shifted monitor data (the repeatability of the
+    measurements, usually much smaller than the absolute data error); default ``rel_error``.
+
+    Returns both models on the core grid and the change 100·(ρ_t/ρ_0 − 1) %.
+    """
+    if method not in ("difference", "independent"):
+        raise InversionError(f"Unknown time-lapse method '{method}'")
+    r0, rt = np.asarray(r0, float), np.asarray(rt, float)
+    if r0.shape != rt.shape:
+        raise InversionError("The two surveys must have the same quadripoles")
+    from .resistivity import geometric_factor
+
+    k = geometric_factor(np.asarray(ex, float), a, b, m, n)
+    if np.any(k * rt <= 0):
+        raise InversionError("Negative or zero apparent resistivities in the monitor survey must be excluded first")
+    step = (lambda lo, hi: (lambda f, msg: progress(lo + (hi - lo) * f, msg))) if progress else (lambda lo, hi: None)
+    base, _ = invert_dc(ex, ez, a, b, m, n, r0, spec=spec, rel_error=rel_error, progress=step(0, 0.5), **kw)
+    spec = MeshSpec(**{q: base.settings["mesh"][q] for q in ("dx", "dz", "depth", "n_pad", "pad_rate")})
+    warn = []
+    if method == "difference":
+        d = rt - r0 + base.predicted
+        bad = k * d <= 0
+        if bad.any():
+            raise InversionError(f"{int(bad.sum())} shifted monitor data change sign; exclude them or use the independent method")
+        mon, _ = invert_dc(ex, ez, a, b, m, n, d, spec=spec, reference_model=base.model_active, rel_error=change_rel_error or rel_error,
+                           progress=step(0.5, 1), **kw)
+    else:
+        mon, _ = invert_dc(ex, ez, a, b, m, n, rt, spec=spec, rel_error=rel_error, progress=step(0.5, 1), **kw)
+    change = 100.0 * (mon.values / base.values - 1.0)
+    return {"baseline": base, "monitor": mon, "change": change, "method": method, "warnings": list(dict.fromkeys(warn + base.warnings + mon.warnings))}
+
+
 def doi_index(ex, ez, a, b, m, n, r, *, factor: float = 10.0, rho0: float | None = None, progress=None, **kw) -> dict:
     """Depth-of-investigation index (Oldenburg & Li 1999): two inversions of the same data, each with a different
     homogeneous reference (and starting) model, ρ_ref1 = ρ0/f and ρ_ref2 = ρ0·f::
@@ -387,4 +435,4 @@ def _core(mesh, core, values_full, cov_full):
     return xs, zs, v, c
 
 
-__all__ = ["InversionError", "MeshSpec", "InversionResult", "default_mesh", "build_mesh", "forward", "invert_dc", "invert_ip", "doi_index", "doi_depth"]
+__all__ = ["InversionError", "MeshSpec", "InversionResult", "default_mesh", "build_mesh", "forward", "invert_dc", "invert_ip", "doi_index", "doi_depth", "invert_timelapse"]

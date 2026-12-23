@@ -13,6 +13,15 @@ export function turbo(t: number): [number, number, number] {
   return [clamp01(r), clamp01(g), clamp01(b)].map((v) => Math.round(v * 255)) as [number, number, number];
 }
 
+/** Diverging blue–white–red ramp (0 blue, 0.5 white, 1 red), for signed changes. */
+export function diverging(t: number): [number, number, number] {
+  const x = clamp01(t);
+  const lo: [number, number, number] = [33, 102, 172];
+  const hi: [number, number, number] = [178, 24, 43];
+  const [c, f] = x < 0.5 ? [lo, 1 - x / 0.5] : [hi, (x - 0.5) / 0.5];
+  return c.map((v) => Math.round(255 + (v - 255) * f)) as [number, number, number];
+}
+
 export const rgb = (c: [number, number, number]) => `rgb(${c[0]},${c[1]},${c[2]})`;
 
 /** Position (0..1) of v in a log10 range [lo, hi]; NaN for non-positive values. */

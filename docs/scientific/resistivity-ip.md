@@ -140,6 +140,42 @@ The mesh resolution was checked against the analytic half-space. For dipole–di
 
 The default ½-spacing mesh is therefore adequate for data errors ≥ 3 %.
 
+## Time-lapse inversion
+
+*Resistivity / IP panel ▸ Time-lapse*: the survey selected in the panel is the baseline, and a later survey of the
+same line is the monitor. Code: `terraforge/geophysics/ert_inversion.py` (`invert_timelapse`), processing
+operation `resistivity.timelapse`.
+
+- **Data.** The electrodes must match (default tolerance 5 cm). Only the quadripoles usable in both surveys are
+  used: present in both, finite, positive ρa, and not QC-flagged in either. The others are counted in a warning.
+- **Difference inversion** (default; LaBrecque & Yang 2001):
+  1. invert the baseline as usual, giving m₀;
+  2. invert the shifted monitor data d′ = d_t − d₀ + F(m₀), with m₀ as the reference and starting model. Both the
+     smallness and the smoothness act on m − m₀ (SimPEG `reference_model_in_smooth`).
+  - Errors that recur in both surveys cancel: electrode positions and contacts, systematic noise, and the
+    modelling error of the mesh. Only the changes the data require appear.
+  - The shifted data use their own *repeat error* (default 1 %), the repeatability between the surveys. It is
+    usually much smaller than the data error.
+  - Too small a repeat error makes noise look like change. On the synthetic below, 0.5 % (repeat noise 0.7 %) raised
+    the artefacts from 0.70 to 2.2 %.
+- **Independent inversions**: the monitor is inverted on its own, on the baseline's mesh.
+- **Output.** An `ert_model` with the monitor model, the baseline model (`rho_baseline`) and the change
+  100·(ρ_t/ρ₀ − 1) % (`change`). The predicted monitor data are F(m_t) − F(m₀) + d₀ for the difference method.
+  The viewer opens on a *Change (%)* tab with a blue–white–red scale and the coverage fade.
+- **Validation** (`tests/test_ert_timelapse.py`):
+  - *Unit synthetic*: 32 electrodes; 150 Ω·m over 60 Ω·m and a 600 Ω·m block. The monitor has −40 % at x 40–70 m,
+    0–5 m deep. Both surveys share the same 3 % error draw, plus 0.5 % independent noise.
+    - Difference: median change in the zone −40.5 %; median |change| elsewhere 0.70 %.
+    - Independent inversions: −40.6 % in the zone, 1.64 % elsewhere.
+    - The test asserts difference < 0.6 × independent outside the zone.
+  - *Sample line* (`synthetic_ert_line_monitor.ohm`): −60 % at x 150–185 m, 0–5 m deep. The difference inversion
+    gives −60.0 % in the zone and 0.19 % far from it.
+- **Limitations:**
+  - two surveys only (no 4-D, space–time regularised inversion);
+  - resistivity only (no IP);
+  - no temperature correction;
+  - a poor baseline model biases the change.
+
 ## Validation (synthetic line)
 
 The synthetic line runs across the demo fault: 48 electrodes × 5 m with DEM topography, and dipole–dipole data at
@@ -183,7 +219,7 @@ These are qualitative recovery criteria. Smooth inversions do not recover sharp 
   inverted as mV/V without the instrument window, and is refused.
 - Datasets mixing pole and dipole receivers for one source are not supported in the inversion. Borehole electrodes
   are not supported.
-- No 3-D inversion and no time-lapse inversion.
+- No 3-D inversion. Time-lapse inversion handles two surveys of one line only (see above).
 
 ## References
 
@@ -202,5 +238,7 @@ These are qualitative recovery criteria. Smooth inversions do not recover sharp 
   structure. *Geophysical Journal International* 134(1), 213–227.
 - Fournier, D., Oldenburg, D.W. (2019). Inversion using spatially variable mixed ℓp norms. *Geophysical Journal
   International* 218(1), 268–282.
+- LaBrecque, D.J., Yang, X. (2001). Difference inversion of ERT data: a fast inversion method for 3-D in situ
+  monitoring. *Journal of Environmental and Engineering Geophysics* 6(2), 83–89.
 - Günther, T., Rücker, C., Spitzer, K. (2006). Three-dimensional modelling and inversion of DC resistivity data
   incorporating topography – II. Inversion. *Geophys. J. Int.* 166, 506–517.
