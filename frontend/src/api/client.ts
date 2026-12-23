@@ -242,5 +242,8 @@ export const api = {
   seismicImageUrl: (datasetId: string, p: Record<string, string | number | null | undefined>) => `/api/datasets/${datasetId}/seismic/image.png${q(p)}`,
   seismicSegyUrl: (datasetId: string) => `/api/datasets/${datasetId}/seismic/download.sgy`,
   ertModelCsvUrl: (datasetId: string) => `/api/datasets/${datasetId}/ert/model.csv`,
+  ert3dModel: (datasetId: string) => req<Record<string, any>>('GET', `/api/datasets/${datasetId}/ert3d/model`),
+  ert3dVtiUrl: (datasetId: string) => `/api/datasets/${datasetId}/ert3d/model.vti`,
+  ert3dCsvUrl: (datasetId: string) => `/api/datasets/${datasetId}/ert3d/model.csv`,
   colormaps: () => req<{ name: string; colors: string[] }[]>('GET', '/api/tiles/colormaps'),
 };

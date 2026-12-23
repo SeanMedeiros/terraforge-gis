@@ -56,3 +56,25 @@ def model_csv(ds: Dataset = Depends(get_dataset)):
     _need(ds, "ert_model")
     safe = "".join(c if c.isalnum() or c in "-_" else "_" for c in ds.name)
     return Response(ert.model_csv(ds), media_type="text/csv", headers={"Content-Disposition": f'attachment; filename="{safe}.csv"'})
+
+
+def _safe(ds: Dataset) -> str:
+    return "".join(c if c.isalnum() or c in "-_" else "_" for c in ds.name)
+
+
+@router.get("/api/datasets/{dataset_id}/ert3d/model")
+def model3d(ds: Dataset = Depends(get_dataset)):
+    _need(ds, "ert_model3d")
+    return ert.model3d_payload(ds)
+
+
+@router.get("/api/datasets/{dataset_id}/ert3d/model.vti")
+def model3d_vti(ds: Dataset = Depends(get_dataset)):
+    _need(ds, "ert_model3d")
+    return Response(ert.model3d_vti(ds), media_type="application/xml", headers={"Content-Disposition": f'attachment; filename="{_safe(ds)}.vti"'})
+
+
+@router.get("/api/datasets/{dataset_id}/ert3d/model.csv")
+def model3d_csv(ds: Dataset = Depends(get_dataset)):
+    _need(ds, "ert_model3d")
+    return Response(ert.model3d_csv(ds), media_type="text/csv", headers={"Content-Disposition": f'attachment; filename="{_safe(ds)}.csv"'})

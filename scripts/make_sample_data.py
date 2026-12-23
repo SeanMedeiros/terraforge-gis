@@ -766,6 +766,69 @@ def ert_monitor(out: Path) -> None:
         "noise": "baseline 1.5 % draw repeated + independent 0.5 %", "note": "SYNTHETIC; forward-modelled with SimPEG on a 1.25 m mesh"}, indent=1))
 
 
+ERT3D = {"origin": [605300.0, 7796900.0], "n_lines": 4, "n_electrodes": 24, "spacing": 5.0, "line_spacing": 15.0,
+         "host_ohm_m": 120.0, "lens": {"E": [605340.0, 605370.0], "N": [7796910.0, 7796935.0], "depth_m": [4.0, 12.0], "rho_ohm_m": 15.0},
+         "dyke": {"E": [605388.0, 605396.0], "depth_m": [2.0, 20.0], "rho_ohm_m": 500.0}}
+
+
+def ert3d(out: Path, dem_path: Path) -> None:
+    """SYNTHETIC set of 4 parallel resistivity lines (W-E, 24 electrodes at 5 m, 15 m apart) over a 3-D model:
+    a 15 Ω·m conductive lens (30 × 25 m, 4-12 m deep) and a 500 Ω·m N-S dyke (8 m wide, 2-20 m deep) in a
+    120 Ω·m host. Dipole-dipole a = 1, 2 (×5 m), n = 1-6 on each line; electrode elevations from the synthetic DEM;
+    forward-modelled in 3-D with SimPEG Simulation3DNodal (2.5 m cells); 3 % Gaussian noise.
+    """
+    import json as _json
+    import sys as _s
+    _s.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
+    from terraforge.geophysics import ert3d as e3
+    from terraforge.geophysics import resistivity as rsv
+
+    c = ERT3D
+    with rasterio.open(dem_path) as dem:
+        def elev(E, N):
+            # bilinear interpolation of the 25 m DEM
+            r, cidx = ~dem.transform * (np.asarray(E), np.asarray(N))
+            band = dem.read(1).astype(float)
+            r0 = np.clip(np.floor(np.asarray(cidx) - 0.5).astype(int), 0, band.shape[0] - 2)
+            c0 = np.clip(np.floor(np.asarray(r) - 0.5).astype(int), 0, band.shape[1] - 2)
+            fy, fx = np.asarray(cidx) - 0.5 - r0, np.asarray(r) - 0.5 - c0
+            return (band[r0, c0] * (1 - fx) * (1 - fy) + band[r0, c0 + 1] * fx * (1 - fy) + band[r0 + 1, c0] * (1 - fx) * fy
+                    + band[r0 + 1, c0 + 1] * fx * fy)
+
+        E = c["origin"][0] + np.tile(np.arange(c["n_electrodes"]) * c["spacing"], c["n_lines"])
+        N = c["origin"][1] + np.repeat(np.arange(c["n_lines"]) * c["line_spacing"], c["n_electrodes"])
+        Z = np.round(elev(E, N), 3)
+    el = np.column_stack([E, N, Z])
+    ne = c["n_electrodes"]
+    q = [(k * ne + i, k * ne + i + a, k * ne + i + a + n * a, k * ne + i + 2 * a + n * a)
+         for k in range(c["n_lines"]) for a in (1, 2) for n in range(1, 7) for i in range(ne) if i + 2 * a + n * a < ne]
+    A, B, M, Nn = (np.array(v) for v in zip(*q))
+    from scipy.interpolate import LinearNDInterpolator, NearestNDInterpolator
+    lin, near = LinearNDInterpolator(el[:, :2], el[:, 2]), NearestNDInterpolator(el[:, :2], el[:, 2])
+
+    def rho_fn(x, y, z):
+        zs = lin(x, y)
+        zs = np.where(np.isfinite(zs), zs, near(x, y))
+        depth = zs - z
+        r = np.full(np.shape(x), c["host_ohm_m"])
+        L, D = c["lens"], c["dyke"]
+        r = np.where((x > L["E"][0]) & (x < L["E"][1]) & (y > L["N"][0]) & (y < L["N"][1]) & (depth > L["depth_m"][0]) & (depth < L["depth_m"][1]), L["rho_ohm_m"], r)
+        return np.where((x > D["E"][0]) & (x < D["E"][1]) & (depth > D["depth_m"][0]) & (depth < D["depth_m"][1]), D["rho_ohm_m"], r)
+
+    r = e3.forward(el, A, B, M, Nn, rho_fn, e3.Mesh3DSpec(dx=2.5, dz=1.25, depth=40.0, margin=10.0))
+    r = r * (1 + 0.03 * np.random.default_rng(SEED + 15).standard_normal(len(r)))
+    lines = []
+    for k in range(c["n_lines"]):
+        sel = (A // ne) == k
+        x = np.arange(ne) * c["spacing"]
+        name = f"synthetic_ert3d_line{k + 1}.ohm"
+        rsv.write_unified(out / name, x, Z[k * ne:(k + 1) * ne], A[sel] - k * ne, B[sel] - k * ne, M[sel] - k * ne, Nn[sel] - k * ne, {"r": r[sel]})
+        lines.append({"file": name, "line_start": [float(E[k * ne]), float(N[k * ne])], "azimuth_grid_deg": 90.0})
+    (out / "synthetic_ert3d.json").write_text(_json.dumps({
+        "crs": "EPSG:31983", "lines": lines, "model": c, "noise": "3 % Gaussian",
+        "note": "SYNTHETIC; forward-modelled in 3-D with SimPEG Simulation3DNodal (2.5 m cells, topography from the electrode elevations, which come from the synthetic DEM)"}, indent=1))
+
+
 RADIO_UNITS = {  # K %, eU ppm, eTh ppm — typical values for the lithologies (SYNTHETIC)
     "Pmq": (0.5, 0.8, 4.0), "Pms": (2.4, 2.3, 12.0), "Pmv": (0.7, 0.6, 2.5), "Ng": (4.2, 5.5, 26.0),
 }
@@ -1082,6 +1145,7 @@ def main() -> None:
     gravity(out, out / "synthetic_dem_utm23s.tif", g)
     resistivity(out, out / "synthetic_dem_utm23s.tif", g)
     ert_monitor(out)
+    ert3d(out, out / "synthetic_dem_utm23s.tif")
     radiometrics(out, g)
     seismic(out, g)
     fdem(out, g)
@@ -1127,6 +1191,8 @@ def write_readme(out: Path) -> None:
         "Deliberate QC issues: 3 negative R, one reciprocal pair 20 % apart |\n"
         "| synthetic_ert_line_monitor.ohm / .json | repeat survey of the same line (same electrodes and quadripoles, R only) after an "
         "infiltration: −60 % resistivity at x 150–185 m, 0–5 m deep. Noise: the baseline's 1.5 % draw repeated plus 0.5 % new; the 3 negative R recur |\n"
+        "| synthetic_ert3d_line1-4.ohm / synthetic_ert3d.json | four parallel W–E resistivity lines (24 electrodes at 5 m, 15 m apart, dipole–dipole) over a 3-D model: "
+        "15 Ω·m lens (4–12 m deep) and 500 Ω·m N–S dyke in a 120 Ω·m host; 3-D forward modelling, 3 % noise |\n"
         "| synthetic_radiometrics_utm23s.csv | airborne gamma-ray survey, corrected concentrations K_PCT (%), EU_PPM, ETH_PPM; LINE, FID, X/Y "
         "(EPSG:31983). Unit values: Pmq 0.5 % / 0.8 / 4 ppm, Pms 2.4 / 2.3 / 12, Pmv 0.7 / 0.6 / 2.5, Ng 4.2 / 5.5 / 26; potassic alteration "
         "(+2 % K, +0.8 ppm eU) within 150 m of the NE fault; footprint averaging and counting-like noise |\n"

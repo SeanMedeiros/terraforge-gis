@@ -1,0 +1,76 @@
+{
+ "crs": "EPSG:31983",
+ "lines": [
+  {
+   "file": "synthetic_ert3d_line1.ohm",
+   "line_start": [
+    605300.0,
+    7796900.0
+   ],
+   "azimuth_grid_deg": 90.0
+  },
+  {
+   "file": "synthetic_ert3d_line2.ohm",
+   "line_start": [
+    605300.0,
+    7796915.0
+   ],
+   "azimuth_grid_deg": 90.0
+  },
+  {
+   "file": "synthetic_ert3d_line3.ohm",
+   "line_start": [
+    605300.0,
+    7796930.0
+   ],
+   "azimuth_grid_deg": 90.0
+  },
+  {
+   "file": "synthetic_ert3d_line4.ohm",
+   "line_start": [
+    605300.0,
+    7796945.0
+   ],
+   "azimuth_grid_deg": 90.0
+  }
+ ],
+ "model": {
+  "origin": [
+   605300.0,
+   7796900.0
+  ],
+  "n_lines": 4,
+  "n_electrodes": 24,
+  "spacing": 5.0,
+  "line_spacing": 15.0,
+  "host_ohm_m": 120.0,
+  "lens": {
+   "E": [
+    605340.0,
+    605370.0
+   ],
+   "N": [
+    7796910.0,
+    7796935.0
+   ],
+   "depth_m": [
+    4.0,
+    12.0
+   ],
+   "rho_ohm_m": 15.0
+  },
+  "dyke": {
+   "E": [
+    605388.0,
+    605396.0
+   ],
+   "depth_m": [
+    2.0,
+    20.0
+   ],
+   "rho_ohm_m": 500.0
+  }
+ },
+ "noise": "3 % Gaussian",
+ "note": "SYNTHETIC; forward-modelled in 3-D with SimPEG Simulation3DNodal (2.5 m cells, topography from the electrode elevations, which come from the synthetic DEM)"
+}

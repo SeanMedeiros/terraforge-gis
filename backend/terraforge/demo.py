@@ -248,6 +248,14 @@ def build_demo(c, samples: Path, progress: Callable[[int, int, str], None] | Non
         "name": "ERT line — repeat survey after infiltration (synthetic)", "path": up_m["items"][0]["path"], "format": "unified", "crs": einfo["crs"],
         "line_start": einfo["line_start"], "azimuth": einfo["azimuth_grid_deg"], "elevation": "file"}).raise_for_status().json()
     c.post(f"/api/datasets/{ert_mon['id']}/ert/qc", json={}).raise_for_status()
+    # four parallel lines over a 3-D lens and dyke (SYNTHETIC), for the 3-D inversion (run by the user)
+    e3info = json.loads((samples / "synthetic_ert3d.json").read_text())
+    for ln in e3info["lines"]:
+        up3 = upload(samples / ln["file"])
+        d3 = c.post(f"/api/projects/{pid}/ert/import", params={"upload_id": up3["upload_id"]}, json={
+            "name": f"ERT 3-D grid {ln['file'][-9:-4].replace('line', 'line ')} (synthetic)", "path": up3["items"][0]["path"], "format": "unified",
+            "crs": e3info["crs"], "line_start": ln["line_start"], "azimuth": ln["azimuth_grid_deg"], "elevation": "file"}).raise_for_status().json()
+        c.post(f"/api/datasets/{d3['id']}/ert/qc", json={}).raise_for_status()
     log(f"ERT: QC flagged {eqc['n_flagged']}, inverted model {ert_model_id}")
 
     step('Radiometrics: grids, ternary image, ratios')

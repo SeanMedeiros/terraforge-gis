@@ -301,3 +301,36 @@ def model_csv(ds: Dataset) -> str:
 
 
 __all__ = ["ERTImportIn", "ERTQCIn", "import_ert", "run_qc", "pseudosection", "model_payload", "model_csv", "load_tables"]
+
+
+def model3d_payload(ds: Dataset) -> dict:
+    """3-D model: cell values as flat lists (x fastest, then y, then z ascending; null = above the surface)."""
+    z = np.load(_dir(ds.id) / "model3d.npz")
+    meta = (ds.metadata_ or {}).get("ert_model3d", {})
+
+    def flat(a, nd=5):
+        return [None if not math.isfinite(v) else round(float(v), nd) for v in a.ravel()]
+
+    nz, ny, nx = z["rho"].shape
+    el = z["electrodes"]
+    return {"origin": z["origin"].round(4).tolist(), "size": z["size"].round(4).tolist(), "shape": [nx, ny, nz],
+            "rho": flat(z["rho"]), "coverage": flat(z["coverage"], 3),
+            "electrodes": {"e": el[:, 0].round(3).tolist(), "n": el[:, 1].round(3).tolist(), "z": el[:, 2].round(3).tolist()},
+            "observed_rhoa": z["obs_rhoa"].round(6).tolist(), "predicted_rhoa": z["pred_rhoa"].round(6).tolist(),
+            "line": z["line"].tolist(), "meta": meta}
+
+
+def model3d_vti(ds: Dataset) -> bytes:
+    return (_dir(ds.id) / "model3d.vti").read_bytes()
+
+
+def model3d_csv(ds: Dataset) -> str:
+    z = np.load(_dir(ds.id) / "model3d.npz")
+    meta = (ds.metadata_ or {}).get("ert_model3d", {})
+    nz, ny, nx = z["rho"].shape
+    o, s = z["origin"], z["size"]
+    Z, Y, X = np.meshgrid(o[2] + (np.arange(nz) + 0.5) * s[2], o[1] + (np.arange(ny) + 0.5) * s[1], o[0] + (np.arange(nx) + 0.5) * s[0], indexing="ij")
+    df = pd.DataFrame({"easting": X.ravel(), "northing": Y.ravel(), "elevation_m": Z.ravel(), "resistivity_ohm_m": z["rho"].ravel(),
+                       "coverage_log10": z["coverage"].ravel()}).dropna(subset=["resistivity_ohm_m"])
+    head = f"# TerraForge GIS 3-D resistivity model ({meta.get('settings', {}).get('engine', '')}); CRS {meta.get('crs_name', '')}; cell centres\n"
+    return head + df.to_csv(index=False)

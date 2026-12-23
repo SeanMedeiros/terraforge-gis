@@ -1274,6 +1274,46 @@ def test_resistivity_ip_workflow(page: Page):
     expect(page.get_by_test_id("toast-success").last).to_contain_text("saved")
 
 
+def test_resistivity_3d_workflow(page: Page):
+    """3-D inversion of four SYNTHETIC parallel lines (lens + dyke), plan slice and section views, VTK export."""
+    import json as _json
+
+    import httpx
+
+    info = _json.loads((SAMPLES / "synthetic_ert3d.json").read_text())
+    name = f"E2E ERT3D {int(time.time())}"
+    c = httpx.Client(base_url=URL, timeout=120)
+    pid = c.post("/api/projects", json={"name": name, "crs": "EPSG:31983"}).raise_for_status().json()["id"]
+    for ln in info["lines"]:
+        f = SAMPLES / ln["file"]
+        up = c.post("/api/uploads", files=[("files", (f.name, f.read_bytes()))]).raise_for_status().json()
+        ds = c.post(f"/api/projects/{pid}/ert/import", params={"upload_id": up["upload_id"]}, json={
+            "name": ln["file"].replace(".ohm", ""), "path": up["items"][0]["path"], "format": "unified", "crs": info["crs"],
+            "line_start": ln["line_start"], "azimuth": ln["azimuth_grid_deg"], "elevation": "file"}).raise_for_status().json()
+        c.post(f"/api/datasets/{ds['id']}/ert/qc", json={}).raise_for_status()
+    page.goto(URL)
+    page.locator(".project-open", has_text=name).click()
+    expect(page.get_by_test_id("project-title")).to_contain_text(name)
+    page.get_by_test_id("menu-geophysics").click()
+    page.get_by_test_id("menu-ert-panel").click()
+    for k in range(1, 5):
+        page.get_by_test_id(f"ert3d-line-synthetic_ert3d_line{k}").check()
+    expect(page.get_by_test_id("ert3d-run")).to_contain_text("4 lines")
+    page.get_by_test_id("ert3d-run").click()
+    expect(page.get_by_test_id("ert3d-models")).to_contain_text("3-D model", timeout=900000)
+    page.locator("[data-testid^=ert3d-open-]").first.click()
+    expect(page.get_by_test_id("ert3d-svg-plan")).to_contain_text("Plan slice", timeout=30000)
+    shot(page, "e1d_ert3d_plan")
+    page.get_by_test_id("ert3d-tab-section").click()
+    page.get_by_test_id("ert3d-line").select_option(index=1)
+    expect(page.get_by_test_id("ert3d-svg-section")).to_contain_text("synthetic_ert3d_line2")
+    shot(page, "e1e_ert3d_section")
+    with page.expect_download() as dl:
+        page.get_by_test_id("ert3d-export-vti").click()
+    assert dl.value.suggested_filename.endswith(".vti")
+    page.locator("[data-testid=ert3d-viewer] button[aria-label=Close]").click()
+
+
 def test_radiometrics_workflow(page: Page):
     """Phase 5d: register a K/eU/eTh survey, per-channel QC and gridding, dose rate/ratios and a ternary K–eTh–eU image."""
     import httpx

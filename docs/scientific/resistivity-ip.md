@@ -176,6 +176,50 @@ operation `resistivity.timelapse`.
   - no temperature correction;
   - a poor baseline model biases the change.
 
+## 3-D inversion of several lines
+
+*Resistivity / IP panel ▸ 3-D inversion of several lines*: 2 to 8 surveys in the same CRS. Code:
+`terraforge/geophysics/ert3d.py`, processing operation `resistivity.invert3d`, output kind `ert_model3d`.
+
+- **Data.** Electrodes in projected coordinates: easting and northing from each line's georeferencing, and the
+  elevation of the line. Usable data of every line: finite R, positive ρa, not QC-flagged.
+- **Forward modelling.** SimPEG `Simulation3DNodal` (3-D nodal finite volume, Robin boundary conditions).
+  - Tensor mesh in local coordinates. Core cells: the electrode spacing horizontally (option *cell size*) and half
+    of it vertically. Seven padding cells (×1.4) on every side and below.
+  - Model depth: 0.3 × the longest array, at least 4 cells.
+  - The ground surface is interpolated linearly between the electrodes (nearest electrode outside their hull). Cells
+    above it are air (10⁸ Ω·m). Electrodes are draped on the top active cells.
+  - Direct solver: SuperLU via `pymatsolver.SolverLU`, the only one in the open-source dependency set. MKL Pardiso is
+    not used (proprietary).
+- **Inversion.** Same scheme as the 2.5-D inversion:
+  - ln ρ; Tikhonov L2 regularisation (α_s = 1/dx², α_x = α_y = α_z = 1) towards the geometric mean of ρa;
+  - errors rel_error·|R| + floor; inexact Gauss–Newton;
+  - β from the largest eigenvalue, divided by 2 per iteration; stop at χ² ≤ 1 or after `max_iter` (default 10).
+  - Sensitivities are stored (`storeJ`). Coverage is the normalised error-weighted sensitivity, as in 2-D.
+  - At most 80 000 active cells.
+- **Output.**
+  - `model3d.npz`: ρ and coverage on the core grid; electrodes; observed and predicted ρa.
+  - `model3d.vti`: VTK ImageData for ParaView.
+  - A CSV of the cell centres.
+  - The viewer shows a plan slice at a chosen elevation and a vertical section along any of the lines, both with the
+    coverage fade.
+- **Validation** (`tests/test_ert3d.py`). Four SYNTHETIC parallel lines (`synthetic_ert3d_line1-4.ohm`), each with
+  24 electrodes at 5 m, 15 m apart, dipole–dipole a = 1, 2, n = 1–6; 756 data with 3 % noise. Forward-modelled in
+  3-D on a 2.5 m mesh, with electrode elevations from the synthetic DEM. In the inverted model (5 m cells):
+
+  | Body | True ρ (Ω·m) | Recovered median (Ω·m) |
+  |---|---|---|
+  | Lens (4–12 m deep) | 15 | 20 |
+  | N–S dyke | 500 | 580 |
+  | Host | 120 | 135 |
+
+  χ² 0.9–1.2 after 9–10 iterations, about 4–5 minutes on two CPU cores.
+- **Limitations:**
+  - smooth regularisation only (no blocky, no DOI index, no IP, no time-lapse in 3-D);
+  - uniform core cells and SuperLU: run time and memory grow quickly with the mesh;
+  - between parallel lines the model depends largely on the regularisation; the coverage shows where;
+  - topography between distant lines is interpolated, not measured.
+
 ## Validation (synthetic line)
 
 The synthetic line runs across the demo fault: 48 electrodes × 5 m with DEM topography, and dipole–dipole data at
@@ -219,7 +263,7 @@ These are qualitative recovery criteria. Smooth inversions do not recover sharp 
   inverted as mV/V without the instrument window, and is refused.
 - Datasets mixing pole and dipole receivers for one source are not supported in the inversion. Borehole electrodes
   are not supported.
-- No 3-D inversion. Time-lapse inversion handles two surveys of one line only (see above).
+- 3-D inversion is smooth-only and limited to about 80 000 active cells (see above). Time-lapse inversion handles two surveys of one line only.
 
 ## References
 
@@ -238,6 +282,8 @@ These are qualitative recovery criteria. Smooth inversions do not recover sharp 
   structure. *Geophysical Journal International* 134(1), 213–227.
 - Fournier, D., Oldenburg, D.W. (2019). Inversion using spatially variable mixed ℓp norms. *Geophysical Journal
   International* 218(1), 268–282.
+- Loke, M.H., Barker, R.D. (1996). Practical techniques for 3D resistivity surveys and data inversion. *Geophysical
+  Prospecting* 44(3), 499–523.
 - LaBrecque, D.J., Yang, X. (2001). Difference inversion of ERT data: a fast inversion method for 3-D in situ
   monitoring. *Journal of Environmental and Engineering Geophysics* 6(2), 83–89.
 - Günther, T., Rücker, C., Spitzer, K. (2006). Three-dimensional modelling and inversion of DC resistivity data

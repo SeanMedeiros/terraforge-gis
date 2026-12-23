@@ -7,6 +7,7 @@ import { useStore } from '../store/store';
 import { diverging, logPos, logTicks, rgb, robustRange, turbo } from '../utils/colormap';
 import { ticks } from '../utils/sectionGeom';
 import { trackJob } from './ProcessingPanel';
+import { Ert3DSection } from './ERT3D';
 import { downloadSvg } from './StructuralPanel';
 import { Field, Modal, downloadUrl, fmtNum } from './ui';
 
@@ -229,6 +230,7 @@ export function ErtPanel() {
             </tbody></table>
           </>
         )}
+        <Ert3DSection surveys={surveys} />
         <p className="small muted">Inversion is non-unique and smooth: read models together with the coverage mask and the misfit. See the scientific documentation for limitations.</p>
       </div>
     </div>
@@ -244,7 +246,7 @@ const FONT = 'Helvetica, Arial, sans-serif';
 
 type Tab = 'pseudo' | 'model' | 'ip' | 'misfit' | 'doi' | 'change';
 
-function ColorBar({ x, y, h, lo, hi, label, log, cmap = turbo }: { x: number; y: number; h: number; lo: number; hi: number; label: string; log: boolean; cmap?: (t: number) => [number, number, number] }) {
+export function ColorBar({ x, y, h, lo, hi, label, log, cmap = turbo }: { x: number; y: number; h: number; lo: number; hi: number; label: string; log: boolean; cmap?: (t: number) => [number, number, number] }) {
   const n = 64;
   const tks = log ? logTicks(lo, hi) : ticks(lo, hi, 5);
   const pos = (v: number) => (log ? logPos(v, lo, hi) : (v - lo) / (hi - lo));

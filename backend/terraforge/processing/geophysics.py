@@ -1429,7 +1429,129 @@ class ERTTimeLapseOp(Operation):
         return [nd]
 
 
-GEOPHYSICS_OPS = GEOPHYSICS_OPS + (ERTInvertOp, ERTTimeLapseOp)
+class ERT3DParams(BaseModel):
+    rel_error: float = Field(0.03, gt=0, le=0.5, description="Relative data error")
+    floor: float | None = Field(None, gt=0, description="Absolute error floor (Ω); default 0.1 % of the median |R|")
+    max_iter: int = Field(10, ge=1, le=30)
+    cell_size: float | None = Field(None, gt=0, description="Horizontal cell size (m); default the electrode spacing")
+    depth: float | None = Field(None, gt=0, description="Model depth below the lowest electrode (m)")
+    exclude_flagged: bool = True
+    output_name: str | None = None
+
+
+class ERT3DInvertOp(Operation):
+    id = "resistivity.invert3d"
+    title = "Resistivity 3-D inversion of several lines"
+    category = "Geophysics / Resistivity-IP"
+    description = ("3-D DC resistivity inversion (SimPEG Simulation3DNodal, smooth regularisation) of 2 to 8 survey lines "
+                   "in the same CRS, with topography from the electrode elevations. Output: a resistivity volume.")
+    version = "1.0"
+    inputs = [InputSpec("line1", "ert", "Survey line 1"), InputSpec("line2", "ert", "Survey line 2")] + [
+        InputSpec(f"line{i}", "ert", f"Survey line {i}", optional=True) for i in range(3, 9)]
+    Params = ERT3DParams
+    output_kind = "ert_model3d"
+    references = [
+        "Cockett, R., Kang, S., Heagy, L.J., Pidlisecky, A., Oldenburg, D.W. (2015). SimPEG: An open source framework for simulation and gradient based parameter estimation in geophysical applications. Computers & Geosciences 85, 142-154.",
+        "Loke, M.H., Barker, R.D. (1996). Practical techniques for 3D resistivity surveys and data inversion. Geophysical Prospecting 44(3), 499-523.",
+        "Oldenburg, D.W., Li, Y. (2005). Inversion for applied geophysics: a tutorial. In Butler, D.K. (ed.), Near-Surface Geophysics, SEG, 89-150.",
+    ]
+    limitations = [
+        "Smooth (L2) regularisation only; resistivity only (no IP); no DOI index.",
+        "Tensor mesh with uniform core cells; at most 80 000 active cells, so large areas need coarser cells.",
+        "Topography is interpolated linearly between the electrodes (nearest electrode outside them); the ground between distant lines is assumed smooth.",
+        "Parallel 2-D lines constrain the ground between them weakly: structure between lines comes largely from the regularisation (see the coverage).",
+        "Direct sparse solver (SuperLU): run time grows quickly with the mesh; minutes for a few thousand data on ~20 000 cells.",
+    ]
+
+    def _lines(self, inputs):
+        return [inputs[f"line{i}"] for i in range(1, 9) if inputs.get(f"line{i}") is not None]
+
+    def validate(self, inputs, params) -> list[str]:
+        lines = self._lines(inputs)
+        if len({d.id for d in lines}) != len(lines):
+            raise OperationValidationError("The same survey is given twice")
+        crs = {d.crs_wkt for d in lines}
+        if len(crs) > 1:
+            raise OperationValidationError("All lines must be in the same CRS")
+        for ds in lines:
+            if ds.kind != "ert":
+                raise OperationValidationError("All inputs must be resistivity/IP surveys")
+            if params.exclude_flagged and not (ds.metadata_ or {}).get("ert", {}).get("qc"):
+                raise OperationValidationError(f"exclude_flagged requires a QC run on '{ds.name}'; run QC or set exclude_flagged = false")
+        return []
+
+    def execute(self, ctx: ExecContext, params) -> list[Dataset]:
+        from ..geophysics import ert3d as e3
+        from ..geophysics import ert_inversion as ei
+        from ..services.ert import load_tables
+        from .blockmodel import write_block_vti
+
+        lines = self._lines(ctx.inputs)
+        self.validate(ctx.inputs, params)
+        els, A, B, M, N, R, line_of, src = [], [], [], [], [], [], [], []
+        off = 0
+        for li, ds in enumerate(lines):
+            el, dat = load_tables(ds)
+            keep = np.isfinite(dat.r.to_numpy(float)) & (dat.rhoa.to_numpy(float) > 0)
+            if params.exclude_flagged:
+                keep &= ~(dat["flags"].fillna("").astype(str).str.len() > 0).to_numpy()
+            d = dat[keep]
+            els.append(np.column_stack([el.easting.to_numpy(float), el.northing.to_numpy(float), el.z.to_numpy(float)]))
+            for c, lst in zip("abmn", (A, B, M, N)):
+                lst.append(d[c].to_numpy(int) + off)
+            R.append(d.r.to_numpy(float))
+            line_of.append(np.full(len(d), li))
+            src.append({"id": str(ds.id), "name": ds.name, "n_used": int(len(d)), "n_total": int(len(dat)), "electrodes": [off, off + len(el)]})
+            off += len(el)
+        el = np.vstack(els)
+        a, b, m, n, r = (np.concatenate(v) for v in (A, B, M, N, R))
+        spec = e3.default_spec(el, a, b, m, n)
+        if params.cell_size:
+            spec.dx, spec.dz, spec.margin = params.cell_size, params.cell_size / 2, 2 * params.cell_size
+        if params.depth:
+            spec.depth = params.depth
+        try:
+            res = e3.invert(el, a, b, m, n, r, rel_error=params.rel_error, floor=params.floor, spec=spec, max_iter=params.max_iter,
+                            progress=lambda f, msg: ctx.progress(0.05 + 0.9 * f, msg))
+        except ei.InversionError as exc:
+            raise OperationValidationError(str(exc)) from exc
+        ctx.warnings.extend(res.warnings)
+        from ..geophysics.resistivity import geometric_factor
+
+        k = geometric_factor(el[:, :2], a, b, m, n)
+        out_id = uuid.uuid4()
+        out_dir = _dataset_dir(out_id)
+        size = [float(res.h[0][0]), float(res.h[1][0]), float(res.h[2][0])]
+        np.savez_compressed(out_dir / "model3d.npz", origin=res.origin, size=np.array(size), rho=res.rho, coverage=res.coverage,
+                            electrodes=el, a=a, b=b, m=m, n=n, line=np.concatenate(line_of), obs_rhoa=k * r, pred_rhoa=k * res.predicted)
+        nz, ny, nx = res.rho.shape
+        write_block_vti(out_dir / "model3d.vti", res.origin.tolist(), size, (nx, ny, nz),
+                        {"resistivity_ohm_m": res.rho.ravel().astype(np.float32), "log10_coverage": res.coverage.ravel().astype(np.float32)})
+        fin = res.rho[np.isfinite(res.rho)]
+        first = lines[0]
+        x0, y0 = res.origin[0], res.origin[1]
+        x1, y1 = x0 + nx * size[0], y0 + ny * size[1]
+        from pyproj import CRS
+
+        from ..services.crs_service import transformer
+
+        lon, lat = transformer(CRS.from_wkt(first.crs_wkt), CRS.from_epsg(4326)).transform([x0, x1, x1, x0], [y0, y0, y1, y1])
+        nd = Dataset(id=out_id, project_id=ctx.project.id, kind="ert_model3d", data_status="processed",
+                     name=params.output_name or f"{first.name} + {len(lines) - 1} line(s) — 3-D model", source_format="derived",
+                     crs_wkt=first.crs_wkt, crs_epsg=first.crs_epsg, crs_name=first.crs_name, crs_origin="inherited",
+                     bounds_native=[x0, y0, x1, y1], bounds_wgs84=[min(lon), min(lat), max(lon), max(lat)], produced_by_run_id=ctx.run_id,
+                     storage_path=None)
+        nd.metadata_ = {"derived_from": [s["id"] for s in src], "operation": self.id, "ert_model3d": {
+            "lines": src, "crs_name": first.crs_name, "origin": res.origin.tolist(), "cell_size": size, "shape": [nx, ny, nz],
+            "n_data_used": int(len(r)), "settings": res.settings, "chi2_history": res.chi2_history, "beta_history": res.beta_history,
+            "rho_range": [float(np.percentile(fin, 2)), float(np.percentile(fin, 98))] if fin.size else None, "warnings": res.warnings,
+            "units": {"rho": "ohm.m", "coverage": "log10 normalised"}}}
+        ctx.db.add(nd)
+        ctx.db.flush()
+        return [nd]
+
+
+GEOPHYSICS_OPS = GEOPHYSICS_OPS + (ERTInvertOp, ERTTimeLapseOp, ERT3DInvertOp)
 
 
 # ------------------------------------------------------------------ radiometrics

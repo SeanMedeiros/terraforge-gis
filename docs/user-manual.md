@@ -525,6 +525,14 @@ See [scientific/gravity.md](scientific/gravity.md).
    - convergence and settings.
 6. Export SVG and the model as CSV (with easting/northing).
 
+   **3-D inversion.** With two or more lines over the same ground (same CRS), tick them under *3-D inversion of
+   several lines* (2 to 8) and click *3-D inversion*. It takes several minutes. Open the model from *3-D models*:
+   - *Plan slice*: a horizontal slice; the slider sets its elevation;
+   - *Section along a line*: a vertical section along any of the lines;
+   - downloads: *VTK (.vti)* for ParaView, and *CSV*.
+
+   The demo project includes four parallel lines over a synthetic lens and dyke (*ERT 3-D grid line 1–4*).
+
 See [scientific/resistivity-ip.md](scientific/resistivity-ip.md).
 
 ## 18. Radiometrics
