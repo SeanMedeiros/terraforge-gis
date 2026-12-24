@@ -64,10 +64,10 @@ def build_mesh(electrodes: np.ndarray, spec: Mesh3DSpec):
     e0, n0 = electrodes[:, 0].min() - spec.margin, electrodes[:, 1].min() - spec.margin
     lx = electrodes[:, 0].max() + spec.margin - e0
     ly = electrodes[:, 1].max() + spec.margin - n0
-    nx, ny = int(math.ceil(lx / spec.dx)), int(math.ceil(ly / spec.dx))
+    nx, ny = math.ceil(lx / spec.dx), math.ceil(ly / spec.dx)
     ztop = float(electrodes[:, 2].max())
     zbot = float(electrodes[:, 2].min()) - spec.depth
-    nz = int(math.ceil((ztop - zbot) / spec.dz)) + 1
+    nz = math.ceil((ztop - zbot) / spec.dz) + 1
     hx = [(spec.dx, N_PAD, -PAD_RATE), (spec.dx, nx), (spec.dx, N_PAD, PAD_RATE)]
     hy = [(spec.dx, N_PAD, -PAD_RATE), (spec.dx, ny), (spec.dx, N_PAD, PAD_RATE)]
     hz = [(spec.dz, N_PAD, -PAD_RATE), (spec.dz, nz)]
@@ -90,9 +90,11 @@ def surface_points(electrodes: np.ndarray, local0: np.ndarray, mesh) -> np.ndarr
     if np.ptp(electrodes[:, 2]) == 0:
         z = np.full(len(q), electrodes[0, 2])
     else:
+        from scipy.spatial import QhullError
+
         try:
             z = LinearNDInterpolator(xy, electrodes[:, 2])(q)
-        except Exception:  # collinear electrodes (a single line): no hull
+        except QhullError:  # collinear electrodes (a single line): no hull
             z = np.full(len(q), np.nan)
         bad = ~np.isfinite(z)
         z[bad] = NearestNDInterpolator(xy, electrodes[:, 2])(q[bad])
@@ -229,9 +231,9 @@ def invert(electrodes, a, b, m, n, r, *, rel_error: float = 0.03, floor: float |
                 "model": "ln(rho), active cells", "regularisation": {"type": "smooth", "alpha_s": a_s, "alpha_x": 1.0, "alpha_y": 1.0,
                                                                       "alpha_z": 1.0, "reference_rho": rho0},
                 "errors": {"relative": rel_error, "floor_ohm": fl}, "chifact": chifact, "beta0_ratio": beta0_ratio, "max_iter": max_iter,
-                "iterations": len(hist["chi2"]), "final_chi2": chi2, "n_data": int(len(r)), "n_sources": len(survey.source_list),
+                "iterations": len(hist["chi2"]), "final_chi2": chi2, "n_data": len(r), "n_sources": len(survey.source_list),
                 "local_origin": local0.tolist()}
     return Inversion3DResult(origin, h, core3(rho_full), core3(cov_full), pred_out, hist["chi2"], hist["beta"], settings, warn)
 
 
-__all__ = ["Mesh3DSpec", "Inversion3DResult", "default_spec", "build_mesh", "forward", "invert", "MAX_ACTIVE_CELLS"]
+__all__ = ["MAX_ACTIVE_CELLS", "Inversion3DResult", "Mesh3DSpec", "build_mesh", "default_spec", "forward", "invert"]

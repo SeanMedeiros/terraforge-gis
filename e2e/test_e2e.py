@@ -3089,7 +3089,8 @@ def test_demo_project_and_tour(page: Page):
     page.get_by_test_id("demo-build").click()
     expect(page.get_by_test_id("demo-progress")).to_be_visible(timeout=15000)
     shot(page, "t1_demo_building")
-    expect(page.get_by_test_id("project-title")).to_contain_text("DEMO", timeout=600000)
+    # the demo runs every processing step (with the ERT depth of investigation): ~5 min locally, longer on CI runners
+    expect(page.get_by_test_id("project-title")).to_contain_text("DEMO", timeout=1200000)
     if page.get_by_role("button", name="Discard").count():
         page.get_by_role("button", name="Discard").click()
     tour = page.get_by_test_id("tour-panel")
