@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api/client';
 import type { Dataset, EmInfo, EmProfile, EmSounding, FdemChannel, GeoSurveyMeta } from '../api/types';
 import { useStore } from '../store/store';
+import { Em1DSection } from './EMModel';
 import { trackJob } from './ProcessingPanel';
 import { downloadSvg } from './StructuralPanel';
 import { Field, fmtNum } from './ui';
@@ -142,7 +143,7 @@ export function EmProducts({ ds, meta }: { ds: Dataset; meta: GeoSurveyMeta }) {
       <button className="btn" onClick={() => st.openDialog('em-view', { datasetId: ds.id })} data-testid="em-open-view">Profiles and soundings…</button>
       {meta.channel_kind === 'em_response' && e.system === 'fdem' && (
         <div className="row gap wrap" style={{ marginTop: 6 }}>
-          <button className="btn" onClick={() => submit('em.fdem_apparent_conductivity', { method: 'halfspace' }, 'Half-space apparent conductivity queued')} data-testid="em-sigma-hs">σa — exact half-space (HCP)</button>
+          <button className="btn" onClick={() => submit('em.fdem_apparent_conductivity', { method: 'halfspace' }, 'Half-space apparent conductivity queued')} data-testid="em-sigma-hs">σa — exact half-space</button>
           <button className="btn" onClick={() => submit('em.fdem_apparent_conductivity', { method: 'lin' }, 'LIN apparent conductivity queued')} data-testid="em-sigma-lin">σa — low induction number</button>
         </div>
       )}
@@ -160,6 +161,7 @@ export function EmProducts({ ds, meta }: { ds: Dataset; meta: GeoSurveyMeta }) {
         </div>
       )}
       <p className="small muted">Apparent values are transforms of the data for a homogeneous half-space, not a layered model.</p>
+      {meta.channel_kind === 'em_response' && (e.system === 'fdem' || (e.system === 'tdem' && e.configuration === 'central_loop')) && <Em1DSection ds={ds} system={e.system} />}
     </div>
   );
 }

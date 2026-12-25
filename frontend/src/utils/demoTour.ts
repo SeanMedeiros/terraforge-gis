@@ -144,6 +144,10 @@ export function buildTour(datasets: Dataset[], layers: LayerNode[], sections: Se
     ['l:FDEM σa HCP 1600 Hz 20 m', 'd:TDEM ρa — half-space (synthetic)', 'd:FDEM ground survey (synthetic)'],
     () => ({ show: ['FDEM σa HCP 1600 Hz 20 m', 'TDEM soundings (ρa)'], hide: [...GRIDS.filter((g) => g !== 'FDEM σa HCP 1600 Hz 20 m'), 'Geological units'], zoomTo: ds('FDEM ground survey (synthetic)')!.id,
       dialog: { kind: 'em-view', payload: { datasetId: ds('TDEM ρa — half-space (synthetic)')!.id } } }));
+  add('em1d', 'EM 1-D models',
+    'The 25 TDEM soundings inverted for smooth layered models (SimPEG 1-D): the conductive regolith over the bedrock, and the conductive fault zone. Soundings are inverted independently; χ² near 1 means the data are fitted.',
+    ['d:TDEM soundings A–A′ — 1-D models (synthetic)'],
+    () => ({ dialog: { kind: 'em1d-view', payload: { modelId: ds('TDEM soundings A–A′ — 1-D models (synthetic)')!.id } } }));
   add('lidar', 'Lidar point cloud',
     'An unclassified tile classified into ground and non-ground, then turned into a 2 m terrain model and a height-above-ground grid. Open the point cloud in 3-D.',
     ['d:Lidar tile — ground classified (synthetic)', 'l:Lidar DTM 2 m'],

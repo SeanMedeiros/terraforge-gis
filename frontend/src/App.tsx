@@ -20,6 +20,7 @@ import { UncertaintyDialog } from './components/GeoModelUncertainty';
 import { GeophysicsPanel, ProfileViewer } from './components/Geophysics';
 import { ErtImportDialog, ErtPanel, ErtViewer } from './components/ERT';
 import { Ert3DViewer } from './components/ERT3D';
+import { Em1DViewer } from './components/EMModel';
 import { EmViewer } from './components/EM';
 import { PointCloudPanel, PointCloudViewer } from './components/PointCloud';
 import { BlockModelViewer, KrigeDialog } from './components/BlockModel';
@@ -94,6 +95,7 @@ function DialogHost() {
     case 'seis-view': return <SeismicViewer payload={p} onClose={close} />;
     case 'geo-profile': return <ProfileViewer payload={p} onClose={close} />;
     case 'em-view': return <EmViewer payload={p} onClose={close} />;
+    case 'em1d-view': return <Em1DViewer payload={p} onClose={close} />;
     case 'gm-builder': return <GeoModelBuilder payload={p} onClose={close} />;
     case 'gm-view': return <GeoModelViewer payload={p} onClose={close} />;
     case 'bm-krige': return <KrigeDialog payload={p} onClose={close} />;

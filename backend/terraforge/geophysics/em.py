@@ -71,6 +71,53 @@ def hcp_halfspace(sigma: float, f: float, r: float, h: float = 0.0) -> complex:
     return complex(-r ** 3 * integral)
 
 
+def _filter_j1():
+    import libdlf
+
+    base, _j0, j1 = libdlf.hankel.key_201_2009()
+    return np.asarray(base, float), np.asarray(j1, float)
+
+
+def r_te(lam, f: float, sigma, thick=(), chi=None):
+    """TE reflection coefficient of a layered earth at the surface (Ward & Hohmann 1988, eqs. 4.120-4.122),
+    with layer magnetic permeabilities μ_k = μ0 (1 + χ_k). ``sigma`` (S/m) and ``chi`` have one value per layer, the
+    last being the basal half-space; ``thick`` the thicknesses of the upper layers (m)."""
+    sigma = np.atleast_1d(np.asarray(sigma, float))
+    thick = np.atleast_1d(np.asarray(thick, float))
+    chi = np.zeros_like(sigma) if chi is None else np.atleast_1d(np.asarray(chi, float))
+    if len(thick) != len(sigma) - 1 or len(chi) != len(sigma):
+        raise EMError("Need len(thick) = len(sigma) − 1 and len(chi) = len(sigma)")
+    w = 2 * math.pi * f
+    mu = MU0 * (1 + chi)
+    u = [np.sqrt(lam ** 2 + 1j * w * mu[k] * sigma[k]) for k in range(len(sigma))]
+    y = u[-1] / mu[-1]  # admittance of the basal half-space, then up through the layers
+    for k in range(len(sigma) - 2, -1, -1):
+        yk = u[k] / mu[k]
+        t = np.tanh(u[k] * thick[k])
+        y = yk * (y + yk * t) / (yk + y * t)
+    y0 = lam / MU0
+    return (y0 - y) / (y0 + y)
+
+
+def fdem_layered(f: float, r: float, h: float, sigma, thick=(), chi=None, coil: str = "HCP") -> complex:
+    """Hs/Hp of a coil pair at height h over a layered earth (digital filter, Key 2009).
+
+    HCP (vertical dipoles):  Hs/Hp = −r³ ∫ r_TE λ² e^{−2λh} J0(λr) dλ
+    VCP (horizontal dipoles, broadside): Hs/Hp = −r² ∫ r_TE λ e^{−2λh} J1(λr) dλ
+    (Ward & Hohmann 1988, eqs. 4.46-4.47; the primary fields are −m/(4πr³) for both geometries)."""
+    if f <= 0 or r <= 0 or h < 0:
+        raise EMError("Need f > 0, r > 0, h ≥ 0")
+    if coil == "HCP":
+        base, j = _filter()
+        lam = base / r
+        return complex(-r ** 3 * np.sum(r_te(lam, f, sigma, thick, chi) * lam ** 2 * np.exp(-2 * lam * h) * j) / r)
+    if coil == "VCP":
+        base, j = _filter_j1()
+        lam = base / r
+        return complex(-r ** 2 * np.sum(r_te(lam, f, sigma, thick, chi) * lam * np.exp(-2 * lam * h) * j) / r)
+    raise EMError(f"Unknown coil orientation {coil}")
+
+
 _HCP_SERIES = [(2, 1 / 4), (3, -4 / 15), (4, 1 / 8), (5, -4 / 105), (6, 5 / 576), (7, -1 / 630), (8, 7 / 28800), (9, -1 / 31185),
                (10, 1 / 268800), (11, -1 / 2594592), (12, 11 / 304819200), (13, -1 / 324324000)]
 
@@ -95,14 +142,20 @@ def fdem_lin_sigma(q, f: float, r: float):
     return 4 * np.asarray(q, float) / (2 * math.pi * f * MU0 * r ** 2)
 
 
-def _q_peak(f: float, r: float, h: float) -> float:
+def halfspace_q(sigma: float, f: float, r: float, h: float, coil: str = "HCP") -> float:
+    """Quadrature of Hs/Hp over a homogeneous half-space for HCP or VCP coils at height h."""
+    return hcp_halfspace(sigma, f, r, h).imag if coil == "HCP" else fdem_layered(f, r, h, [sigma], (), None, coil).imag
+
+
+def _q_peak(f: float, r: float, h: float, coil: str = "HCP") -> float:
     s = np.logspace(-5, 3, 161)
-    q = np.array([hcp_halfspace(v, f, r, h).imag for v in s])
+    q = np.array([halfspace_q(v, f, r, h, coil) for v in s])
     return float(s[int(np.argmax(q))])
 
 
-def fdem_halfspace_sigma(q, f: float, r: float, h: float = 0.0, h_values=None):
-    """Half-space apparent conductivity (S/m) from the HCP quadrature ratio, on the rising branch of Q(σ).
+def fdem_halfspace_sigma(q, f: float, r: float, h: float = 0.0, h_values=None, coil: str = "HCP"):
+    """Half-space apparent conductivity (S/m) from the quadrature ratio of HCP or VCP coils, on the rising branch of
+    Q(σ).
 
     ``h_values`` (per sample heights) overrides ``h``. Returns NaN where Q ≤ 0 or above the branch maximum."""
     q = np.atleast_1d(np.asarray(q, float))
@@ -114,13 +167,13 @@ def fdem_halfspace_sigma(q, f: float, r: float, h: float = 0.0, h_values=None):
             continue
         key = round(float(hi), 2)
         if key not in cache:
-            sp = _q_peak(f, r, key)
-            cache[key] = (sp, hcp_halfspace(sp, f, r, key).imag)
+            sp = _q_peak(f, r, key, coil)
+            cache[key] = (sp, halfspace_q(sp, f, r, key, coil))
         sp, qmax = cache[key]
         if qi >= qmax:
             continue
         lo = 1e-7
-        fun = lambda s: hcp_halfspace(s, f, r, key).imag - qi  # noqa: E731
+        fun = lambda s: halfspace_q(s, f, r, key, coil) - qi  # noqa: E731
         if fun(lo) > 0:
             continue
         out[i] = optimize.brentq(fun, lo, sp, xtol=1e-12, rtol=1e-10)

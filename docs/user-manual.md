@@ -570,12 +570,20 @@ See [scientific/seismic.md](scientific/seismic.md).
 
    State the sensor height (field or constant). Nothing is guessed: check every value before saving.
 3. Products:
-   - FDEM **σa — exact half-space (HCP)**, or **σa — low induction number**. Both write a new layer with σa (mS/m) and the induction number B for each channel.
+   - FDEM **σa — exact half-space** (HCP or VCP), or **σa — low induction number**. Both write a new layer with σa (mS/m) and the induction number B for each channel.
    - TDEM **ρa — late time**, or **ρa — exact half-space** (central loop). Both write a new layer with ρa (Ω·m) for each gate.
-4. **Profiles and soundings**: channels along a line (log scales for σa, ρa and decays). Click a station to see its sounding curve; export as SVG.
-5. Grid a channel; *Interpolate log10(value)* is preselected for σa and ρa.
+4. **1-D inversion** (same panel, on the registered survey): choose the stride (invert every n-th sounding) and,
+   for FDEM, a fixed magnetic susceptibility, then click *Invert*. Each sounding becomes a smooth layered model, at
+   about 1 s per sounding. Open the result from the list:
+   - the resistivity section of each line, against depth below the sensor;
+   - the χ² of every sounding above it (≈ 1 means the data are fitted);
+   - CSV export.
 
-Apparent values describe a homogeneous half-space; they are not a layered model. See [scientific/electromagnetics.md](scientific/electromagnetics.md).
+   The demo project includes the 1-D models of its 25 TDEM soundings.
+5. **Profiles and soundings**: channels along a line (log scales for σa, ρa and decays). Click a station to see its sounding curve; export as SVG.
+6. Grid a channel; *Interpolate log10(value)* is preselected for σa and ρa.
+
+Apparent values describe a homogeneous half-space; the 1-D inversion gives a layered model. See [scientific/electromagnetics.md](scientific/electromagnetics.md).
 
 ## 21. 3-D geological model
 

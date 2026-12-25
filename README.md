@@ -155,10 +155,11 @@ the Docker image include the sample data.
     - per cell: P(unit), Shannon entropy and the most probable unit;
     - unit volume ranges and a surface-entropy map, shown as slices in the 3-D viewer;
     - validated against the exact Φ(Δz/σ) at data columns.
-- **Electromagnetics** (FDEM and TDEM point data; no inversion):
+- **Electromagnetics** (FDEM and TDEM point data):
   - Registration of channels/gates, units, geometry and sensor height, optionally from a JSON system description.
-  - FDEM apparent conductivity, exact HCP half-space (Hankel filter, sensor height) or McNeill LIN with induction numbers. The synthetic σ is recovered with median ratio 1.000.
+  - FDEM apparent conductivity, exact HCP or VCP half-space (Hankel filter, sensor height) or McNeill LIN with induction numbers. The synthetic σ is recovered with median ratio 1.000.
   - Central-loop TDEM apparent resistivity, late-time or exact late-branch half-space. The closed form agrees with SimPEG 1-D to 1e-4.
+  - **1-D inversion** of every FDEM station or TDEM sounding into a smooth layered model (SimPEG; FDEM HCP/VCP, sensor height, fixed susceptibility; TDEM step-off or ramp-off), shown as resistivity sections. The layered-earth kernel matches SimPEG to 1e-6.
   - Profile and sounding viewer; log-space gridding.
 - **Radiometrics** (corrected K/eU/eTh window data; spectra are not processed):
   - Per-channel units, QC and gridding; QC flags are never borrowed from another channel.
@@ -239,7 +240,7 @@ Details: [docs/installation.md](docs/installation.md) · Development: [docs/deve
 
 | Suite | Command | Count |
 |---|---|---|
-| Backend (real PostGIS) | `cd backend && pytest` | 632 |
+| Backend (real PostGIS) | `cd backend && pytest` | 643 |
 | Frontend unit | `cd frontend && npm test` | 142 |
 | Browser end-to-end | `pytest e2e/` (server running; the multi-user test starts its own) | 31 workflows (demo project and guided tour, GIS core, multiple map views, web services (OGC), authenticated, reprojected and vector-tile services, geology, layouts, drillholes, downhole logs (LAS 2.0, LAS 3.0 and DLIS), drillhole editing, compositing, grade statistics, variography, block models, uniform conditioning and collocated co-kriging, indicator kriging and its SMU support, co-kriging, bulk edits and revert, cross-sections and fence diagrams, magnetics, magnetic levelling, micro-levelling and IGRF removal, gravity, resistivity/IP (blocky, DOI, time-lapse), 3-D resistivity, radiometrics, seismic, electromagnetics, 3-D model, point clouds, raster tools, multi-user accounts and sharing); fails on any CSP violation |
 

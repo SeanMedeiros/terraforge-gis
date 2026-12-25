@@ -305,7 +305,8 @@ def build_demo(c, samples: Path, progress: Callable[[int, int, str], None] | Non
                "tx_loop_side_m": tsys["tx_loop_side_m"], "turn_off_ramp_s": 0, "station_field": "STATION"},
     }).raise_for_status()
     rho_id = job("em.tdem_apparent_resistivity", {"survey": tdem_ds["id"]}, {"method": "halfspace", "output_name": "TDEM ρa — half-space (synthetic)"})
-    log(f"EM: FDEM σa {sig_id} (grid {sig_grid}), TDEM ρa {rho_id}")
+    em1d_id = job("em.invert_1d", {"survey": tdem_ds["id"]}, {"output_name": "TDEM soundings A–A′ — 1-D models (synthetic)"})
+    log(f"EM: FDEM σa {sig_id} (grid {sig_grid}), TDEM ρa {rho_id}, 1-D models {em1d_id}")
 
     step('Lidar: ground classification, DTM, height above ground')
     # Lidar tile (SYNTHETIC, delivered unclassified): import, ground classification, DTM and height above ground

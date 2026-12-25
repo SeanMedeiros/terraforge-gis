@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 import uuid
 from typing import Literal
@@ -61,7 +62,7 @@ def _finish(ctx: ExecContext, ds: Dataset, out, name: str, g: dict, em_info: dic
 
 
 class FdemSigmaParams(BaseModel):
-    method: Literal["halfspace", "lin"] = Field("halfspace", description="halfspace: exact homogeneous half-space (HCP, any height); "
+    method: Literal["halfspace", "lin"] = Field("halfspace", description="halfspace: exact homogeneous half-space (HCP or VCP, any height); "
                                                                          "lin: McNeill low-induction-number formula (HCP/VCP on the ground)")
     output_name: str | None = None
 
@@ -79,7 +80,7 @@ class FdemSigmaOp(Operation):
     limitations = [
         "Each sample is interpreted as a homogeneous half-space: layered ground gives an apparent, not a true, conductivity.",
         "Magnetic susceptibility and displacement currents are ignored (μ = μ0, quasi-static).",
-        "Half-space solution: HCP only, rising branch of Q(σ); samples above the quadrature maximum are left blank.",
+        "Half-space solution: rising branch of Q(σ); samples above the quadrature maximum are left blank.",
         "LIN: valid for induction numbers B ≪ 1 and coils on the ground; it underestimates σ as B grows.",
         "Instrument calibration, drift and levelling are assumed done by the source.",
     ]
@@ -90,12 +91,7 @@ class FdemSigmaOp(Operation):
         if not ch:
             raise OperationValidationError("No channel has a quadrature field")
         w = []
-        if params.method == "halfspace":
-            if not any(c["coil"] == "HCP" for c in ch):
-                raise OperationValidationError("The half-space solution is implemented for HCP channels only; use method = lin for VCP")
-            if any(c["coil"] == "VCP" for c in ch):
-                w.append("VCP channels are skipped by the half-space solution (not substituted by LIN).")
-        else:
+        if params.method != "halfspace":
             ei = g["em"]
             h = ei.get("height_m") or (g.get("survey") or {}).get("sensor_height_m") or 0
             if ei.get("height_field") or h > 0.05 * min(c["separation_m"] for c in ch):
@@ -115,7 +111,7 @@ class FdemSigmaOp(Operation):
         h, h_src = _heights(gdf, ei, g.get("survey") or {})
         sign = ei.get("quadrature_sign", 1)
         new_ch, summary, first = [], [], None
-        chans = [c for c in ei["fdem_channels"] if c.get("quadrature_field") and (params.method == "lin" or c["coil"] == "HCP")]
+        chans = [c for c in ei["fdem_channels"] if c.get("quadrature_field")]
         for k, c in enumerate(chans):
             ctx.progress(0.05 + 0.9 * k / len(chans), f"{c['coil']} {c['frequency_hz']:g} Hz")
             q = sign * pd.to_numeric(gdf[c["quadrature_field"]], errors="coerce").to_numpy(float) * em.FDEM_UNITS[c["units"]]
@@ -124,7 +120,7 @@ class FdemSigmaOp(Operation):
                 sig = em.fdem_lin_sigma(q, f, s)
                 sig = np.where(q > 0, sig, np.nan)
             else:
-                sig = em.fdem_halfspace_sigma(q, f, s, h_values=h)
+                sig = em.fdem_halfspace_sigma(q, f, s, h_values=h, coil=c["coil"])
             b = em.induction_number(sig, f, s)
             tag = _slug(f"{c['coil']} {f:g}hz {s:g}m")
             fs, fb = f"sa_{tag}", f"b_{tag}"
@@ -147,7 +143,7 @@ class FdemSigmaOp(Operation):
                 ctx.warnings.append(f"{c.get('label') or tag}: {blank} sample(s) above the half-space quadrature maximum (or missing height) left blank.")
         em_info = {**ei, "fdem_channels": new_ch, "derived_kind": "fdem_apparent_conductivity"}
         derived = {"method": params.method, "heights": h_src, "quadrature_sign": sign, "channels": summary,
-                   "units": "mS/m", "formula": "exact HCP half-space (Ward & Hohmann 1988)" if params.method == "halfspace" else "σa = 4Q/(ωμ0 s²) (McNeill 1980)"}
+                   "units": "mS/m", "formula": "exact HCP/VCP half-space (Ward & Hohmann 1988)" if params.method == "halfspace" else "σa = 4Q/(ωμ0 s²) (McNeill 1980)"}
         name = params.output_name or f"{ds.name} — σa ({'half-space' if params.method == 'halfspace' else 'LIN'})"
         return [_finish(ctx, ds, out, name, g, em_info, first, "apparent_conductivity", "mS/m", derived)]
 
@@ -235,4 +231,205 @@ class TdemRhoOp(Operation):
         return [_finish(ctx, ds, out, name, g, em_info, mid, "apparent_resistivity", "ohm.m", derived)]
 
 
-EM_OPS = [FdemSigmaOp, TdemRhoOp]
+REF_CPC = "Constable, S.C., Parker, R.L., Constable, C.G. (1987). Occam's inversion: a practical algorithm for generating smooth models from electromagnetic sounding data. Geophysics 52(3), 289-300."
+REF_SIMPEG = ("Heagy, L.J., Cockett, R., Kang, S., Rosenkjaer, G.K., Oldenburg, D.W. (2017). A framework for simulation and inversion in "
+              "electromagnetics. Computers & Geosciences 107, 1-19.")
+
+
+class Em1DParams(BaseModel):
+    n_layers: int = Field(20, ge=3, le=60, description="Layers including the basal half-space")
+    first_thickness: float | None = Field(None, gt=0, description="Thickness of the top layer (m); default FDEM 0.1 × the smallest coil separation, TDEM 2 m")
+    depth: float | None = Field(None, gt=0, description="Depth to the top of the basal half-space (m); default FDEM 1.5 × the largest separation, TDEM 300 m")
+    rel_error: float = Field(0.05, gt=0, le=1, description="Relative data error")
+    floor: float | None = Field(None, gt=0, description="Absolute error floor (FDEM ppm; TDEM in the data units); default FDEM 20 ppm, TDEM 1 % of the median of the last gate")
+    susceptibility: float = Field(0.0, ge=0, le=1, description="FDEM: uniform magnetic susceptibility (SI) held fixed")
+    use_inphase: bool = Field(True, description="FDEM: invert the in-phase as well as the quadrature")
+    stride: int = Field(1, ge=1, description="Invert every n-th sounding")
+    max_iter: int = Field(40, ge=1, le=100)
+    output_name: str | None = None
+
+
+MAX_SOUNDINGS = 3000
+
+
+class Em1DInvertOp(Operation):
+    id = "em.invert_1d"
+    title = "EM 1-D inversion (layered earth)"
+    category = "Geophysics / Electromagnetics"
+    description = ("Smooth layered-earth model under every FDEM station or TDEM sounding (SimPEG Simulation1DLayered): conductivity of "
+                   "a fixed stack of layers thickening with depth. FDEM: HCP and VCP coils at the stated height, in-phase and "
+                   "quadrature, optional fixed susceptibility. TDEM: central loop, step-off or ramp-off waveform.")
+    version = "1.0"
+    inputs = [InputSpec("survey", "vector", "Registered FDEM or TDEM survey (em_response)", ["Point"])]
+    Params = Em1DParams
+    output_kind = "em_model"
+    references = [REF_CPC, REF_SIMPEG, REF_WH, REF_KEY]
+    limitations = [
+        "1-D: every sounding is interpreted as horizontal layers under it; lateral changes and 3-D bodies produce artefacts.",
+        "Smooth models: sharp interfaces are spread over several layers; depths of interfaces are approximate.",
+        "Soundings are inverted independently (no lateral constraints).",
+        "Susceptibility (FDEM) is held fixed, not inverted; TDEM ignores susceptibility and induced polarisation.",
+        "TDEM: central loop only, receiver at the centre, linear ramp-off or ideal step-off; no system response, filters or gate integration.",
+    ]
+
+    def validate(self, inputs, params) -> list[str]:
+        ds = inputs["survey"]
+        g = (ds.metadata_ or {}).get("geophysics") or {}
+        system = (g.get("em") or {}).get("system")
+        if system not in ("fdem", "tdem"):
+            raise OperationValidationError("Input must be a registered FDEM or TDEM survey")
+        g = _em_meta(ds, system)
+        ei = g["em"]
+        w = []
+        if system == "fdem":
+            ch = [c for c in ei["fdem_channels"] if c.get("quadrature_field")]
+            if not ch:
+                raise OperationValidationError("No channel has a quadrature field")
+            if len(ch) * (2 if params.use_inphase else 1) < 3:
+                raise OperationValidationError("Fewer than 3 data per station: a layered model is not constrained")
+        else:
+            if ei.get("configuration") != "central_loop":
+                raise OperationValidationError(f"TDEM 1-D inversion is implemented for the central-loop configuration only (registered: {ei.get('configuration')})")
+            try:
+                em.loop_radius(ei.get("tx_loop_side_m"), ei.get("tx_loop_area_m2"), ei.get("tx_loop_radius_m"))
+            except em.EMError as exc:
+                raise OperationValidationError(str(exc)) from exc
+            if params.susceptibility:
+                w.append("Susceptibility is ignored for TDEM.")
+        n = (ds.feature_count or 0) // params.stride
+        if n > MAX_SOUNDINGS:
+            raise OperationValidationError(f"{n:,} soundings; at most {MAX_SOUNDINGS:,} — raise the stride")
+        if n > 500:
+            w.append(f"{n:,} soundings at about 1 s each: this takes a while.")
+        return w
+
+    def execute(self, ctx: ExecContext, params) -> list[Dataset]:
+        import pandas as pd
+
+        from ..geophysics import em1d
+        from ..services.export import dataset_gdf
+        from ..services.importers import _dataset_dir
+
+        ds = ctx.inputs["survey"]
+        g = ds.metadata_["geophysics"]
+        ei = g["em"]
+        system = ei["system"]
+        gdf = dataset_gdf(ctx.db, ds)
+        lf, of = g.get("line_field"), g.get("order_field")
+        gdf["_line"] = gdf[lf].astype(str) if lf and lf in gdf else "1"
+        if of and of in gdf:
+            gdf = gdf.sort_values(["_line", of], kind="stable")
+        gdf = gdf.iloc[:: params.stride].reset_index(drop=True)
+        xs, ys = gdf.geometry.x.to_numpy(float), gdf.geometry.y.to_numpy(float)
+        dist = np.zeros(len(gdf))
+        for _, idx in gdf.groupby("_line").indices.items():
+            d = np.r_[0.0, np.cumsum(np.hypot(np.diff(xs[idx]), np.diff(ys[idx])))]
+            dist[idx] = d
+        warns: list[str] = []
+        if system == "fdem":
+            chans = [c for c in ei["fdem_channels"] if c.get("quadrature_field")]
+            first = params.first_thickness or 0.1 * min(c["separation_m"] for c in chans)
+            depth = params.depth or 1.5 * max(c["separation_m"] for c in chans)
+            sign = ei.get("quadrature_sign", 1)
+            h, h_src = _heights(gdf, ei, g.get("survey") or {})
+            use_i = params.use_inphase and all(c.get("inphase_field") for c in chans)
+            if params.use_inphase and not use_i:
+                warns.append("Some channels have no in-phase field: only the quadrature is inverted.")
+            channels = [em1d.FdemChannel(c["frequency_hz"], c["separation_m"], c["coil"]) for c in chans]
+            cols = []
+            for c in chans:
+                sc = em.FDEM_UNITS[c["units"]] * 1e6  # → ppm
+                ip = pd.to_numeric(gdf[c["inphase_field"]], errors="coerce").to_numpy(float) * sc if use_i else np.full(len(gdf), np.nan)
+                q = sign * pd.to_numeric(gdf[c["quadrature_field"]], errors="coerce").to_numpy(float) * sc
+                cols += [ip, q]
+            D = np.column_stack(cols)
+            floor = params.floor if params.floor is not None else 20.0
+            units = "ppm"
+            setting = {"channels": [{"frequency_hz": c.frequency_hz, "separation_m": c.separation_m, "coil": c.coil} for c in channels],
+                       "heights": h_src, "susceptibility": params.susceptibility, "inphase_used": use_i}
+        else:
+            a = em.loop_radius(ei.get("tx_loop_side_m"), ei.get("tx_loop_area_m2"), ei.get("tx_loop_radius_m"))
+            gates = ei["tdem_gates"]
+            times = np.array([gt["time_s"] for gt in gates], float)
+            scale = em.TDEM_UNITS[ei["tdem_units"]]
+            eta = np.column_stack([pd.to_numeric(gdf[gt["field"]], errors="coerce").to_numpy(float) * scale for gt in gates])
+            D = em1d.tdem_data_sign(eta, a)
+            first = params.first_thickness or 2.0
+            depth = params.depth or 300.0
+            ramp = float(ei.get("turn_off_ramp_s") or 0.0)
+            last = eta[:, -1]
+            floor_eta = params.floor * scale if params.floor is not None else 0.01 * float(np.nanmedian(np.abs(last)))
+            floor = floor_eta * math.pi * a * a
+            units = "V/(A·m⁴) × πa² (dBz/dt per unit current)"
+            setting = {"loop_radius_m": a, "waveform": f"ramp-off {ramp:g} s" if ramp else "step-off", "gate_times_s": times.tolist(),
+                       "floor_data_units": floor_eta / scale}
+            if ei.get("tx_loop_side_m") and not ei.get("tx_loop_radius_m"):
+                warns.append("Square loop modelled as the circular loop of equal area.")
+        layers = em1d.geometric_layers(first, depth, params.n_layers)
+        n = len(gdf)
+        sig = np.full((n, layers.n), np.nan)
+        chi2 = np.full(n, np.nan)
+        iters = np.zeros(n, int)
+        pred = np.full(D.shape, np.nan)
+        failed = 0
+        for i in range(n):
+            if i % 5 == 0:
+                ctx.progress(0.02 + 0.95 * i / n, f"sounding {i + 1}/{n}")
+            d = D[i]
+            std = params.rel_error * np.abs(d) + floor
+            if np.isfinite(d).sum() < 3:
+                failed += 1
+                continue
+            try:
+                if system == "fdem":
+                    if not np.isfinite(h[i]) or h[i] < 0:
+                        failed += 1
+                        continue
+                    sim = em1d.fdem_simulation(channels, float(h[i]), layers, params.susceptibility)
+                    qs = d[1::2] * 1e-6
+                    s0 = np.nanmedian(np.where(qs > 0, em.fdem_lin_sigma(qs, np.array([c.frequency_hz for c in channels]),
+                                                                          np.array([c.separation_m for c in channels])), np.nan))
+                else:
+                    sim = em1d.tdem_simulation(times, a, layers, ramp_s=ramp)
+                    e = -d / (math.pi * a * a)
+                    s0 = 1 / np.nanmedian(np.where(e > 0, em.tdem_late_time_rho(e, times), np.nan))
+                if not np.isfinite(s0) or s0 <= 0:
+                    s0 = 0.01
+                r = em1d.invert_sounding(sim, d, std, layers, float(np.clip(s0, 1e-5, 10)), max_iter=params.max_iter)
+            except Exception as exc:  # noqa: BLE001 — one sounding must not stop the others
+                failed += 1
+                if failed <= 3:
+                    warns.append(f"Sounding {i + 1}: {exc}")
+                continue
+            sig[i], chi2[i], iters[i], pred[i] = r.sigma, r.chi2, r.iterations, r.predicted
+        if failed:
+            warns.append(f"{failed} sounding(s) not inverted (too few data, no height or a solver failure).")
+        bad = int(np.sum(chi2 > 2))
+        if bad:
+            warns.append(f"{bad} sounding(s) end with χ² > 2: the 1-D model does not fit them (lateral effects, noise or wrong errors).")
+        ctx.warnings.extend(warns)
+        stations = np.asarray(gdf[ei["station_field"]].astype(str).to_numpy(), dtype=str) if ei.get("station_field") and ei["station_field"] in gdf else np.arange(1, n + 1).astype(str)
+        out_id = uuid.uuid4()
+        dd = _dataset_dir(out_id)
+        np.savez_compressed(dd / "em_model.npz", x=xs, y=ys, distance=dist, line=np.asarray(gdf["_line"].to_numpy(), dtype=str), station=stations,
+                            tops=layers.tops, sigma=sig, chi2=chi2, iterations=iters, dobs=D, dpred=pred)
+        fin = sig[np.isfinite(sig)]
+        x0, y0, x1, y1 = float(xs.min()), float(ys.min()), float(xs.max()), float(ys.max())
+        nd = Dataset(id=out_id, project_id=ctx.project.id, kind="em_model", data_status="interpreted", name=params.output_name or f"{ds.name} — 1-D models",
+                     source_format="derived", crs_wkt=ds.crs_wkt, crs_epsg=ds.crs_epsg, crs_name=ds.crs_name, crs_origin="inherited",
+                     bounds_native=[x0, y0, x1, y1], bounds_wgs84=ds.bounds_wgs84, produced_by_run_id=ctx.run_id, storage_path=None)
+        ok = np.isfinite(chi2)
+        nd.metadata_ = {"derived_from": str(ds.id), "operation": self.id, "em_model": {
+            "system": system, "survey_id": str(ds.id), "survey_name": ds.name, "n_soundings": n, "n_inverted": int(ok.sum()), "stride": params.stride,
+            "layers": {"n": layers.n, "first_thickness_m": first, "halfspace_top_m": depth, "tops_m": layers.tops.round(3).tolist()},
+            "errors": {"relative": params.rel_error, "floor": floor if system == "fdem" else setting["floor_data_units"], "floor_units": "ppm" if system == "fdem" else ei["tdem_units"]},
+            "data_units": units, "settings": setting | {"engine": "SimPEG Simulation1DLayered", "regularisation": "smooth (WeightedLeastSquares, α_s = 1e-3, α_z = 1)", "max_iter": params.max_iter},
+            "chi2": {"median": float(np.median(chi2[ok])) if ok.any() else None, "n_over_2": bad},
+            "sigma_range_S_m": [float(np.percentile(fin, 2)), float(np.percentile(fin, 98))] if fin.size else None,
+            "lines": sorted(set(gdf["_line"].astype(str))), "warnings": warns}}
+        ctx.db.add(nd)
+        ctx.db.flush()
+        return [nd]
+
+
+EM_OPS = [FdemSigmaOp, TdemRhoOp, Em1DInvertOp]

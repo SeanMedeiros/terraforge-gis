@@ -1459,7 +1459,7 @@ def test_electromagnetics_workflow(page: Page):
     dd = {d["name"]: d for d in c.get(f"/api/projects/{pid}/datasets").json()}
     hs = dd["FDEM ground (synthetic) — σa (half-space)"]
     page.get_by_test_id("geo-dataset").select_option(hs["id"])
-    expect(page.get_by_test_id("em-derived")).to_contain_text("exact HCP half-space")
+    expect(page.get_by_test_id("em-derived")).to_contain_text("exact HCP/VCP half-space")
     expect(page.get_by_test_id("geo-grid-log")).to_be_checked()
     page.get_by_test_id("geo-grid").click()
     expect(page.get_by_test_id("layer-tree")).to_contain_text("sa_hcp_6400hz_10m grid", timeout=60000)
@@ -1498,6 +1498,16 @@ def test_electromagnetics_workflow(page: Page):
     expect(page.get_by_test_id("em-sounding")).not_to_contain_text("Station T01 ")
     shot(page, "m2_tdem_soundings")
     page.locator("[data-testid=em-viewer] button[aria-label=Close]").click()
+    # 1-D inversion of the 25 soundings (layered earth), shown as a section
+    page.get_by_test_id("geo-dataset").select_option(ds["TDEM soundings (synthetic)"]["id"])
+    expect(page.get_by_test_id("em1d-stride")).to_have_value("1")
+    page.get_by_test_id("em1d-run").click()
+    expect(page.get_by_test_id("em1d-models")).to_contain_text("25/25 soundings", timeout=300000)
+    page.locator("[data-testid^=em1d-open-]").first.click()
+    expect(page.get_by_test_id("em1d-svg")).to_contain_text("TDEM 1-D models", timeout=30000)
+    page.get_by_test_id("em1d-depth").fill("120")
+    shot(page, "m3_tdem_1d_models")
+    page.locator("[data-testid=em1d-viewer] button[aria-label=Close]").click()
     page.get_by_test_id("tb-save").click()
     expect(page.get_by_test_id("toast-success").last).to_contain_text("saved")
 
@@ -3103,7 +3113,7 @@ def test_demo_project_and_tour(page: Page):
         "map": None, "stereonet": "structural-panel", "drillholes": "bh-panel", "variogram": "vg-dialog", "declustering": "gs-dialog", "indicators": "ik-dialog", "cokriging": "cok-dialog",
         "section": "section-viewer", "fence": "fence-viewer", "model3d": "gm-viewer", "magnetics": "geo-panel", "kriging": "geo-panel",
         "levelling": None, "gravity": None, "ert": "ert-viewer", "radiometrics": None, "seismic": "seis-viewer",
-        "em": "em-viewer", "lidar": "pc-viewer", "layout": "layout-composer", "history": "layer-props",
+        "em": "em-viewer", "em1d": "em1d-viewer", "lidar": "pc-viewer", "layout": "layout-composer", "history": "layer-props",
     }
     steps = page.locator("[data-testid^='tour-step-']")
     assert steps.count() == len(expects)
@@ -3132,7 +3142,7 @@ def test_demo_project_and_tour(page: Page):
             expect(page.get_by_test_id("ik-summary")).to_contain_text("3 thresholds", timeout=30000)
         if sid == "cokriging":
             expect(page.get_by_test_id("cok-summary")).to_contain_text("Estimates Au_ppm", timeout=30000)
-        if target in ("vg-dialog", "gs-dialog", "ik-dialog", "cok-dialog", "section-viewer", "fence-viewer", "gm-viewer", "ert-viewer", "seis-viewer", "em-viewer", "pc-viewer",
+        if target in ("vg-dialog", "gs-dialog", "ik-dialog", "cok-dialog", "section-viewer", "fence-viewer", "gm-viewer", "ert-viewer", "seis-viewer", "em-viewer", "em1d-viewer", "pc-viewer",
                       "layout-composer", "layer-props"):
             # each window's own close button (some viewers keep Escape for their editing tools)
             page.get_by_test_id(target).locator("button[aria-label='Close'], button[title='Close']").first.click()

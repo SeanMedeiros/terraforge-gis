@@ -237,7 +237,9 @@ Last update: 2026-12-16 (session 65: release 0.40.0; Bingham statistics).
 | FDEM σa: exact half-space (rising branch, sensor height) and McNeill LIN with induction number | ✅ | synthetic σ recovered (median 1.000); LIN bias −(16/15)B verified |
 | TDEM central-loop response (3·P(5/2, x²)); late-time and exact late-branch ρa | ✅ | matches SimPEG 1-D to 1e-4; exact recovery 1e-8 |
 | EM profiles/soundings viewer, per-channel QC, log10 gridding, demo | ☑️ | E2E |
-| 1-D EM inversion, AEM system geometry/waveforms, susceptibility, VCP half-space | ⬜ | |
+| Layered-earth FDEM kernel (HCP and VCP, any height, layer susceptibility) and VCP exact half-space σa | ✅ | kernel = SimPEG 1-D to 1e-6 (6 cases); VCP LIN limit; σa round trip 1e-8 |
+| 1-D EM inversion per sounding (FDEM HCP/VCP with height and fixed susceptibility; TDEM central loop, step-off or ramp-off), section viewer, CSV, demo | ✅ | layered FDEM synthetic from the own kernel: conductive layer at 6.5 m (true 5–12), 110 vs 100 mS/m; sample TDEM: regolith ×1.03, bedrock ×0.94, interface ×1.22; sample FDEM ×1.03; E2E |
+| AEM system geometry and arbitrary waveforms, laterally constrained inversion, susceptibility inversion | ⬜ | |
 
 ## Phase 6 — 3-D geological modelling
 | Feature | Status | Notes |
