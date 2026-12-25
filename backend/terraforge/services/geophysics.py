@@ -89,6 +89,11 @@ class TdemGate(BaseModel):
     time_s: float = Field(..., gt=0, lt=10, description="Gate centre time after the end of the current turn-off (s)")
 
 
+class WaveformPoint(BaseModel):
+    time_s: float = Field(..., ge=-1, le=0, description="Time relative to the end of the turn-off (s, ≤ 0)")
+    current: float = Field(..., description="Transmitter current (any units; normalised to the peak)")
+
+
 class EMInfo(BaseModel):
     system: Literal["fdem", "tdem"]
     # FDEM
@@ -103,6 +108,14 @@ class EMInfo(BaseModel):
     tx_loop_radius_m: float | None = Field(None, gt=0, le=2000)
     tx_loop_area_m2: float | None = Field(None, gt=0, le=4e6)
     turn_off_ramp_s: float | None = Field(None, ge=0, lt=0.1, description="Linear turn-off ramp duration; gates earlier than 5× ramp are marked")
+    tdem_sign: Literal[1, -1] = Field(1, description="+1 if the file stores −dBz/dt (positive decay inside a loop; most instruments)")
+    tx_model: Literal["loop", "dipole"] = Field("loop", description="Transmitter modelled as the wire loop or as a vertical magnetic dipole (towed receivers far from the loop)")
+    tx_loop_vertices_m: list[tuple[float, float]] | None = Field(None, max_length=128, description="Loop polygon relative to its centre (x in-line, y cross-line, m)")
+    rx_offset_m: tuple[float, float, float] | None = Field(None, description="Receiver − loop centre: in-line, cross-line, vertical (up) offsets (m)")
+    rx_dx_field: str | None = Field(None, description="Per-sample in-line receiver offset (m), overrides rx_offset_m")
+    rx_dz_field: str | None = Field(None, description="Per-sample vertical receiver offset (m, up), overrides rx_offset_m")
+    rx_component: Literal["z", "x"] = Field("z", description="Receiver component: z (dBz/dt) or in-line x (dBx/dt)")
+    waveform: list[WaveformPoint] | None = Field(None, max_length=500, description="Piecewise-linear transmitter current; ends with zero current at t = 0")
     # both
     height_field: str | None = Field(None, description="Sensor height above ground per sample (m), e.g. corrected altimeter")
     height_m: float | None = Field(None, ge=0, le=500, description="Constant sensor height above ground (m) when no height field")
@@ -203,6 +216,19 @@ def register(db: Session, ds: Dataset, body: GeophysicsIn) -> dict:
                 raise GeophysicsError("TDEM gate times must increase strictly")
             checks += [(g_.field, True) for g_ in ei.tdem_gates]
             ei.fdem_channels = []
+            from ..geophysics import em1d
+            from ..geophysics.em import EMError
+
+            if ei.waveform:
+                try:
+                    em1d.check_waveform([w.time_s for w in ei.waveform], [w.current for w in ei.waveform])
+                except EMError as exc:
+                    raise GeophysicsError(f"Waveform: {exc}") from exc
+            if ei.tx_loop_vertices_m is not None and (len(ei.tx_loop_vertices_m) < 3 or em1d.polygon_area(ei.tx_loop_vertices_m) <= 0):
+                raise GeophysicsError("The transmitter loop polygon needs at least 3 vertices enclosing an area")
+            if ei.rx_component == "x" and ei.tx_model != "dipole":
+                raise GeophysicsError("The x component is modelled only with the dipole transmitter model")
+            checks += [(ei.rx_dx_field, True), (ei.rx_dz_field, True)]
         checks += [(ei.height_field, True), (ei.station_field, False)]
     elif body.method == "radiometrics":
         if body.channel_kind not in RAD_KINDS:
@@ -267,8 +293,6 @@ def register(db: Session, ds: Dataset, body: GeophysicsIn) -> dict:
     elif body.method == "electromagnetics":
         ei = body.em
         if ei.system == "fdem":
-            if any(c.coil == "VCP" for c in ei.fdem_channels):
-                warnings.append("VCP channels: only the low-induction-number apparent conductivity (ground, h = 0) is available; the half-space solution is implemented for HCP.")
             if body.survey.platform in ("airborne", "drone") and not (ei.height_field or ei.height_m is not None):
                 warnings.append("Airborne FDEM without sensor height: half-space apparent conductivity needs a height field or constant height.")
         else:
@@ -276,8 +300,15 @@ def register(db: Session, ds: Dataset, body: GeophysicsIn) -> dict:
                 warnings.append(f"Configuration '{ei.configuration}': apparent resistivity is implemented for the central-loop configuration only; data can be viewed and gridded.")
             if not (ei.tx_loop_side_m or ei.tx_loop_radius_m or ei.tx_loop_area_m2):
                 warnings.append("Transmitter loop size not given: the exact half-space apparent resistivity needs it (late-time ρa does not).")
-            if ei.turn_off_ramp_s is None:
+            if ei.turn_off_ramp_s is None and not ei.waveform:
                 warnings.append("Turn-off ramp not given: a step-off is assumed; early gates may be biased.")
+            if ei.configuration in ("offset_loop", "airborne"):
+                if ei.rx_offset_m is None and not (ei.rx_dx_field or ei.rx_dz_field):
+                    warnings.append("Receiver offset not given: the receiver is assumed at the loop centre.")
+                if ei.configuration == "airborne" and not (ei.height_field or ei.height_m is not None):
+                    warnings.append("Airborne TDEM without transmitter height: the 1-D inversion needs a height field or constant height.")
+                if ei.tx_model == "loop" and not (ei.tx_loop_vertices_m or ei.tx_loop_side_m or ei.tx_loop_radius_m or ei.tx_loop_area_m2):
+                    warnings.append("Loop geometry not given: the 1-D inversion needs the loop polygon, side, radius or area (or the dipole model).")
     elif body.method == "radiometrics":
         ri = body.radiometrics
         if body.data_status == "raw":

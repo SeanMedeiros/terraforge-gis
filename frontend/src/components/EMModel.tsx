@@ -14,12 +14,16 @@ const FONT = 'Inter, system-ui, sans-serif';
 export function Em1DSection({ ds, system }: { ds: Dataset; system: 'fdem' | 'tdem' }) {
   const st = useStore();
   const [chi, setChi] = useState(0);
+  const [rel, setRel] = useState(5);
+  const [floor, setFloor] = useState('');
   const n = ds.feature_count ?? 0;
+  const em = (ds.metadata.geophysics as any)?.em ?? {};
+  const floorUnits = system === 'fdem' ? 'ppm' : em.tdem_units ?? '';
   const [stride, setStride] = useState(Math.max(1, Math.ceil(n / 300)));
   const models = Object.values(st.datasets).filter((d) => d.kind === 'em_model' && (d.metadata.em_model as any)?.survey_id === ds.id);
   const run = async () => {
     if (!st.project) return;
-    const params: Record<string, unknown> = { stride, ...(system === 'fdem' ? { susceptibility: chi } : {}) };
+    const params: Record<string, unknown> = { stride, rel_error: rel / 100, ...(floor !== '' && +floor > 0 ? { floor: +floor } : {}), ...(system === 'fdem' ? { susceptibility: chi } : {}) };
     try {
       const v = await api.validateJob(st.project.id, 'em.invert_1d', { survey: ds.id }, params);
       if (!v.valid) { st.toast('error', v.errors.join('; ')); return; }
@@ -35,9 +39,12 @@ export function Em1DSection({ ds, system }: { ds: Dataset; system: 'fdem' | 'tde
         <label className="small">Every <input type="number" min={1} value={stride} onChange={(e) => setStride(Math.max(1, +e.target.value))} style={{ width: 56 }} data-testid="em1d-stride" /> sounding(s)
           <span className="muted"> → {Math.ceil(n / stride)}</span></label>
         {system === 'fdem' && <label className="small">Susceptibility (SI, fixed) <input type="number" min={0} max={1} step={0.001} value={chi} onChange={(e) => setChi(+e.target.value)} style={{ width: 70 }} data-testid="em1d-chi" /></label>}
+        <label className="small" title="Data errors: relative part + absolute floor. Set the floor to the noise level of the data (late gates / small responses).">Errors
+          <input type="number" min={0.1} max={100} step={0.5} value={rel} onChange={(e) => setRel(Math.max(0.1, +e.target.value))} style={{ width: 52 }} data-testid="em1d-rel" /> % +
+          <input type="number" min={0} value={floor} placeholder="auto" onChange={(e) => setFloor(e.target.value)} style={{ width: 70 }} data-testid="em1d-floor" /> {floorUnits}</label>
         <button className="btn" onClick={run} data-testid="em1d-run"><Layers size={13} /> Invert</button>
       </div>
-      <p className="small muted">A smooth layered model under each sounding (SimPEG 1-D), about 1 s per sounding; soundings are inverted independently.</p>
+      <p className="small muted">A smooth layered model under each sounding (SimPEG 1-D), about 1 s per sounding (airborne geometry and waveforms: about 10 s); soundings are inverted independently. Floor "auto": FDEM 20 ppm, TDEM 1 % of the median last gate.</p>
       {!!models.length && (
         <table className="grid small" data-testid="em1d-models"><tbody>
           {models.map((m) => {
@@ -109,7 +116,7 @@ export function Em1DViewer({ payload, onClose }: { payload: { modelId: string };
         <button className="icon-btn" onClick={onClose} aria-label="Close"><XIcon size={16} /></button>
       </div>
       <div className="composer-body" style={{ display: 'block', overflow: 'auto', padding: 12 }}>
-        <svg viewBox={`0 0 ${W} ${MT + CH + 20 + PH + 60}`} width="100%" data-testid="em1d-svg" fontFamily={FONT}>
+        <svg viewBox={`0 0 ${W} ${MT + CH + 20 + PH + 72}`} width="100%" data-testid="em1d-svg" fontFamily={FONT}>
           <text x={ML} y={22} fontSize={15} fontWeight={600}>{ds?.name}</text>
           <text x={ML} y={40} fontSize={11} fill="#555">{`${sys} 1-D models, line ${mod.line} · resistivity (Ω·m), log scale · ${mod.meta.layers?.n} layers, smooth · soundings inverted independently`}</text>
           <rect x={ML} y={MT} width={PW} height={CH} fill="none" stroke="#ccc" />
@@ -126,7 +133,8 @@ export function Em1DViewer({ payload, onClose }: { payload: { modelId: string };
           <text x={ML - 6} y={Y(0) + 4} fontSize={10} fill="#555" textAnchor="end">0 m</text>
           <text x={ML - 6} y={Y(dmax)} fontSize={10} fill="#555" textAnchor="end">{`${fmtNum(dmax, 0)} m`}</text>
           <ColorBar x={W - MR + 18} y={Y(0)} h={Math.min(PH, 240)} lo={lo} hi={hi} label="ρ (Ω·m)" log />
-          <text x={ML} y={Y(dmax) + 38} fontSize={9.5} fill="#555">{`Depth below the sensor · ${mod.meta.settings?.engine} · errors ${fmtNum((mod.meta.errors?.relative ?? 0) * 100, 1)} % + ${fmtNum(mod.meta.errors?.floor, 3)} ${mod.meta.errors?.floor_units ?? ''} · ticks: soundings`}</text>
+          {mod.meta.settings?.transmitter && <text x={ML} y={Y(dmax) + 52} fontSize={9.5} fill="#555" data-testid="em1d-system">{`System: ${mod.meta.settings.transmitter} · ${mod.meta.settings.configuration?.replace('_', ' ') ?? ''}${mod.meta.settings.rx_offset_m ? ` · Rx offset ${mod.meta.settings.rx_offset_m.join(', ')} m` : ''} · ${mod.meta.settings.component ?? 'z'} component · waveform ${mod.meta.settings.waveform ?? ''}${mod.meta.settings.heights ? ` · heights ${mod.meta.settings.heights}` : ''}`}</text>}
+          <text x={ML} y={Y(dmax) + 38} fontSize={9.5} fill="#555">{`Depth below the ground · ${mod.meta.settings?.engine} · errors ${fmtNum((mod.meta.errors?.relative ?? 0) * 100, 1)} % + ${fmtNum(mod.meta.errors?.floor, 3)} ${mod.meta.errors?.floor_units ?? ''} · ticks: soundings`}</text>
         </svg>
         {!!mod.meta.warnings?.length && <div className="card small" style={{ color: '#c92a2a' }}>{mod.meta.warnings.join(' ')}</div>}
       </div>

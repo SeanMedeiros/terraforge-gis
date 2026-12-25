@@ -1,6 +1,6 @@
 [package]
 name = "terraforge-desktop"
-version = "0.55.0"
+version = "0.56.0"
 description = "TerraForge GIS desktop application"
 license = "Apache-2.0"
 edition = "2021"

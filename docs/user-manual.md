@@ -567,19 +567,28 @@ See [scientific/seismic.md](scientific/seismic.md).
 2. In the *Geophysics panel*, choose **Electromagnetics**. Then either load a **system description** (JSON) or fill the form:
    - FDEM: frequency, coil (HCP/VCP), separation, in-phase/quadrature fields and units, and the quadrature sign;
    - TDEM: gate fields and centre times (in ms), units of dBz/dt per moment, configuration, loop size and turn-off ramp.
+   - TDEM offset loop or airborne: a *system geometry* box appears. Choose the transmitter (wire loop or vertical
+     dipole), give the loop polygon (x, y per line, from the loop centre, x in the flight direction) or keep the
+     side above, the receiver offset (x in-line, y cross-line, z up) or offset fields, the component and the sign
+     of the data in the file, and the waveform (time in µs ≤ 0, current per line, ending with `0, 0`). The box
+     shows the loop area and a summary of the waveform; a waveform or polygon it cannot accept is refused with the
+     reason. For airborne systems the height is the transmitter's (altimeter field).
 
    State the sensor height (field or constant). Nothing is guessed: check every value before saving.
 3. Products:
    - FDEM **σa — exact half-space** (HCP or VCP), or **σa — low induction number**. Both write a new layer with σa (mS/m) and the induction number B for each channel.
    - TDEM **ρa — late time**, or **ρa — exact half-space** (central loop). Both write a new layer with ρa (Ω·m) for each gate.
-4. **1-D inversion** (same panel, on the registered survey): choose the stride (invert every n-th sounding) and,
-   for FDEM, a fixed magnetic susceptibility, then click *Invert*. Each sounding becomes a smooth layered model, at
-   about 1 s per sounding. Open the result from the list:
-   - the resistivity section of each line, against depth below the sensor;
+4. **1-D inversion** (same panel, on the registered survey): choose the stride (invert every n-th sounding), the
+   errors (relative % and an absolute floor in the data units — set the floor to the noise level of the late gates
+   or small responses) and, for FDEM, a fixed magnetic susceptibility, then click *Invert*. Each sounding becomes a
+   smooth layered model, at about 1 s per sounding (3–10 s with an airborne geometry and waveform). Open the result
+   from the list:
+   - the resistivity section of each line, against depth below the ground, and the system used;
    - the χ² of every sounding above it (≈ 1 means the data are fitted);
    - CSV export.
 
-   The demo project includes the 1-D models of its 25 TDEM soundings.
+   The demo project includes the 1-D models of its 25 TDEM soundings and of every second sounding of an airborne
+   TDEM line (polygonal loop at 28–44 m, offset receiver, trapezoidal waveform).
 5. **Profiles and soundings**: channels along a line (log scales for σa, ρa and decays). Click a station to see its sounding curve; export as SVG.
 6. Grid a channel; *Interpolate log10(value)* is preselected for σa and ρa.
 

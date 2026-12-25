@@ -1512,6 +1512,63 @@ def test_electromagnetics_workflow(page: Page):
     expect(page.get_by_test_id("toast-success").last).to_contain_text("saved")
 
 
+def test_airborne_em_workflow(page: Page):
+    """Airborne TDEM: registration of the system geometry (polygonal loop at a height, offset receiver) and a
+    piecewise-linear waveform from a system description, form validation, and the 1-D inversion with that geometry."""
+    import httpx
+
+    name = f"E2E AEM {int(time.time())}"
+    c = httpx.Client(base_url=URL, timeout=120)
+    pid = c.post("/api/projects", json={"name": name, "crs": "EPSG:31983"}).raise_for_status().json()["id"]
+    f = SAMPLES / "synthetic_aem_line_utm23s.csv"
+    u = c.post("/api/uploads", files=[("files", (f.name, f.read_bytes()))]).raise_for_status().json()
+    dsid = c.post(f"/api/projects/{pid}/datasets/import", params={"upload_id": u["upload_id"]},
+                  json={"path": u["items"][0]["path"], "x_field": "X", "y_field": "Y", "assign_crs": "EPSG:31983",
+                        "name": "AEM line (synthetic)"}).raise_for_status().json()["id"]
+    page.goto(URL)
+    page.locator(".project-open", has_text=name).click()
+    expect(page.get_by_test_id("project-title")).to_contain_text(name)
+    page.get_by_test_id("menu-geophysics").click()
+    page.get_by_test_id("menu-geo-panel").click()
+    page.get_by_test_id("geo-dataset").select_option(dsid)
+    page.get_by_test_id("geo-method").select_option("electromagnetics")
+    page.get_by_test_id("em-system").select_option("tdem")
+    page.get_by_test_id("em-json").set_input_files(str(SAMPLES / "synthetic_aem_system.json"))
+    expect(page.get_by_test_id("em-config")).to_have_value("airborne")
+    geo = page.get_by_test_id("em-geometry")
+    expect(geo).to_contain_text("8 vertices, 357 m²")
+    expect(geo).to_contain_text("5 points, 4 ms long, turn-off 40 µs")
+    expect(page.get_by_test_id("em-rx-x")).to_have_value("-15")
+    expect(page.get_by_test_id("em-rx-z")).to_have_value("2")
+    # a waveform that does not end at (0, 0) is refused in the form and the previous one is kept
+    page.get_by_test_id("em-waveform").fill("-4000, 0\n-40, 1\n-10, 0")
+    page.get_by_test_id("em-rx-y").click()
+    expect(page.get_by_test_id("toast-warning").last).to_contain_text("0 µs with zero current")
+    expect(geo).to_contain_text("5 points, 4 ms long")
+    page.get_by_test_id("geo-channel").select_option("Z08")
+    page.get_by_test_id("geo-register-btn").click()
+    expect(page.get_by_test_id("geo-meta")).to_contain_text("22 gates", timeout=15000)
+    expect(page.get_by_test_id("geo-meta")).to_contain_text("airborne")
+    em_ = c.get(f"/api/datasets/{dsid}").json()["metadata"]["geophysics"]["em"]
+    assert em_["height_field"] == "TX_ALT" and em_["rx_offset_m"] == [-15, 0, 2] and len(em_["tx_loop_vertices_m"]) == 8
+    assert em_["waveform"][-1] == {"time_s": 0, "current": 0} and em_["waveform"][2]["time_s"] == pytest.approx(-4e-5)
+    page.get_by_test_id("em1d-stride").fill("10")
+    page.get_by_test_id("em1d-floor").fill("0.001")  # the noise floor of the sample data
+    page.get_by_test_id("em1d-run").click()
+    expect(page.get_by_test_id("em1d-models")).to_contain_text("5/5 soundings", timeout=400000)
+    mods = [d for d in c.get(f"/api/projects/{pid}/datasets").json() if d["kind"] == "em_model"]
+    assert mods[0]["metadata"]["em_model"]["errors"]["floor"] == pytest.approx(0.001)
+    assert mods[0]["metadata"]["em_model"]["chi2"]["n_over_2"] == 0
+    page.locator("[data-testid^=em1d-open-]").first.click()
+    expect(page.get_by_test_id("em1d-svg")).to_contain_text("TDEM 1-D models", timeout=30000)
+    expect(page.get_by_test_id("em1d-system")).to_contain_text("8-vertex loop, 357.0 m²")
+    expect(page.get_by_test_id("em1d-system")).to_contain_text("Rx offset -15, 0, 2 m")
+    expect(page.get_by_test_id("em1d-system")).to_contain_text("heights field TX_ALT")
+    page.get_by_test_id("em1d-depth").fill("200")
+    shot(page, "m4_aem_1d_models")
+    page.locator("[data-testid=em1d-viewer] button[aria-label=Close]").click()
+
+
 def test_geomodel_workflow(page: Page):
     """Phase 6: build a 3-D model in the UI from mapped contacts and structural data, check constraints, compute (GemPy),
     view it in 3-D (surfaces, slice, legend) and get the modelled geological map as a layer."""
@@ -3113,7 +3170,7 @@ def test_demo_project_and_tour(page: Page):
         "map": None, "stereonet": "structural-panel", "drillholes": "bh-panel", "variogram": "vg-dialog", "declustering": "gs-dialog", "indicators": "ik-dialog", "cokriging": "cok-dialog",
         "section": "section-viewer", "fence": "fence-viewer", "model3d": "gm-viewer", "magnetics": "geo-panel", "kriging": "geo-panel",
         "levelling": None, "gravity": None, "ert": "ert-viewer", "radiometrics": None, "seismic": "seis-viewer",
-        "em": "em-viewer", "em1d": "em1d-viewer", "lidar": "pc-viewer", "layout": "layout-composer", "history": "layer-props",
+        "em": "em-viewer", "em1d": "em1d-viewer", "aem": "em1d-viewer", "lidar": "pc-viewer", "layout": "layout-composer", "history": "layer-props",
     }
     steps = page.locator("[data-testid^='tour-step-']")
     assert steps.count() == len(expects)

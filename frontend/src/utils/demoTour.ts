@@ -148,6 +148,10 @@ export function buildTour(datasets: Dataset[], layers: LayerNode[], sections: Se
     'The 25 TDEM soundings inverted for smooth layered models (SimPEG 1-D): the conductive regolith over the bedrock, and the conductive fault zone. Soundings are inverted independently; χ² near 1 means the data are fitted.',
     ['d:TDEM soundings A–A′ — 1-D models (synthetic)'],
     () => ({ dialog: { kind: 'em1d-view', payload: { modelId: ds('TDEM soundings A–A′ — 1-D models (synthetic)')!.id } } }));
+  add('aem', 'Airborne EM 1-D models',
+    'An airborne TDEM line (generic helicopter-style system): an octagonal loop 28–44 m above the ground, the receiver 15 m behind it, a trapezoidal waveform. Every 4th sounding inverted with that geometry and waveform; the 80 Ω·m cover over the bedrock is recovered.',
+    ['d:Airborne TDEM L1010 — 1-D models (synthetic)'],
+    () => ({ dialog: { kind: 'em1d-view', payload: { modelId: ds('Airborne TDEM L1010 — 1-D models (synthetic)')!.id } } }));
   add('lidar', 'Lidar point cloud',
     'An unclassified tile classified into ground and non-ground, then turned into a 2 m terrain model and a height-above-ground grid. Open the point cloud in 3-D.',
     ['d:Lidar tile — ground classified (synthetic)', 'l:Lidar DTM 2 m'],

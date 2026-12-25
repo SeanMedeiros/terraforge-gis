@@ -549,6 +549,8 @@ export interface EmInfo {
   configuration: 'central_loop' | 'coincident_loop' | 'offset_loop' | 'airborne' | 'other';
   tx_loop_side_m?: number | null; tx_loop_radius_m?: number | null; tx_loop_area_m2?: number | null; turn_off_ramp_s?: number | null;
   height_field?: string | null; height_m?: number | null; station_field?: string | null; instrument_notes?: string | null; derived_kind?: string;
+  tdem_sign?: 1 | -1; tx_model?: 'loop' | 'dipole'; tx_loop_vertices_m?: [number, number][] | null; rx_offset_m?: [number, number, number] | null;
+  rx_dx_field?: string | null; rx_dz_field?: string | null; rx_component?: 'z' | 'x'; waveform?: { time_s: number; current: number }[] | null;
 }
 export interface EmChannelData { field: string; component: 'inphase' | 'quadrature' | 'sigma_a' | 'dbdt' | 'rho_a'; units: string | null; frequency_hz?: number; coil?: string; separation_m?: number; label?: string | null; time_s?: number; gate?: number }
 export interface EmProfile { line: string | null; system: 'fdem' | 'tdem'; channel_kind: string; ids: number[]; distance: number[]; station: (string | number)[] | null; channels: (EmChannelData & { values: (number | null)[] })[] }

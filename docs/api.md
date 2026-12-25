@@ -198,7 +198,7 @@ State-changing cookie requests must come from the same origin.
 - `GET /api/datasets/{id}/ert/pseudosection`: plotting positions (mean x, Edwards median depth), ρa, IP, flags, reciprocal errors.
 - Processing `resistivity.invert` (SimPEG):
   - Parameters `{rel_error, floor, max_iter, cell_size, depth, exclude_flagged, invert_ip, ip_rel_error, ip_floor_mv_v, regularisation (smooth|blocky), max_irls, doi, doi_factor, doi_cutoff, doi_alpha_scale}`.
-- Processing `em.invert_1d` (input `survey`: a registered FDEM or central-loop TDEM survey): parameters `{n_layers, first_thickness, depth, rel_error, floor, susceptibility, use_inphase, stride, max_iter}`. Output kind `em_model`; `metadata.em_model` holds `{system, survey_id, n_soundings, n_inverted, layers{n, first_thickness_m, halfspace_top_m, tops_m}, errors, settings, chi2{median, n_over_2}, sigma_range_S_m, lines, warnings}`.
+- Processing `em.invert_1d` (input `survey`: a registered FDEM survey, or a central-loop, offset-loop or airborne TDEM survey): parameters `{n_layers, first_thickness, depth, rel_error, floor, susceptibility, use_inphase, stride, max_iter}`. Output kind `em_model`; `metadata.em_model` holds `{system, survey_id, n_soundings, n_inverted, layers{n, first_thickness_m, halfspace_top_m, tops_m}, errors, settings, chi2{median, n_over_2}, sigma_range_S_m, lines, warnings}`.
 - `GET /api/datasets/{id}/em/model?line=`: per line `{distance, station, x, y, tops, sigma[sounding][layer] (S/m), chi2, dobs, dpred, lines, meta}`; `…/em/model.csv`: one row per sounding and layer.
 - Processing `resistivity.invert3d` (inputs `line1`, `line2` and optional `line3`…`line8`, all `ert`, same CRS): parameters `{rel_error, floor, max_iter, cell_size, depth, exclude_flagged}`. Output kind `ert_model3d`; `metadata.ert_model3d` holds `{lines[{id, name, n_used, n_total, electrodes}], origin, cell_size, shape [nx, ny, nz], n_data_used, settings, chi2_history, rho_range, warnings}`.
 - `GET /api/datasets/{id}/ert3d/model`: `{origin, size, shape, rho, coverage}` (flat lists, x fastest, then y, then z ascending; `null` above the surface), electrodes, observed/predicted ρa; `…/ert3d/model.vti` (VTK ImageData) and `…/ert3d/model.csv` (cell centres).
@@ -332,7 +332,8 @@ State-changing cookie requests must come from the same origin.
   - `system: fdem | tdem`;
   - `fdem_channels[{frequency_hz, coil: HCP|VCP, separation_m, inphase_field, quadrature_field, units: ppm|ppt|percent|fraction}]` and `quadrature_sign`;
   - `tdem_gates[{field, time_s}]` and `tdem_units: V|µV|nV|pV/(A·m⁴)`;
-  - `configuration`, `tx_loop_side_m|radius_m|area_m2`, `turn_off_ramp_s`, `height_field|height_m`, `station_field`.
+  - `configuration`, `tx_loop_side_m|radius_m|area_m2`, `turn_off_ramp_s`, `height_field|height_m`, `station_field`;
+  - TDEM system geometry (offset loop, airborne): `tx_model: loop|dipole`, `tx_loop_vertices_m[[x, y]]` (from the loop centre; x in-line), `rx_offset_m [dx, dy, dz]` (z up), `rx_dx_field`, `rx_dz_field`, `rx_component: z|x` (x only with the dipole), `tdem_sign: 1|-1` (+1: the file stores −dB/dt), `waveform[{time_s ≤ 0, current}]` (piecewise linear, ending at (0, 0)).
 - `GET /api/datasets/{id}/em/profile?line=`: distance along the line, and the values of every channel (frequency or time, component, units).
 - `GET /api/datasets/{id}/em/sounding?fid=`: every channel at one station.
 - Processing:

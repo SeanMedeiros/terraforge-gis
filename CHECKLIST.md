@@ -239,7 +239,8 @@ Last update: 2026-12-16 (session 65: release 0.40.0; Bingham statistics).
 | EM profiles/soundings viewer, per-channel QC, log10 gridding, demo | ☑️ | E2E |
 | Layered-earth FDEM kernel (HCP and VCP, any height, layer susceptibility) and VCP exact half-space σa | ✅ | kernel = SimPEG 1-D to 1e-6 (6 cases); VCP LIN limit; σa round trip 1e-8 |
 | 1-D EM inversion per sounding (FDEM HCP/VCP with height and fixed susceptibility; TDEM central loop, step-off or ramp-off), section viewer, CSV, demo | ✅ | layered FDEM synthetic from the own kernel: conductive layer at 6.5 m (true 5–12), 110 vs 100 mS/m; sample TDEM: regolith ×1.03, bedrock ×0.94, interface ×1.22; sample FDEM ×1.03; E2E |
-| AEM system geometry and arbitrary waveforms, laterally constrained inversion, susceptibility inversion | ⬜ | |
+| TDEM system geometry and waveforms for the 1-D inversion: polygonal wire loop or vertical-dipole transmitter at a height (field or constant), receiver offset (constant or per sample), z or in-line x component, data sign, piecewise-linear waveform; registration form, system JSON, error floor in the panel, demo airborne line | ✅ | VMD closed form 1e-3 (incl. sign reversal); loop vs dipole, 72-gon vs circle; waveform vs independent quadrature 1e-3; sample airborne line: cover ×1.07, bedrock ×0.98, none χ² > 2; geometry ignored → cover ×15 wrong; E2E |
+| Laterally constrained (LCI) and spatially constrained inversion, susceptibility inversion, system low-pass filters, gate-window integration, waveform repetition, loop pitch/roll | ⬜ | |
 
 ## Phase 6 — 3-D geological modelling
 | Feature | Status | Notes |

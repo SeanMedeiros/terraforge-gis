@@ -1,5 +1,5 @@
 import { FileDown, Plus, Trash2, X, Zap } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api/client';
 import type { Dataset, EmInfo, EmProfile, EmSounding, FdemChannel, GeoSurveyMeta } from '../api/types';
 import { useStore } from '../store/store';
@@ -7,6 +7,7 @@ import { Em1DSection } from './EMModel';
 import { trackJob } from './ProcessingPanel';
 import { downloadSvg } from './StructuralPanel';
 import { Field, fmtNum } from './ui';
+import { parseVertices, parseWaveform, polygonArea, verticesText, waveformSummary, waveformText } from '../utils/emSystem';
 
 const numericFields = (d: Dataset) => (d.metadata.fields ?? []).filter((f) => ['real', 'integer', 'float', 'int'].includes(f.type)).map((f) => f.name);
 const allFields = (d: Dataset) => (d.metadata.fields ?? []).map((f) => f.name);
@@ -56,7 +57,12 @@ export function EmFields({ ds, em, setEm }: { ds: Dataset; em: EmInfo; setEm: (e
         setEm({ ...em, system: 'tdem', fdem_channels: [], tdem_gates: j.gates.map((g: any) => ({ field: g.field, time_s: +g.time_s })),
           tdem_units: (TDEM_UNITS as readonly string[]).includes(j.units) ? j.units : em.tdem_units, configuration: j.configuration ?? em.configuration,
           tx_loop_side_m: j.tx_loop_side_m ?? null, tx_loop_radius_m: j.tx_loop_radius_m ?? null, tx_loop_area_m2: j.tx_loop_area_m2 ?? null,
-          turn_off_ramp_s: j.turn_off_ramp_s ?? em.turn_off_ramp_s });
+          turn_off_ramp_s: j.turn_off_ramp_s ?? em.turn_off_ramp_s, tx_model: j.tx_model === 'dipole' ? 'dipole' : 'loop',
+          tx_loop_vertices_m: Array.isArray(j.tx_loop_vertices_m) ? j.tx_loop_vertices_m.map((v: number[]) => [+v[0], +v[1]]) : null,
+          rx_offset_m: Array.isArray(j.rx_offset_m) && j.rx_offset_m.length === 3 ? j.rx_offset_m.map(Number) : null,
+          rx_component: j.rx_component === 'x' ? 'x' : 'z', tdem_sign: j.tdem_sign === -1 ? -1 : 1,
+          waveform: Array.isArray(j.waveform) ? j.waveform.map((w: any) => ({ time_s: +w.time_s, current: +w.current })) : null,
+          height_field: j.height_field && nums.includes(j.height_field) ? j.height_field : em.height_field });
       } else throw new Error('Expected "channels" (FDEM) or "gates" (TDEM)');
       st.toast('success', `System description loaded from ${f.name} — check every value before saving`);
     } catch (e) { st.toast('error', `${f.name}: ${(e as Error).message}`); }
@@ -100,6 +106,7 @@ export function EmFields({ ds, em, setEm }: { ds: Dataset; em: EmInfo; setEm: (e
             <Field label="Tx loop side (m)"><input type="number" value={em.tx_loop_side_m ?? ''} onChange={(e) => set({ tx_loop_side_m: e.target.value ? +e.target.value : null })} style={{ width: 70 }} data-testid="em-side" /></Field>
             <Field label="Turn-off ramp (µs)"><input type="number" value={em.turn_off_ramp_s != null ? em.turn_off_ramp_s * 1e6 : ''} onChange={(e) => set({ turn_off_ramp_s: e.target.value === '' ? null : +e.target.value / 1e6 })} style={{ width: 70 }} data-testid="em-ramp" /></Field>
           </div>
+          {(em.configuration === 'offset_loop' || em.configuration === 'airborne') && <TdemGeometryFields em={em} set={set} fsel={fsel} />}
           <div className="small">{em.tdem_gates.length} gate(s): {em.tdem_gates.map((g) => `${g.field}${g.time_s ? ` @ ${fmtNum(g.time_s * 1000, 4)} ms` : ' (time?)'}`).join(', ')}</div>
           <div className="row gap"><Field label="Gate centre times (ms), in field order"><input value={times} onChange={(e) => setTimes(e.target.value)} placeholder="0.010, 0.0133, …" /></Field><button className="btn small" onClick={applyTimes}>Apply</button></div>
         </>
@@ -110,6 +117,50 @@ export function EmFields({ ds, em, setEm }: { ds: Dataset; em: EmInfo; setEm: (e
         <Field label="Station field"><select value={em.station_field ?? ''} onChange={(e) => set({ station_field: e.target.value || null })}><option value="">—</option>{names.map((n) => <option key={n}>{n}</option>)}</select></Field>
       </div>
       <p className="small muted">Responses are used as delivered: calibration, drift, levelling and system-response deconvolution are not performed by TerraForge.</p>
+    </div>
+  );
+}
+
+/** Offset-loop / airborne TDEM: transmitter model, loop polygon, receiver offset and component, data sign, waveform. */
+function TdemGeometryFields({ em, set, fsel }: { em: EmInfo; set: (p: Partial<EmInfo>) => void;
+  fsel: (v: string | null | undefined, on: (x: string | null) => void, id?: string, opt?: boolean) => ReactNode }) {
+  const st = useStore();
+  const [vtx, setVtx] = useState(verticesText(em.tx_loop_vertices_m));
+  const [wav, setWav] = useState(waveformText(em.waveform));
+  useEffect(() => setVtx(verticesText(em.tx_loop_vertices_m)), [em.tx_loop_vertices_m]);
+  useEffect(() => setWav(waveformText(em.waveform)), [em.waveform]);
+  const off = em.rx_offset_m ?? [0, 0, 0];
+  const setOff = (k: number, v: string) => { const o = [...off] as [number, number, number]; o[k] = v === '' ? 0 : +v; set({ rx_offset_m: o }); };
+  const applyVtx = () => {
+    if (!vtx.trim()) { set({ tx_loop_vertices_m: null }); return; }
+    try { set({ tx_loop_vertices_m: parseVertices(vtx) }); } catch (e) { st.toast('warning', `Loop: ${(e as Error).message}`); }
+  };
+  const applyWav = () => {
+    if (!wav.trim()) { set({ waveform: null }); return; }
+    try { set({ waveform: parseWaveform(wav) }); } catch (e) { st.toast('warning', `Waveform: ${(e as Error).message}`); }
+  };
+  const dipole = em.tx_model === 'dipole';
+  return (
+    <div className="box" data-testid="em-geometry">
+      <div className="small muted">System frame: x in-line (flight direction), y cross-line, z up; offsets from the loop centre. The height is the transmitter's above the ground.</div>
+      <div className="row gap wrap">
+        <Field label="Transmitter"><select value={em.tx_model ?? 'loop'} onChange={(e) => set({ tx_model: e.target.value as 'loop' | 'dipole', rx_component: e.target.value === 'loop' ? 'z' : em.rx_component })} data-testid="em-txmodel">
+          <option value="loop">Wire loop</option><option value="dipole">Vertical dipole (data per unit moment)</option></select></Field>
+        <Field label="Rx offset x, y, z (m)">
+          <span className="row gap">{[0, 1, 2].map((k) => <input key={k} type="number" value={off[k]} onChange={(e) => setOff(k, e.target.value)} style={{ width: 60 }} data-testid={`em-rx-${'xyz'[k]}`} />)}</span></Field>
+        <Field label="Rx in-line offset field">{fsel(em.rx_dx_field, (x) => set({ rx_dx_field: x }), 'em-rx-dx-field')}</Field>
+        <Field label="Rx vertical offset field">{fsel(em.rx_dz_field, (x) => set({ rx_dz_field: x }), 'em-rx-dz-field')}</Field>
+        <Field label="Component"><select value={em.rx_component ?? 'z'} onChange={(e) => set({ rx_component: e.target.value as 'z' | 'x' })} data-testid="em-component">
+          <option value="z">z (dBz/dt)</option>{dipole && <option value="x">x in-line (dBx/dt)</option>}</select></Field>
+        <Field label="Sign in the file"><select value={em.tdem_sign ?? 1} onChange={(e) => set({ tdem_sign: +e.target.value as 1 | -1 })} data-testid="em-sign">
+          <option value={1}>−dB/dt (decay positive)</option><option value={-1}>+dB/dt</option></select></Field>
+      </div>
+      <div className="row gap wrap" style={{ alignItems: 'flex-start' }}>
+        {!dipole && <Field label="Loop polygon (x, y per line, m)" hint={em.tx_loop_vertices_m ? `${em.tx_loop_vertices_m.length} vertices, ${fmtNum(polygonArea(em.tx_loop_vertices_m), 4)} m²` : 'Empty: the side, radius or area above (square / circle)'}>
+          <textarea rows={5} cols={18} value={vtx} onChange={(e) => setVtx(e.target.value)} onBlur={applyVtx} data-testid="em-vertices" /></Field>}
+        <Field label="Waveform (time µs, current per line)" hint={em.waveform ? waveformSummary(em.waveform) : 'Empty: the ramp above, or an ideal step-off'}>
+          <textarea rows={5} cols={18} value={wav} onChange={(e) => setWav(e.target.value)} onBlur={applyWav} data-testid="em-waveform" /></Field>
+      </div>
     </div>
   );
 }
@@ -161,7 +212,7 @@ export function EmProducts({ ds, meta }: { ds: Dataset; meta: GeoSurveyMeta }) {
         </div>
       )}
       <p className="small muted">Apparent values are transforms of the data for a homogeneous half-space, not a layered model.</p>
-      {meta.channel_kind === 'em_response' && (e.system === 'fdem' || (e.system === 'tdem' && e.configuration === 'central_loop')) && <Em1DSection ds={ds} system={e.system} />}
+      {meta.channel_kind === 'em_response' && (e.system === 'fdem' || (e.system === 'tdem' && ['central_loop', 'offset_loop', 'airborne'].includes(e.configuration))) && <Em1DSection ds={ds} system={e.system} />}
     </div>
   );
 }

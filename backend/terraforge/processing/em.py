@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 import re
 import uuid
 from typing import Literal
@@ -236,6 +235,28 @@ REF_SIMPEG = ("Heagy, L.J., Cockett, R., Kang, S., Rosenkjaer, G.K., Oldenburg, 
               "electromagnetics. Computers & Geosciences 107, 1-19.")
 
 
+def _tdem_geometry(ei: dict):
+    """Transmitter/receiver geometry of a registered offset-loop or airborne TDEM system (receiver offset: constant)."""
+    from ..geophysics import em1d
+
+    comp = ei.get("rx_component") or "z"
+    off = tuple(float(v) for v in (ei.get("rx_offset_m") or (0.0, 0.0, 0.0)))
+    if ei.get("tx_model") == "dipole":
+        return em1d.TdemGeometry("dipole", rx_offset=off, component=comp), "vertical magnetic dipole (data per unit moment)"
+    if comp != "z":
+        raise OperationValidationError("The x component is modelled only with the dipole transmitter model")
+    if ei.get("tx_loop_vertices_m"):
+        v = np.asarray(ei["tx_loop_vertices_m"], float)
+        return em1d.TdemGeometry("polygon", vertices=v, rx_offset=off), f"{len(v)}-vertex loop, {em1d.polygon_area(v):.1f} m²"
+    if ei.get("tx_loop_side_m"):
+        side = float(ei["tx_loop_side_m"])
+        return em1d.TdemGeometry("polygon", vertices=em1d.square_vertices(side), rx_offset=off), f"square loop {side:g} m"
+    if ei.get("tx_loop_radius_m") or ei.get("tx_loop_area_m2"):
+        a = em.loop_radius(None, ei.get("tx_loop_area_m2"), ei.get("tx_loop_radius_m"))
+        return em1d.TdemGeometry("circle", radius=a, rx_offset=off), f"circular loop r = {a:.2f} m (72-gon of equal area off-centre)"
+    raise OperationValidationError("The loop geometry is not registered (polygon, side, radius or area), and the transmitter is not a dipole")
+
+
 class Em1DParams(BaseModel):
     n_layers: int = Field(20, ge=3, le=60, description="Layers including the basal half-space")
     first_thickness: float | None = Field(None, gt=0, description="Thickness of the top layer (m); default FDEM 0.1 × the smallest coil separation, TDEM 2 m")
@@ -258,8 +279,10 @@ class Em1DInvertOp(Operation):
     category = "Geophysics / Electromagnetics"
     description = ("Smooth layered-earth model under every FDEM station or TDEM sounding (SimPEG Simulation1DLayered): conductivity of "
                    "a fixed stack of layers thickening with depth. FDEM: HCP and VCP coils at the stated height, in-phase and "
-                   "quadrature, optional fixed susceptibility. TDEM: central loop, step-off or ramp-off waveform.")
-    version = "1.0"
+                   "quadrature, optional fixed susceptibility. TDEM: central loop, offset loop or airborne system (polygonal loop "
+                   "or dipole transmitter at a height, receiver at any offset, z or x component), step-off, ramp-off or any "
+                   "piecewise-linear waveform.")
+    version = "1.1"
     inputs = [InputSpec("survey", "vector", "Registered FDEM or TDEM survey (em_response)", ["Point"])]
     Params = Em1DParams
     output_kind = "em_model"
@@ -269,7 +292,9 @@ class Em1DInvertOp(Operation):
         "Smooth models: sharp interfaces are spread over several layers; depths of interfaces are approximate.",
         "Soundings are inverted independently (no lateral constraints).",
         "Susceptibility (FDEM) is held fixed, not inverted; TDEM ignores susceptibility and induced polarisation.",
-        "TDEM: central loop only, receiver at the centre, linear ramp-off or ideal step-off; no system response, filters or gate integration.",
+        ("TDEM: the receiver offset is constant or per sample (in-line, vertical), the transmitter level; loop pitch/roll, "
+         "receiver tilt, the system's low-pass filters, gate-window integration and the repetition of the waveform "
+         "(previous half-cycles) are not modelled; coincident loops are not supported."),
     ]
 
     def validate(self, inputs, params) -> list[str]:
@@ -288,12 +313,19 @@ class Em1DInvertOp(Operation):
             if len(ch) * (2 if params.use_inphase else 1) < 3:
                 raise OperationValidationError("Fewer than 3 data per station: a layered model is not constrained")
         else:
-            if ei.get("configuration") != "central_loop":
-                raise OperationValidationError(f"TDEM 1-D inversion is implemented for the central-loop configuration only (registered: {ei.get('configuration')})")
-            try:
-                em.loop_radius(ei.get("tx_loop_side_m"), ei.get("tx_loop_area_m2"), ei.get("tx_loop_radius_m"))
-            except em.EMError as exc:
-                raise OperationValidationError(str(exc)) from exc
+            conf = ei.get("configuration")
+            if conf not in ("central_loop", "offset_loop", "airborne"):
+                raise OperationValidationError(f"TDEM 1-D inversion is implemented for central-loop, offset-loop and airborne systems (registered: {conf})")
+            if conf == "central_loop":
+                try:
+                    em.loop_radius(ei.get("tx_loop_side_m"), ei.get("tx_loop_area_m2"), ei.get("tx_loop_radius_m"))
+                except em.EMError as exc:
+                    raise OperationValidationError(str(exc)) from exc
+            else:
+                _tdem_geometry(ei)
+                sv = (g.get("survey") or {}).get("sensor_height_m")
+                if conf == "airborne" and not (ei.get("height_field") or ei.get("height_m") is not None or sv is not None):
+                    raise OperationValidationError("Airborne TDEM needs the transmitter height (height field or constant height)")
             if params.susceptibility:
                 w.append("Susceptibility is ignored for TDEM.")
         n = (ds.feature_count or 0) // params.stride
@@ -348,23 +380,47 @@ class Em1DInvertOp(Operation):
             setting = {"channels": [{"frequency_hz": c.frequency_hz, "separation_m": c.separation_m, "coil": c.coil} for c in channels],
                        "heights": h_src, "susceptibility": params.susceptibility, "inphase_used": use_i}
         else:
-            a = em.loop_radius(ei.get("tx_loop_side_m"), ei.get("tx_loop_area_m2"), ei.get("tx_loop_radius_m"))
+            conf = ei.get("configuration")
+            general = conf in ("offset_loop", "airborne")
+            if general:
+                geo, tx_desc = _tdem_geometry(ei)
+                h, h_src = _heights(gdf, ei, g.get("survey") or {})
+                n_ = len(gdf)
+                dxs = pd.to_numeric(gdf[ei["rx_dx_field"]], errors="coerce").to_numpy(float) if ei.get("rx_dx_field") else np.full(n_, geo.rx_offset[0])
+                dzs = pd.to_numeric(gdf[ei["rx_dz_field"]], errors="coerce").to_numpy(float) if ei.get("rx_dz_field") else np.full(n_, geo.rx_offset[2])
+            else:
+                a = em.loop_radius(ei.get("tx_loop_side_m"), ei.get("tx_loop_area_m2"), ei.get("tx_loop_radius_m"))
+                geo, tx_desc = em1d.TdemGeometry("circle", radius=a), f"central loop r = {a:.2f} m"
+                if ei.get("tx_loop_side_m") and not ei.get("tx_loop_radius_m"):
+                    warns.append("Square loop modelled as the circular loop of equal area.")
             gates = ei["tdem_gates"]
             times = np.array([gt["time_s"] for gt in gates], float)
             scale = em.TDEM_UNITS[ei["tdem_units"]]
             eta = np.column_stack([pd.to_numeric(gdf[gt["field"]], errors="coerce").to_numpy(float) * scale for gt in gates])
-            D = em1d.tdem_data_sign(eta, a)
+            sign = int(ei.get("tdem_sign") or 1)
+            D = em1d.tdem_data_sign(eta, geo, sign)
             first = params.first_thickness or 2.0
             depth = params.depth or 300.0
             ramp = float(ei.get("turn_off_ramp_s") or 0.0)
+            wave = None
+            if ei.get("waveform"):
+                wt, wc, wnotes = em1d.check_waveform([w["time_s"] for w in ei["waveform"]], [w["current"] for w in ei["waveform"]])
+                wave, ramp = (wt, wc), 0.0
+                warns.extend(wnotes)
             last = eta[:, -1]
             floor_eta = params.floor * scale if params.floor is not None else 0.01 * float(np.nanmedian(np.abs(last)))
-            floor = floor_eta * math.pi * a * a
-            units = "V/(A·m⁴) × πa² (dBz/dt per unit current)"
-            setting = {"loop_radius_m": a, "waveform": f"ramp-off {ramp:g} s" if ramp else "step-off", "gate_times_s": times.tolist(),
-                       "floor_data_units": floor_eta / scale}
-            if ei.get("tx_loop_side_m") and not ei.get("tx_loop_radius_m"):
-                warns.append("Square loop modelled as the circular loop of equal area.")
+            floor = floor_eta * geo.area
+            units = "V/(A·m⁴) × Tx area (dB/dt per unit current)" if geo.tx != "dipole" else "V/(A·m⁴) (dB/dt per unit moment)"
+            if wave is not None:
+                wdesc = f"piecewise linear, {len(wave[0])} points from {wave[0][0] * 1e3:g} ms"
+            else:
+                wdesc = f"ramp-off {ramp:g} s" if ramp else "step-off"
+            setting = {"configuration": conf, "transmitter": tx_desc, "component": geo.component, "data_sign": sign, "waveform": wdesc,
+                       "gate_times_s": times.tolist(), "floor_data_units": floor_eta / scale}
+            if not general:
+                setting["loop_radius_m"] = geo.radius
+            else:
+                setting |= {"rx_offset_m": list(geo.rx_offset), "rx_offset_fields": [ei.get("rx_dx_field"), ei.get("rx_dz_field")], "heights": h_src}
         layers = em1d.geometric_layers(first, depth, params.n_layers)
         n = len(gdf)
         sig = np.full((n, layers.n), np.nan)
@@ -389,9 +445,16 @@ class Em1DInvertOp(Operation):
                     qs = d[1::2] * 1e-6
                     s0 = np.nanmedian(np.where(qs > 0, em.fdem_lin_sigma(qs, np.array([c.frequency_hz for c in channels]),
                                                                           np.array([c.separation_m for c in channels])), np.nan))
+                elif general:
+                    if not (np.isfinite(h[i]) and h[i] >= 0 and np.isfinite(dxs[i]) and np.isfinite(dzs[i])):
+                        failed += 1
+                        continue
+                    gi = em1d.TdemGeometry(geo.tx, geo.radius, geo.vertices, (float(dxs[i]), geo.rx_offset[1], float(dzs[i])), geo.component)
+                    sim = em1d.tdem_simulation(times, gi, layers, h=float(h[i]), ramp_s=ramp, waveform=wave)
+                    s0 = em1d.halfspace_start(sim, d, std, layers.n)
                 else:
-                    sim = em1d.tdem_simulation(times, a, layers, ramp_s=ramp)
-                    e = -d / (math.pi * a * a)
+                    sim = em1d.tdem_simulation(times, geo, layers, ramp_s=ramp, waveform=wave)
+                    e = -d / geo.area
                     s0 = 1 / np.nanmedian(np.where(e > 0, em.tdem_late_time_rho(e, times), np.nan))
                 if not np.isfinite(s0) or s0 <= 0:
                     s0 = 0.01

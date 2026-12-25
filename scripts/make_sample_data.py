@@ -980,6 +980,63 @@ def tdem(out: Path, geology_path: Path) -> None:
         "forward_model": "SimPEG Simulation1DLayered, circular loop of equal area", "noise": "3 % + 0.001 pV/(A·m⁴)"}, indent=2))
 
 
+AEM_LOOP = [[12.5, -4.5], [12.5, 4.5], [9.5, 7.5], [-9.5, 7.5], [-12.5, 4.5], [-12.5, -4.5], [-9.5, -7.5], [9.5, -7.5]]  # m, x in-line
+AEM_RX = [-15.0, 0.0, 2.0]  # receiver − loop centre (in-line, cross-line, up), m
+AEM_WAVE = [[-4e-3, 0.0], [-3.6e-3, 1.0], [-4e-5, 1.0], [-1e-5, 0.2], [0.0, 0.0]]  # s, normalised current
+AEM_GATES = np.logspace(math.log10(1.5e-5), math.log10(4e-3), 22)
+
+
+def aem(out: Path, geology_path: Path) -> None:
+    """SYNTHETIC helicopter-style airborne TDEM line (a generic system, not a commercial one) parallel to A–A′, 300 m NE.
+
+    Octagonal transmitter loop (357 m²) 28–44 m above the ground (field TX_ALT, exact), receiver 15 m behind its centre
+    and 2 m above it, z component; trapezoidal waveform (0.4 ms ramp-on, 3.56 ms flat, two-segment 40 µs turn-off).
+    Two-layer earth per sounding: 80 ohm.m cover 20–45 m thick over the bedrock of the mapped unit (EM_SIGMA; within
+    100 m of the NE fault 0.05 S/m). Forward modelled with SimPEG's 1-D layered TDEM simulation (wire loop, piecewise-
+    linear waveform); −dBz/dt normalised by the peak moment (current × loop area), pV/(A·m⁴); noise 3 % + 0.001.
+    """
+    import sys as _sys
+
+    _sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
+    from terraforge.geophysics import em1d
+
+    rng = np.random.default_rng(SEED + 31)
+    sig = _em_sigma_fn(geology_path, 100.0, 0.05)
+    h4, h3 = (606300.0, 7795500.0), (605200.0, 7796800.0)
+    dx, dy = h3[0] - h4[0], h3[1] - h4[1]
+    ln = math.hypot(dx, dy)
+    nx, ny = dy / ln, -dx / ln  # unit normal (towards the NE)
+    p0 = (h4[0] - 0.8 * dx + 300 * nx, h4[1] - 0.8 * dy + 300 * ny)
+    p1 = (h3[0] + 1.2 * dx + 300 * nx, h3[1] + 1.2 * dy + 300 * ny)
+    length = math.hypot(p1[0] - p0[0], p1[1] - p0[1])
+    geo = em1d.TdemGeometry("polygon", vertices=np.array(AEM_LOOP), rx_offset=tuple(AEM_RX))
+    wave = (np.array([w[0] for w in AEM_WAVE]), np.array([w[1] for w in AEM_WAVE]))
+    rows, truth = [], []
+    for i, d in enumerate(np.arange(100.0, length - 50.0, 100.0)):
+        x, y = p0[0] + (p1[0] - p0[0]) * d / length, p0[1] + (p1[1] - p0[1]) * d / length
+        s2, src = sig(x, y)
+        thick = 32.5 + 12.5 * math.sin(d / 500.0)
+        h = 36.0 + 8.0 * math.sin(d / 350.0 + 1.0)
+        sim = em1d.tdem_simulation(AEM_GATES, geo, em1d.Layers(np.array([thick])), h=h, waveform=wave)
+        eta = -sim.dpred(np.log([1 / 80.0, s2])) / geo.area * 1e12  # −dBz/dt per peak moment, pV/(A·m⁴)
+        noisy = eta + rng.normal(0, 0.03 * np.abs(eta) + 0.001)
+        r = {"FID": 1000 + i, "LINE": "L1010", "X": round(x, 2), "Y": round(y, 2), "DIST_M": round(d, 1), "TX_ALT": round(h, 2)}
+        r |= {f"Z{k + 1:02d}": float(f"{v:.5g}") for k, v in enumerate(noisy)}
+        r["data_origin"] = "SYNTHETIC"
+        rows.append(r)
+        truth.append({"FID": r["FID"], "cover_thickness_m": round(thick, 2), "cover_sigma_S_m": 1 / 80.0, "bedrock_sigma_S_m": s2, "bedrock": src,
+                      "tx_height_m": round(h, 2)})
+    pd.DataFrame(rows).to_csv(out / "synthetic_aem_line_utm23s.csv", index=False)
+    pd.DataFrame(truth).to_csv(out / "synthetic_aem_model_truth.csv", index=False)
+    (out / "synthetic_aem_system.json").write_text(json.dumps({
+        "data_origin": "SYNTHETIC", "configuration": "airborne", "tx_model": "loop", "tx_loop_vertices_m": AEM_LOOP, "rx_offset_m": AEM_RX,
+        "rx_component": "z", "tdem_sign": 1, "height_field": "TX_ALT", "units": "pV/(A·m⁴)",
+        "waveform": [{"time_s": t, "current": c} for t, c in AEM_WAVE],
+        "gates": [{"field": f"Z{k + 1:02d}", "time_s": float(f"{t:.6g}")} for k, t in enumerate(AEM_GATES)],
+        "forward_model": "SimPEG Simulation1DLayered, LineCurrent loop, piecewise-linear waveform",
+        "noise": "3 % + 0.001 pV/(A·m⁴)", "frame": "x in-line (flight direction), y cross-line, z up; offsets from the loop centre"}, indent=2))
+
+
 LIDAR_BOX = (603800.0, 604400.0, 7796000.0, 7796400.0)  # 600 m × 400 m inside the DEM
 
 
@@ -1150,6 +1207,7 @@ def main() -> None:
     seismic(out, g)
     fdem(out, g)
     tdem(out, g)
+    aem(out, g)
     lidar(out, out / "synthetic_dem_utm23s.tif")
     write_readme(out)
     print(f"Synthetic sample data written to {out}")
@@ -1207,6 +1265,11 @@ def write_readme(out: Path) -> None:
         "the moment in pV/(A·m⁴), gates G01–G20 from 0.01 to 2 ms; two-layer earth (50 ohm.m regolith 15–35 m over the mapped bedrock, "
         "conductive fault zone) forward-modelled with SimPEG 1-D; noise 3 % + 0.001. System: synthetic_tdem_system.json; model: "
         "synthetic_tdem_model_truth.csv |\n"
+        "| synthetic_aem_line_utm23s.csv | 50 airborne TDEM soundings on line L1010, 300 m NE of A–A′ (a generic helicopter-style system, "
+        "not a commercial one): octagonal 357 m² loop 28–44 m above the ground (TX_ALT), receiver 15 m behind and 2 m above the loop centre, "
+        "z component, trapezoidal waveform with a 40 µs two-segment turn-off; −dBz/dt per peak moment in pV/(A·m⁴), gates Z01–Z22 from "
+        "0.015 to 4 ms; two-layer earth (80 ohm.m cover 20–45 m over the mapped bedrock, conductive fault zone) forward-modelled with SimPEG "
+        "1-D (wire loop, piecewise-linear waveform); noise 3 % + 0.001. System: synthetic_aem_system.json; model: synthetic_aem_model_truth.csv |\n"
         "| synthetic_lidar_unclassified_utm23s.laz | airborne lidar tile (LAS 1.4, point format 6, LAZ), 480 000 points (2/m²) over "
         "600 m × 400 m inside the DEM, delivered UNCLASSIFIED: bare earth = the synthetic DEM + 3 cm noise, six flat-roofed buildings, "
         "400 trees (crown and ground returns), 60 isolated low outliers; CRS EPSG:31983 as a WKT VLR. The true class of every point "

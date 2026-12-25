@@ -38,10 +38,11 @@ All formulas assume:
 | FDEM channels | Frequency, coil geometry (HCP or VCP), separation, in-phase and/or quadrature field, units. At least one of the two fields per channel. |
 | Quadrature sign | Stated: +1 if a conductor gives positive quadrature in the file. |
 | TDEM gates | Field and centre time after the end of turn-off, strictly increasing. Units: V, µV, nV or pV per (A·m⁴). |
-| TDEM geometry | Central loop, coincident, offset, airborne or other. Loop side, radius or area; turn-off ramp. |
+| TDEM geometry | Central loop, coincident, offset, airborne or other. Loop side, radius, area or polygon (x in-line, y cross-line, from the loop centre); or a vertical-dipole transmitter (data per unit moment). Receiver offset from the loop centre (in-line, cross-line, up), constant or per sample (in-line and vertical fields); component z, or in-line x with the dipole. Sign in the file (−dB/dt positive, the usual convention, or +dB/dt). |
+| TDEM waveform | Ideal step-off, a linear turn-off ramp, or any piecewise-linear current: (time, current) points with times ≤ 0, ending with zero current at t = 0; gate times are measured from t = 0. Currents are normalised to their peak (data must be normalised by the peak moment). |
 | Height | Height field (e.g. corrected altimeter) or a constant height; otherwise 0 is assumed **and reported**. |
 
-**System description.** A JSON file can fill the form (see `sample-data/synthetic_fdem_system.json` and `synthetic_tdem_system.json`). The panel only pre-fills values for checking.
+**System description.** A JSON file can fill the form (see `sample-data/synthetic_fdem_system.json`, `synthetic_tdem_system.json` and `synthetic_aem_system.json`). The panel only pre-fills values for checking.
 - Column names are matched to suggest channels (`Q_10M_PPM`, `G01`…).
 - Frequencies are never guessed.
 
@@ -153,14 +154,22 @@ At fixed t, the response is not monotonic in σ: it has an early-time and a late
 - **FDEM.** HCP and VCP coil pairs at the stated height (per sample or constant). Data are the in-phase and
   quadrature in ppm; the in-phase is optional. Errors default to 5 % + 20 ppm. An optional uniform susceptibility is
   held fixed, not inverted.
-- **TDEM.** Central loop, or the circular loop of equal area for a square one; receiver at the centre.
-  - Data: dBz/dt per unit current.
-  - Waveform: ideal step-off, or a linear ramp-off of the registered length, with gate times measured from the end
-    of the ramp.
-  - Errors: 5 % + 1 % of the median of the last gate.
+- **TDEM, central loop.** The circular loop of the stated radius, or of equal area for a square one; receiver at the
+  centre. Data: dBz/dt per unit current. Starting model: the late-time ρa.
+- **TDEM, offset loop and airborne.** The transmitter is the registered loop as a horizontal wire polygon (square
+  from its side; a circle as a 72-sided polygon of equal area), its current integrated along every segment (SimPEG
+  `LineCurrent`), or a vertical magnetic dipole. It is at the registered height (per sample or constant; required
+  for airborne systems), the receiver at its offset (in-line and vertical offsets may vary per sample). Data: dBz/dt
+  per unit current (loops) or dBz/dt or dBx/dt per unit moment (dipole). Starting model: the best homogeneous
+  half-space (misfit on 9 conductivities half a decade apart, refined by a parabola).
+- **TDEM waveform.** Step-off, linear ramp-off, or the registered piecewise-linear current, convolved with the step
+  response by SimPEG (Gauss–Legendre quadrature over each segment).
+- **TDEM errors.** 5 % + a floor, by default 1 % of the median of the last gate. **Set the floor to the noise level
+  of the late gates** (the panel has a field for it): a floor below the real noise makes the late gates impossible
+  to fit (χ² > 2 on the sample airborne line with the default; 0.76 with the data's 0.001 pV/(A·m⁴)).
 - **Output.** σ per layer per sounding, χ², iterations, observed and predicted data (`em_model.npz`). The viewer
-  shows, per line, the resistivity section against distance and depth below the sensor, with the χ² of every
-  sounding above it. CSV export: one row per sounding and layer.
+  shows, per line, the resistivity section against distance and depth below the ground, with the χ² of every
+  sounding above it and the system (transmitter, receiver offset, component, waveform, heights). CSV export: one row per sounding and layer.
 - **Validation** (`tests/test_em1d.py`):
   - *Layered FDEM synthetic*: 10 mS/m (5 m) over 100 mS/m (7 m) over 5 mS/m. HCP and VCP at 10/20/40 m, data
     computed with this application's kernel (not SimPEG's), 1 % noise. Results: χ² 0.91; conductive peak at 6.5 m
@@ -178,14 +187,31 @@ At fixed t, the response is not monotonic in σ: it has an early-time and a late
   - The sample TDEM data were computed with SimPEG's 1-D simulation, the same engine as the inversion. The layer
     stacks differ, so the inversion is not exact, but this is not an independent check of the TDEM forward. That
     forward was checked against the central-loop formula elsewhere in this document.
+- **Validation of the airborne geometry and waveforms** (`tests/test_aem.py`):
+  - vertical dipole on a half-space, receiver at 30 and 100 m: SimPEG = the closed-form transient field (Ward &
+    Hohmann 1988) to 10⁻³ at every time from 10 µs to 10 ms, including the early-time sign reversal;
+  - wire loop 2 m × 2 m seen from 120 m = the dipole (10⁻³); a 72-gon of equal area at the centre = the circular loop
+    (2·10⁻³) = the analytic central-loop response (10⁻³);
+  - receiver outside a square loop: the early-time sign is reversed, and in-line ±x and cross-line y give the same
+    response (symmetry);
+  - trapezoidal waveform (0.5 ms ramp-on, 100 µs ramp-off): SimPEG = an independent adaptive quadrature of the
+    analytic central-loop step-off response convolved with the current (10⁻³); the two-point waveform equals the
+    linear ramp-off (10⁻⁶);
+  - *Sample airborne line* (every 5th of 50 soundings, errors 5 % + 0.001 pV/(A·m⁴)): χ² median below 1, none above
+    2; median ratio to the true model: cover σ 1.07, bedrock σ 0.98. The same data inverted as a central loop on
+    the ground with a step-off — ignoring the height, the offset and the waveform — are fitted as well (1-D
+    equivalence) but give a cover about 15 times too resistive: the geometry is not optional.
 - **Limitations:**
   - 1-D: lateral changes and 3-D bodies give artefacts;
   - soundings are inverted independently (no lateral constraints);
   - smooth models spread interfaces over several layers;
   - susceptibility is fixed, not inverted; IP and superparamagnetic effects are not modelled;
-  - TDEM: central loop only; no system response, filters, gate integration, or arbitrary airborne waveforms and
-    geometries yet;
-  - about 1 s per sounding, at most 3 000 soundings per run (use the stride).
+  - TDEM: the loop is level (no pitch or roll), the receiver is not tilted, the cross-line offset is constant; the
+    system's low-pass filters, gate-window integration and the repetition of the waveform (earlier half-cycles,
+    bipolar base frequency) are not modelled; the waveform is piecewise linear (curved turn-offs must be sampled);
+    coincident loops are not supported;
+  - about 1 s per sounding (central loop) to 3–10 s (polygonal loop with a waveform), at most 3 000 soundings per run
+    (use the stride).
 
 ## Viewer
 
@@ -211,6 +237,8 @@ At fixed t, the response is not monotonic in σ: it has an early-time and a late
 
 All of these are **synthetic**:
 - `synthetic_fdem_ground_utm23s.csv`, with its system file and truth file;
-- `synthetic_tdem_soundings_utm23s.csv`, with its system file and two-layer truth model.
+- `synthetic_tdem_soundings_utm23s.csv`, with its system file and two-layer truth model;
+- `synthetic_aem_line_utm23s.csv`: 50 airborne TDEM soundings of a generic helicopter-style system (octagonal loop,
+  offset receiver, trapezoidal waveform), with its system file and two-layer truth model.
 
 See `sample-data/README.md`.
