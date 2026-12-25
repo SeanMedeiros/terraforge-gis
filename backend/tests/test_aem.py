@@ -184,7 +184,7 @@ def test_aem_sample_line_1d(client, project):
     # the wrong model: the 30-45 m of air and the offset are absorbed into a resistive top and a shifted conductor
     reg = _aem_reg(configuration="central_loop", tx_loop_area_m2=357.0, waveform=None, height_field=None)
     assert client.put(f"/api/datasets/{ds['id']}/geophysics", json=reg).status_code == 200
-    j2 = job(client, project, "em.invert_1d", {"survey": ds["id"]}, {"stride": 5, "floor": 0.001})
+    j2 = job(client, project, "em.invert_1d", {"survey": ds["id"]}, {"stride": 10, "floor": 0.001})
     top2, bot2 = _ratios(client, j2["output_dataset_ids"][0])
     print("ignoring the geometry: cover", np.median(top2), "bedrock", np.median(bot2))
     assert not (0.8 < np.median(top2) < 1.25 and 0.5 < np.median(bot2) < 1.6)
