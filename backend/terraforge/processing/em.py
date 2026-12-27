@@ -267,10 +267,14 @@ class Em1DParams(BaseModel):
     use_inphase: bool = Field(True, description="FDEM: invert the in-phase as well as the quadrature")
     stride: int = Field(1, ge=1, description="Invert every n-th sounding")
     max_iter: int = Field(40, ge=1, le=100)
+    mode: Literal["independent", "lci"] = Field("independent", description="Invert soundings one by one, or each line together with lateral constraints (LCI)")
+    lateral: float = Field(1.0, gt=0, le=1000, description="LCI: weight of the lateral smoothness (1: a ln σ change between neighbouring soundings costs as much as between neighbouring layers)")
+    gap_factor: float = Field(3.0, ge=1.5, le=100, description="LCI: a gap longer than this × the median spacing splits a line into separately constrained segments")
     output_name: str | None = None
 
 
 MAX_SOUNDINGS = 3000
+MAX_LCI_SEGMENT = 300
 
 
 class Em1DInvertOp(Operation):
@@ -282,7 +286,7 @@ class Em1DInvertOp(Operation):
                    "quadrature, optional fixed susceptibility. TDEM: central loop, offset loop or airborne system (polygonal loop "
                    "or dipole transmitter at a height, receiver at any offset, z or x component), step-off, ramp-off or any "
                    "piecewise-linear waveform.")
-    version = "1.1"
+    version = "1.2"
     inputs = [InputSpec("survey", "vector", "Registered FDEM or TDEM survey (em_response)", ["Point"])]
     Params = Em1DParams
     output_kind = "em_model"
@@ -428,9 +432,12 @@ class Em1DInvertOp(Operation):
         iters = np.zeros(n, int)
         pred = np.full(D.shape, np.nan)
         failed = 0
+        prep: dict[int, tuple] = {}
+        segment = np.full(n, -1, int)
+        lci = params.mode == "lci"
         for i in range(n):
             if i % 5 == 0:
-                ctx.progress(0.02 + 0.95 * i / n, f"sounding {i + 1}/{n}")
+                ctx.progress(0.02 + (0.3 if lci else 0.95) * i / n, f"sounding {i + 1}/{n}")
             d = D[i]
             std = params.rel_error * np.abs(d) + floor
             if np.isfinite(d).sum() < 3:
@@ -458,24 +465,69 @@ class Em1DInvertOp(Operation):
                     s0 = 1 / np.nanmedian(np.where(e > 0, em.tdem_late_time_rho(e, times), np.nan))
                 if not np.isfinite(s0) or s0 <= 0:
                     s0 = 0.01
-                r = em1d.invert_sounding(sim, d, std, layers, float(np.clip(s0, 1e-5, 10)), max_iter=params.max_iter)
+                s0 = float(np.clip(s0, 1e-5, 10))
+                if lci:
+                    prep[i] = (sim, d, std, s0)
+                    continue
+                r = em1d.invert_sounding(sim, d, std, layers, s0, max_iter=params.max_iter)
             except Exception as exc:  # noqa: BLE001 — one sounding must not stop the others
                 failed += 1
                 if failed <= 3:
                     warns.append(f"Sounding {i + 1}: {exc}")
                 continue
             sig[i], chi2[i], iters[i], pred[i] = r.sigma, r.chi2, r.iterations, r.predicted
+        lci_info: dict = {}
+        if lci:
+            segs = []
+            for idx in gdf.groupby("_line").indices.values():
+                idx = np.array([j for j in idx if j in prep], int)
+                if idx.size == 0:
+                    continue
+                for seg in em1d.line_segments(dist[idx], params.gap_factor):
+                    seg = idx[seg]
+                    segs += [seg[k:k + MAX_LCI_SEGMENT] for k in range(0, seg.size, MAX_LCI_SEGMENT)]
+                    if seg.size > MAX_LCI_SEGMENT:
+                        warns.append(f"A segment of {seg.size} soundings was split into pieces of at most {MAX_LCI_SEGMENT} (no constraint across the cuts).")
+            alphas, seg_chi = [], []
+            done = 0
+            for k, seg in enumerate(segs):
+                ctx.progress(0.35 + 0.6 * done / max(1, len(prep)), f"segment {k + 1}/{len(segs)} ({seg.size} soundings)")
+                done += seg.size
+                try:
+                    if seg.size == 1:
+                        i = int(seg[0])
+                        r = em1d.invert_sounding(*prep[i][:3], layers, prep[i][3], max_iter=params.max_iter)
+                        sig[i], chi2[i], iters[i], pred[i] = r.sigma, r.chi2, r.iterations, r.predicted
+                        segment[i] = k
+                        continue
+                    s0 = float(np.exp(np.median(np.log([prep[int(i)][3] for i in seg]))))
+                    rl = em1d.invert_line([prep[int(i)][0] for i in seg], [prep[int(i)][1] for i in seg], [prep[int(i)][2] for i in seg],
+                                          layers, dist[seg], s0, lateral=params.lateral, max_iter=params.max_iter)
+                except Exception as exc:  # noqa: BLE001 — one segment must not stop the others
+                    failed += seg.size
+                    warns.append(f"Segment {k + 1} ({seg.size} soundings): {exc}")
+                    continue
+                for j, i in enumerate(seg):
+                    sig[i], chi2[i], iters[i], pred[i], segment[i] = rl.sigma[j], rl.chi2[j], rl.iterations, rl.predicted[j], k
+                alphas.append(rl.lateral_alpha)
+                seg_chi.append(rl.chi2_total)
+                warns.extend(f"Segment {k + 1}: {w}" for w in rl.warnings)
+            lci_info = {"lateral": params.lateral, "gap_factor": params.gap_factor, "segments": len(segs),
+                        "segment_sizes": [int(sg.size) for sg in segs], "alpha_x": [round(a, 4) for a in alphas],
+                        "segment_chi2": [round(c, 3) for c in seg_chi]}
         if failed:
             warns.append(f"{failed} sounding(s) not inverted (too few data, no height or a solver failure).")
         bad = int(np.sum(chi2 > 2))
         if bad:
-            warns.append(f"{bad} sounding(s) end with χ² > 2: the 1-D model does not fit them (lateral effects, noise or wrong errors).")
+            cause = ("the lateral constraint smooths a sharp lateral change, or lateral effects, noise or wrong errors — compare with independent soundings"
+                     if lci else "lateral effects, noise or wrong errors")
+            warns.append(f"{bad} sounding(s) end with χ² > 2: the 1-D model does not fit them ({cause}).")
         ctx.warnings.extend(warns)
         stations = np.asarray(gdf[ei["station_field"]].astype(str).to_numpy(), dtype=str) if ei.get("station_field") and ei["station_field"] in gdf else np.arange(1, n + 1).astype(str)
         out_id = uuid.uuid4()
         dd = _dataset_dir(out_id)
         np.savez_compressed(dd / "em_model.npz", x=xs, y=ys, distance=dist, line=np.asarray(gdf["_line"].to_numpy(), dtype=str), station=stations,
-                            tops=layers.tops, sigma=sig, chi2=chi2, iterations=iters, dobs=D, dpred=pred)
+                            tops=layers.tops, sigma=sig, chi2=chi2, iterations=iters, dobs=D, dpred=pred, segment=segment)
         fin = sig[np.isfinite(sig)]
         x0, y0, x1, y1 = float(xs.min()), float(ys.min()), float(xs.max()), float(ys.max())
         nd = Dataset(id=out_id, project_id=ctx.project.id, kind="em_model", data_status="interpreted", name=params.output_name or f"{ds.name} — 1-D models",
@@ -486,7 +538,9 @@ class Em1DInvertOp(Operation):
             "system": system, "survey_id": str(ds.id), "survey_name": ds.name, "n_soundings": n, "n_inverted": int(ok.sum()), "stride": params.stride,
             "layers": {"n": layers.n, "first_thickness_m": first, "halfspace_top_m": depth, "tops_m": layers.tops.round(3).tolist()},
             "errors": {"relative": params.rel_error, "floor": floor if system == "fdem" else setting["floor_data_units"], "floor_units": "ppm" if system == "fdem" else ei["tdem_units"]},
-            "data_units": units, "settings": setting | {"engine": "SimPEG Simulation1DLayered", "regularisation": "smooth (WeightedLeastSquares, α_s = 1e-3, α_z = 1)", "max_iter": params.max_iter},
+            "data_units": units, "settings": setting | {"engine": "SimPEG Simulation1DLayered", "regularisation": "smooth (WeightedLeastSquares, α_s = 1e-3, α_z = 1)", "max_iter": params.max_iter,
+                                                   "inversion": ("laterally constrained along each line (SimPEG MetaSimulation, α_x on the distance × layer mesh)" if lci else "independent soundings")}
+                         | ({"lci": lci_info} if lci else {}),
             "chi2": {"median": float(np.median(chi2[ok])) if ok.any() else None, "n_over_2": bad},
             "sigma_range_S_m": [float(np.percentile(fin, 2)), float(np.percentile(fin, 98))] if fin.size else None,
             "lines": sorted(set(gdf["_line"].astype(str))), "warnings": warns}}

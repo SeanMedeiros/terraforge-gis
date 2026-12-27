@@ -62,6 +62,7 @@ def em_model(line: str | None = None, ds: Dataset = Depends(get_dataset)):
             "sigma": clean(z["sigma"][sel], 7), "chi2": [None if not math.isfinite(v) else round(float(v), 4) for v in z["chi2"][sel]],
             "dobs": clean(z["dobs"][sel], 10 if (ds.metadata_ or {}).get("em_model", {}).get("system") == "tdem" else 4),
             "dpred": clean(z["dpred"][sel], 10 if (ds.metadata_ or {}).get("em_model", {}).get("system") == "tdem" else 4),
+            "segment": (z["segment"][sel].astype(int).tolist() if "segment" in z.files else [-1] * int(sel.size)),
             "meta": (ds.metadata_ or {}).get("em_model", {})}
 
 

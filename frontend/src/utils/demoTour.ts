@@ -148,6 +148,10 @@ export function buildTour(datasets: Dataset[], layers: LayerNode[], sections: Se
     'The 25 TDEM soundings inverted for smooth layered models (SimPEG 1-D): the conductive regolith over the bedrock, and the conductive fault zone. Soundings are inverted independently; χ² near 1 means the data are fitted.',
     ['d:TDEM soundings A–A′ — 1-D models (synthetic)'],
     () => ({ dialog: { kind: 'em1d-view', payload: { modelId: ds('TDEM soundings A–A′ — 1-D models (synthetic)')!.id } } }));
+  add('lci', 'EM laterally constrained inversion',
+    'The same 25 TDEM soundings inverted together: one misfit for the whole line and a smoothness between neighbouring soundings (LCI). The section is smoother, but LCI assumes slow lateral change: the narrow conductive fault zone at 2.8 km is smoothed away and that sounding is no longer fitted (its χ² point is far above 1).',
+    ['d:TDEM soundings A–A′ — LCI models (synthetic)'],
+    () => ({ dialog: { kind: 'em1d-view', payload: { modelId: ds('TDEM soundings A–A′ — LCI models (synthetic)')!.id } } }));
   add('aem', 'Airborne EM 1-D models',
     'An airborne TDEM line (generic helicopter-style system): an octagonal loop 28–44 m above the ground, the receiver 15 m behind it, a trapezoidal waveform. Every 4th sounding inverted with that geometry and waveform; the 80 Ω·m cover over the bedrock is recovered.',
     ['d:Airborne TDEM L1010 — 1-D models (synthetic)'],

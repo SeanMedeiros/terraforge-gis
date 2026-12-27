@@ -580,14 +580,16 @@ See [scientific/seismic.md](scientific/seismic.md).
    - TDEM **ρa — late time**, or **ρa — exact half-space** (central loop). Both write a new layer with ρa (Ω·m) for each gate.
 4. **1-D inversion** (same panel, on the registered survey): choose the stride (invert every n-th sounding), the
    errors (relative % and an absolute floor in the data units — set the floor to the noise level of the late gates
-   or small responses) and, for FDEM, a fixed magnetic susceptibility, then click *Invert*. Each sounding becomes a
+   or small responses), *Soundings*: *independent* or *laterally constrained (LCI)* — each line inverted together,
+   neighbouring soundings tied by a lateral smoothness of weight 1 by default (0.3–3 give similar models; a gap
+   longer than 3 spacings starts a new segment) — and, for FDEM, a fixed magnetic susceptibility, then click *Invert*. Each sounding becomes a
    smooth layered model, at about 1 s per sounding (3–10 s with an airborne geometry and waveform). Open the result
    from the list:
    - the resistivity section of each line, against depth below the ground, and the system used;
    - the χ² of every sounding above it (≈ 1 means the data are fitted);
    - CSV export.
 
-   The demo project includes the 1-D models of its 25 TDEM soundings and of every second sounding of an airborne
+   The demo project includes the 1-D models of its 25 TDEM soundings (independent and LCI) and of every second sounding of an airborne
    TDEM line (polygonal loop at 28–44 m, offset receiver, trapezoidal waveform).
 5. **Profiles and soundings**: channels along a line (log scales for σa, ρa and decays). Click a station to see its sounding curve; export as SVG.
 6. Grid a channel; *Interpolate log10(value)* is preselected for σa and ρa.

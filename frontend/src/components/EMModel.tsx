@@ -16,6 +16,8 @@ export function Em1DSection({ ds, system }: { ds: Dataset; system: 'fdem' | 'tde
   const [chi, setChi] = useState(0);
   const [rel, setRel] = useState(5);
   const [floor, setFloor] = useState('');
+  const [mode, setMode] = useState<'independent' | 'lci'>('independent');
+  const [lateral, setLateral] = useState(1);
   const n = ds.feature_count ?? 0;
   const em = (ds.metadata.geophysics as any)?.em ?? {};
   const floorUnits = system === 'fdem' ? 'ppm' : em.tdem_units ?? '';
@@ -23,7 +25,7 @@ export function Em1DSection({ ds, system }: { ds: Dataset; system: 'fdem' | 'tde
   const models = Object.values(st.datasets).filter((d) => d.kind === 'em_model' && (d.metadata.em_model as any)?.survey_id === ds.id);
   const run = async () => {
     if (!st.project) return;
-    const params: Record<string, unknown> = { stride, rel_error: rel / 100, ...(floor !== '' && +floor > 0 ? { floor: +floor } : {}), ...(system === 'fdem' ? { susceptibility: chi } : {}) };
+    const params: Record<string, unknown> = { stride, mode, ...(mode === 'lci' ? { lateral } : {}), rel_error: rel / 100, ...(floor !== '' && +floor > 0 ? { floor: +floor } : {}), ...(system === 'fdem' ? { susceptibility: chi } : {}) };
     try {
       const v = await api.validateJob(st.project.id, 'em.invert_1d', { survey: ds.id }, params);
       if (!v.valid) { st.toast('error', v.errors.join('; ')); return; }
@@ -42,16 +44,20 @@ export function Em1DSection({ ds, system }: { ds: Dataset; system: 'fdem' | 'tde
         <label className="small" title="Data errors: relative part + absolute floor. Set the floor to the noise level of the data (late gates / small responses).">Errors
           <input type="number" min={0.1} max={100} step={0.5} value={rel} onChange={(e) => setRel(Math.max(0.1, +e.target.value))} style={{ width: 52 }} data-testid="em1d-rel" /> % +
           <input type="number" min={0} value={floor} placeholder="auto" onChange={(e) => setFloor(e.target.value)} style={{ width: 70 }} data-testid="em1d-floor" /> {floorUnits}</label>
+        <label className="small">Soundings <select value={mode} onChange={(e) => setMode(e.target.value as 'independent' | 'lci')} data-testid="em1d-mode">
+          <option value="independent">independent</option><option value="lci">laterally constrained (LCI)</option></select></label>
+        {mode === 'lci' && <label className="small" title="1: a change of ln σ between neighbouring soundings costs as much as between neighbouring layers. 0.3–3 usually give similar models; very large values loosen the vertical smoothing (the misfit target is fixed).">Lateral weight
+          <input type="number" min={0.01} max={1000} step={0.1} value={lateral} onChange={(e) => setLateral(Math.max(0.01, +e.target.value))} style={{ width: 56 }} data-testid="em1d-lateral" /></label>}
         <button className="btn" onClick={run} data-testid="em1d-run"><Layers size={13} /> Invert</button>
       </div>
-      <p className="small muted">A smooth layered model under each sounding (SimPEG 1-D), about 1 s per sounding (airborne geometry and waveforms: about 10 s); soundings are inverted independently. Floor "auto": FDEM 20 ppm, TDEM 1 % of the median last gate.</p>
+      <p className="small muted">A smooth layered model under each sounding (SimPEG 1-D), about 1 s per sounding (airborne geometry and waveforms: about 10 s); independently, or each line together with lateral smoothness (LCI: neighbouring soundings share structure; a gap longer than 3× the spacing starts a new segment). Floor "auto": FDEM 20 ppm, TDEM 1 % of the median last gate.</p>
       {!!models.length && (
         <table className="grid small" data-testid="em1d-models"><tbody>
           {models.map((m) => {
             const mm = m.metadata.em_model as Record<string, any>;
             return (
               <tr key={m.id}>
-                <td>{m.name}<div className="muted">{mm.n_inverted}/{mm.n_soundings} soundings · median χ² {fmtNum(mm.chi2?.median, 2)} · {mm.layers?.n} layers to {fmtNum(mm.layers?.halfspace_top_m, 0)} m</div></td>
+                <td>{m.name}<div className="muted">{mm.n_inverted}/{mm.n_soundings} soundings{mm.settings?.lci ? ` · LCI, ${mm.settings.lci.segments} segment(s)` : ''} · median χ² {fmtNum(mm.chi2?.median, 2)} · {mm.layers?.n} layers to {fmtNum(mm.layers?.halfspace_top_m, 0)} m</div></td>
                 <td style={{ textAlign: 'right' }}><button className="icon-btn" title="Open" onClick={() => st.openDialog('em1d-view', { modelId: m.id })} data-testid={`em1d-open-${m.name}`}><Zap size={14} /></button></td>
               </tr>
             );
@@ -118,7 +124,7 @@ export function Em1DViewer({ payload, onClose }: { payload: { modelId: string };
       <div className="composer-body" style={{ display: 'block', overflow: 'auto', padding: 12 }}>
         <svg viewBox={`0 0 ${W} ${MT + CH + 20 + PH + 72}`} width="100%" data-testid="em1d-svg" fontFamily={FONT}>
           <text x={ML} y={22} fontSize={15} fontWeight={600}>{ds?.name}</text>
-          <text x={ML} y={40} fontSize={11} fill="#555">{`${sys} 1-D models, line ${mod.line} · resistivity (Ω·m), log scale · ${mod.meta.layers?.n} layers, smooth · soundings inverted independently`}</text>
+          <text x={ML} y={40} fontSize={11} fill="#555">{`${sys} 1-D models, line ${mod.line} · resistivity (Ω·m), log scale · ${mod.meta.layers?.n} layers, smooth · ${mod.meta.settings?.lci ? 'line inverted with lateral constraints (LCI)' : 'soundings inverted independently'}`}</text>
           <rect x={ML} y={MT} width={PW} height={CH} fill="none" stroke="#ccc" />
           <line x1={ML} x2={ML + PW} y1={MT + CH - (1 / cmax) * CH} y2={MT + CH - (1 / cmax) * CH} stroke="#2f9e44" strokeDasharray="4 3" />
           {mod.chi2.map((c, i) => c === null ? null : <circle key={i} cx={X(mod.distance[i])} cy={MT + CH - (Math.min(c, cmax) / cmax) * CH} r={2.5} fill={c > 2 ? '#c92a2a' : '#1c7ed6'} />)}
@@ -134,7 +140,7 @@ export function Em1DViewer({ payload, onClose }: { payload: { modelId: string };
           <text x={ML - 6} y={Y(dmax)} fontSize={10} fill="#555" textAnchor="end">{`${fmtNum(dmax, 0)} m`}</text>
           <ColorBar x={W - MR + 18} y={Y(0)} h={Math.min(PH, 240)} lo={lo} hi={hi} label="ρ (Ω·m)" log />
           {mod.meta.settings?.transmitter && <text x={ML} y={Y(dmax) + 52} fontSize={9.5} fill="#555" data-testid="em1d-system">{`System: ${mod.meta.settings.transmitter} · ${mod.meta.settings.configuration?.replace('_', ' ') ?? ''}${mod.meta.settings.rx_offset_m ? ` · Rx offset ${mod.meta.settings.rx_offset_m.join(', ')} m` : ''} · ${mod.meta.settings.component ?? 'z'} component · waveform ${mod.meta.settings.waveform ?? ''}${mod.meta.settings.heights ? ` · heights ${mod.meta.settings.heights}` : ''}`}</text>}
-          <text x={ML} y={Y(dmax) + 38} fontSize={9.5} fill="#555">{`Depth below the ground · ${mod.meta.settings?.engine} · errors ${fmtNum((mod.meta.errors?.relative ?? 0) * 100, 1)} % + ${fmtNum(mod.meta.errors?.floor, 3)} ${mod.meta.errors?.floor_units ?? ''} · ticks: soundings`}</text>
+          <text x={ML} y={Y(dmax) + 38} fontSize={9.5} fill="#555">{`Depth below the ground · ${mod.meta.settings?.engine}${mod.meta.settings?.lci ? ` · laterally constrained (weight ${mod.meta.settings.lci.lateral}, ${mod.meta.settings.lci.segments} segment(s); χ² is reached for the whole line, not per sounding)` : ''} · errors ${fmtNum((mod.meta.errors?.relative ?? 0) * 100, 1)} % + ${fmtNum(mod.meta.errors?.floor, 3)} ${mod.meta.errors?.floor_units ?? ''} · ticks: soundings`}</text>
         </svg>
         {!!mod.meta.warnings?.length && <div className="card small" style={{ color: '#c92a2a' }}>{mod.meta.warnings.join(' ')}</div>}
       </div>

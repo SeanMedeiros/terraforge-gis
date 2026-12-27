@@ -1508,6 +1508,17 @@ def test_electromagnetics_workflow(page: Page):
     page.get_by_test_id("em1d-depth").fill("120")
     shot(page, "m3_tdem_1d_models")
     page.locator("[data-testid=em1d-viewer] button[aria-label=Close]").click()
+    # the same soundings inverted together with lateral constraints (LCI)
+    page.get_by_test_id("em1d-mode").select_option("lci")
+    expect(page.get_by_test_id("em1d-lateral")).to_have_value("1")
+    page.get_by_test_id("em1d-run").click()
+    expect(page.get_by_test_id("em1d-models")).to_contain_text("LCI, 1 segment(s)", timeout=300000)
+    page.locator("[data-testid^=em1d-open-]").last.click()
+    expect(page.get_by_test_id("em1d-svg")).to_contain_text("line inverted with lateral constraints (LCI)", timeout=30000)
+    expect(page.get_by_test_id("em1d-svg")).to_contain_text("laterally constrained (weight 1, 1 segment(s);")
+    page.get_by_test_id("em1d-depth").fill("120")
+    shot(page, "m3_tdem_lci_models")
+    page.locator("[data-testid=em1d-viewer] button[aria-label=Close]").click()
     page.get_by_test_id("tb-save").click()
     expect(page.get_by_test_id("toast-success").last).to_contain_text("saved")
 
@@ -3170,7 +3181,7 @@ def test_demo_project_and_tour(page: Page):
         "map": None, "stereonet": "structural-panel", "drillholes": "bh-panel", "variogram": "vg-dialog", "declustering": "gs-dialog", "indicators": "ik-dialog", "cokriging": "cok-dialog",
         "section": "section-viewer", "fence": "fence-viewer", "model3d": "gm-viewer", "magnetics": "geo-panel", "kriging": "geo-panel",
         "levelling": None, "gravity": None, "ert": "ert-viewer", "radiometrics": None, "seismic": "seis-viewer",
-        "em": "em-viewer", "em1d": "em1d-viewer", "aem": "em1d-viewer", "lidar": "pc-viewer", "layout": "layout-composer", "history": "layer-props",
+        "em": "em-viewer", "em1d": "em1d-viewer", "lci": "em1d-viewer", "aem": "em1d-viewer", "lidar": "pc-viewer", "layout": "layout-composer", "history": "layer-props",
     }
     steps = page.locator("[data-testid^='tour-step-']")
     assert steps.count() == len(expects)

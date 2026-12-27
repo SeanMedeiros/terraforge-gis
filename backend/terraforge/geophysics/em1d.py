@@ -56,7 +56,7 @@ def geometric_layers(first: float, depth: float, n: int) -> Layers:
         return Layers(np.full(m, first))
     from scipy.optimize import brentq
 
-    g = lambda q: first * (q ** m - 1) / (q - 1) - depth  # noqa: E731
+    g = lambda q: first * (q ** m - 1) / (q - 1) - depth
     q = brentq(g, 1 + 1e-9, 10.0) if first * m < depth else brentq(g, 1e-3, 1 - 1e-9)
     return Layers(first * q ** np.arange(m))
 
@@ -271,5 +271,126 @@ def invert_sounding(sim, dobs: np.ndarray, std: np.ndarray, layers: Layers, sigm
     return SoundingResult(np.exp(m), pred, chi2, len(hist), warn)
 
 
-__all__ = ["FdemChannel", "Layers", "SoundingResult", "TdemGeometry", "check_waveform", "fdem_simulation", "geometric_layers", "halfspace_start",
-           "invert_sounding", "polygon_area", "regular_polygon", "square_vertices", "tdem_data_sign", "tdem_simulation"]
+@dataclass
+class LineResult:
+    sigma: np.ndarray  # (n_soundings, n_layers) S/m
+    predicted: list[np.ndarray]
+    chi2: np.ndarray  # per sounding
+    chi2_total: float
+    iterations: int
+    lateral_alpha: float
+    warnings: list[str] = field(default_factory=list)
+
+
+def line_mesh(distance: np.ndarray, layers: Layers):
+    """2-D regularisation mesh of a line: x = soundings (cell centres at their distances), y = layers.
+
+    Cell i + j·n holds layer j of sounding i (SimPEG's x-fastest order)."""
+    import discretize
+
+    d = np.asarray(distance, float)
+    if d.size < 2 or np.any(np.diff(d) <= 0):
+        raise EMError("Line soundings need strictly increasing distances")
+    faces = np.r_[d[0] - (d[1] - d[0]) / 2, (d[:-1] + d[1:]) / 2, d[-1] + (d[-1] - d[-2]) / 2]
+    hz = np.r_[layers.thicknesses, layers.thicknesses[-1]]
+    return discretize.TensorMesh([np.diff(faces), hz], origin=[faces[0], 0.0])
+
+
+def invert_line(sims: list, dobs: list[np.ndarray], std: list[np.ndarray], layers: Layers, distance: np.ndarray, sigma0: float, *,
+                lateral: float = 1.0, max_iter: int = 40, alpha_s: float = 1e-3, chifact: float = 1.0) -> LineResult:
+    """Laterally constrained inversion (LCI) of the soundings of one line segment.
+
+    The idea of Auken & Christiansen (2004) and Auken et al. (2005) — every 1-D data set and model of a profile
+    inverted as one system, neighbouring models tied by lateral constraints — here with the same smooth many-layer
+    models as the independent inversion (not a few layers with sharp interfaces).
+
+    All soundings are inverted together: one data misfit over every sounding (SimPEG MetaSimulation of the 1-D
+    simulations) and one smoothness regularisation on the line's 2-D (distance × layer) mesh — the vertical term is the
+    same as in the independent inversion; the lateral term penalises the change of ln σ of the same layer between
+    neighbouring soundings, divided by their distance. ``lateral`` scales it so that 1 makes a change of ln σ between
+    neighbouring soundings (at the median spacing) cost as much as the same change between neighbouring layers (at the
+    median thickness): α_x = lateral · (median spacing / median thickness)². lateral → 0 gives back independent
+    inversions with a common β; the stopping rule is the total misfit (χ² = 1 over the whole segment).
+    """
+    import contextlib
+    import io
+
+    from simpeg import data as sdata
+    from simpeg import data_misfit, directives, inverse_problem, inversion, maps, optimization, regularization
+    from simpeg.meta import MetaSimulation
+
+    n, m_ = len(sims), layers.n
+    if n < 2:
+        raise EMError("A laterally constrained inversion needs at least 2 soundings")
+    mesh = line_mesh(distance, layers)
+    oks = [np.isfinite(d) & np.isfinite(s) & (s > 0) for d, s in zip(dobs, std)]
+    if any(o.sum() < 3 for o in oks):
+        raise EMError("A sounding has fewer than 3 usable data")
+    n_ok = int(sum(o.sum() for o in oks))
+    n_all = int(sum(len(o) for o in oks))
+    spacing = float(np.median(np.diff(np.asarray(distance, float))))
+    alpha_x = float(lateral) * (spacing / float(np.median(np.r_[layers.thicknesses]))) ** 2 if layers.thicknesses.size else float(lateral)
+    with warnings.catch_warnings(), contextlib.redirect_stdout(io.StringIO()):
+        warnings.simplefilter("ignore")
+        maps_ = [maps.Projection(n * m_, np.arange(m_) * n + i) for i in range(n)]
+        meta = MetaSimulation(sims, maps_)
+        d_all = np.concatenate([np.where(o, d, 0.0) for d, o in zip(dobs, oks)])
+        s_all = np.concatenate([np.where(o, s, 1e30) for s, o in zip(std, oks)])
+        dat = sdata.Data(meta.survey, dobs=d_all, standard_deviation=s_all)
+        dmis = data_misfit.L2DataMisfit(data=dat, simulation=meta)
+        m0 = np.full(n * m_, np.log(sigma0))
+        reg = regularization.WeightedLeastSquares(mesh, alpha_s=alpha_s, alpha_x=alpha_x, alpha_y=1.0, reference_model=m0)
+        opt = optimization.InexactGaussNewton(maxIter=max_iter, cg_maxiter=60)
+        opt.tolF, opt.tolX = 1e-8, 1e-8
+        prob = inverse_problem.BaseInvProblem(dmis, reg, opt)
+        hist = []
+
+        class _Track(directives.InversionDirective):
+            def endIter(self):
+                hist.append(float(self.invProb.phi_d) / n_ok)
+
+        dirs = [directives.BetaEstimate_ByEig(beta0_ratio=1.0, random_seed=1), directives.BetaSchedule(coolingFactor=2, coolingRate=1),
+                directives.TargetMisfit(chifact=chifact * n_ok / n_all), _Track()]
+        m = inversion.BaseInversion(prob, directiveList=dirs).run(m0)
+        preds = [s.dpred(mp * m) for s, mp in zip(sims, maps_)]
+    chi = np.array([float(np.mean(((p - d)[o] / s[o]) ** 2)) for p, d, s, o in zip(preds, dobs, std, oks)])
+    total = float(sum(np.sum(((p - d)[o] / s[o]) ** 2) for p, d, s, o in zip(preds, dobs, std, oks)) / n_ok)
+    warn = []
+    if total > 2 * chifact:
+        warn.append(f"Line χ² {total:.2f}")
+    sig = np.exp(m.reshape(m_, n).T)  # (soundings, layers)
+    return LineResult(sig, preds, chi, total, len(hist), alpha_x, warn)
+
+
+def line_segments(distance: np.ndarray, gap_factor: float = 3.0) -> list[np.ndarray]:
+    """Indices (in distance order) of runs of soundings without a gap longer than gap_factor × the median spacing."""
+    d = np.asarray(distance, float)
+    order = np.argsort(d, kind="stable")
+    if d.size < 2:
+        return [order]
+    gaps = np.diff(d[order])
+    med = float(np.median(gaps[gaps > 0])) if np.any(gaps > 0) else 0.0
+    cut = np.where((gaps > gap_factor * med) | (gaps <= 0))[0] if med > 0 else np.array([], int)
+    return [seg for seg in np.split(order, cut + 1) if seg.size]
+
+
+__all__ = [
+    "FdemChannel",
+    "Layers",
+    "LineResult",
+    "SoundingResult",
+    "TdemGeometry",
+    "check_waveform",
+    "fdem_simulation",
+    "geometric_layers",
+    "halfspace_start",
+    "invert_line",
+    "invert_sounding",
+    "line_mesh",
+    "line_segments",
+    "polygon_area",
+    "regular_polygon",
+    "square_vertices",
+    "tdem_data_sign",
+    "tdem_simulation",
+]

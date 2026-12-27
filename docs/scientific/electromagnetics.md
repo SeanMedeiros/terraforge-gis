@@ -201,9 +201,41 @@ At fixed t, the response is not monotonic in σ: it has an early-time and a late
     2; median ratio to the true model: cover σ 1.07, bedrock σ 0.98. The same data inverted as a central loop on
     the ground with a step-off — ignoring the height, the offset and the waveform — are fitted as well (1-D
     equivalence) but give a cover about 15 times too resistive: the geometry is not optional.
+- **Laterally constrained inversion (LCI).** Optional (*Soundings: laterally constrained*). The soundings of each
+  line are inverted together, as in the LCI of Auken & Christiansen (2004) and Auken et al. (2005), but with the
+  same smooth many-layer models (not a few layers with sharp interfaces):
+  - one data misfit over all the soundings of a segment (SimPEG `MetaSimulation` of the 1-D simulations);
+  - one regularisation on the segment's distance × layer mesh: the vertical smoothness of the independent
+    inversion, plus a lateral term on the change of ln σ of each layer between neighbouring soundings, divided by
+    their distance;
+  - weight: α_x = *lateral* × (median spacing / median layer thickness)²; 1 (default) makes a change of ln σ
+    between neighbouring soundings cost as much as between neighbouring layers;
+  - the inversion stops when the misfit of the whole segment reaches χ² = 1 — single soundings may fit worse or
+    better;
+  - a gap longer than 3× (*gap factor*) the median spacing starts a new segment; segments are cut at 300 soundings;
+    a segment of one sounding is inverted alone; the starting and reference model is the median of the soundings'
+    starting conductivities.
+  - **Lateral weight in practice.** On the test line, weights 0.3–3 give nearly the same model. Because the misfit
+    target is fixed, a much larger weight lowers β, which also loosens the vertical smoothing: weights 10–30 gave
+    models rougher in both directions. Keep it near 1 unless there is a reason.
+- **Validation of the LCI** (`tests/test_lci.py`):
+  - derivatives of the stacked simulation: Jvec = finite differences (relative 1e-6), Jtvec its adjoint (1e-10);
+  - synthetic line of 12 central-loop soundings (30 Ω·m cover, 20–60 m thick, over 300 Ω·m; 8 % noise, errors 8 %):
+    χ² 0.8–1.2; ln σ error to the true model 0.46 against 0.50 for independent soundings, and lateral roughness
+    (mean |Δ ln σ| between neighbours) 0.07 against 0.27;
+  - TDEM sample (25 soundings): one segment, χ² 0.7–1.3; ln σ error 0.236 against 0.253, roughness 0.106 against
+    0.121;
+  - **a sharp lateral change is smoothed away.** In the demo the sounding over the narrow conductive fault zone
+    (T15, 2.8 km) is pulled towards its neighbours: χ² 11.8 (3.7 with weight 0.1), while the rest of the line is
+    fitted to about 0.4 so that the whole line reaches χ² 1. The operation warns about every sounding with χ² > 2;
+    compare with the independent models before interpreting such a place;
+  - on the airborne sample (25 soundings, every second): cover ×1.04, bedrock ×0.95, χ² 0.65, about 3 minutes
+    (checked by hand, not in the test suite).
 - **Limitations:**
-  - 1-D: lateral changes and 3-D bodies give artefacts;
-  - soundings are inverted independently (no lateral constraints);
+  - 1-D: lateral changes and 3-D bodies give artefacts; the LCI ties neighbours together, it does not model 2-D or
+    3-D effects;
+  - LCI: smooth models only (no few-layer sharp-interface parametrisation, no constraints on interface depths), no
+    spatially constrained inversion across lines, no model uncertainty;
   - smooth models spread interfaces over several layers;
   - susceptibility is fixed, not inverted; IP and superparamagnetic effects are not modelled;
   - TDEM: the loop is level (no pitch or roll), the receiver is not tilted, the cross-line offset is constant; the
@@ -221,6 +253,11 @@ At fixed t, the response is not monotonic in σ: it has an early-time and a late
 - SVG export.
 
 ## References
+
+- Auken, E. and Christiansen, A. V. (2004). Layered and laterally constrained 2D inversion of resistivity data.
+  *Geophysics* 69(3).
+- Auken, E., Christiansen, A. V., Jacobsen, B. H., Foged, N. and Sørensen, K. I. (2005). Piecewise 1D laterally
+  constrained inversion of resistivity data. *Geophysical Prospecting* 53, 497–506.
 
 - Ward, S.H. & Hohmann, G.W. (1988). Electromagnetic theory for geophysical applications. In Nabighian (ed.), *Electromagnetic Methods in Applied Geophysics*, Vol. 1, SEG, 131–311.
 - McNeill, J.D. (1980). *Electromagnetic terrain conductivity measurement at low induction numbers*. Geonics Technical Note TN-6.

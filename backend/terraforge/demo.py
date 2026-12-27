@@ -306,6 +306,7 @@ def build_demo(c, samples: Path, progress: Callable[[int, int, str], None] | Non
     }).raise_for_status()
     rho_id = job("em.tdem_apparent_resistivity", {"survey": tdem_ds["id"]}, {"method": "halfspace", "output_name": "TDEM ρa — half-space (synthetic)"})
     em1d_id = job("em.invert_1d", {"survey": tdem_ds["id"]}, {"output_name": "TDEM soundings A–A′ — 1-D models (synthetic)"})
+    lci_id = job("em.invert_1d", {"survey": tdem_ds["id"]}, {"mode": "lci", "output_name": "TDEM soundings A–A′ — LCI models (synthetic)"})
     # airborne TDEM line (generic helicopter-style system: polygonal loop at a height, offset receiver, trapezoidal waveform)
     asys = json.loads((samples / "synthetic_aem_system.json").read_text())
     aem_ds = imp(upload(samples / "synthetic_aem_line_utm23s.csv"), name="Airborne TDEM line L1010 (synthetic)", x_field="X", y_field="Y", assign_crs="EPSG:31983")
@@ -317,7 +318,7 @@ def build_demo(c, samples: Path, progress: Callable[[int, int, str], None] | Non
                "tdem_sign": asys["tdem_sign"], "height_field": asys["height_field"], "waveform": asys["waveform"], "station_field": "FID"},
     }).raise_for_status()
     aem1d_id = job("em.invert_1d", {"survey": aem_ds["id"]}, {"stride": 2, "floor": 0.001, "output_name": "Airborne TDEM L1010 — 1-D models (synthetic)"})
-    log(f"EM: FDEM σa {sig_id} (grid {sig_grid}), TDEM ρa {rho_id}, 1-D models {em1d_id}, airborne 1-D models {aem1d_id}")
+    log(f"EM: FDEM σa {sig_id} (grid {sig_grid}), TDEM ρa {rho_id}, 1-D models {em1d_id}, LCI {lci_id}, airborne 1-D models {aem1d_id}")
 
     step('Lidar: ground classification, DTM, height above ground')
     # Lidar tile (SYNTHETIC, delivered unclassified): import, ground classification, DTM and height above ground
