@@ -1,5 +1,26 @@
 # Drillholes: conventions, desurveying, validation
 
+<!-- docs-header -->
+[Documentation](../README.md) › [Scientific reference](README.md)
+
+> Drillhole tables and conventions, minimum-curvature desurvey, interval validation, downhole logs, editing after import and compositing.
+<!-- /docs-header -->
+
+<!-- toc -->
+**Contents**
+
+- [Input tables](#input-tables)
+- [Conventions (explicit, recorded, never guessed)](#conventions-explicit-recorded-never-guessed)
+- [Minimum-curvature desurvey](#minimum-curvature-desurvey)
+- [Interval validation](#interval-validation)
+- [Derived map layers](#derived-map-layers)
+- [Downhole logs (LAS 1.2 / 2.0 / 3.0, DLIS)](#downhole-logs-las-12--20--30-dlis)
+- [Editing after import](#editing-after-import)
+- [Compositing (borehole.composite)](#compositing-boreholecomposite)
+- [Limitations](#limitations)
+- [Sample data](#sample-data)
+<!-- /toc -->
+
 Implementation:
 - `backend/terraforge/geology/drillholes.py` (mathematics)
 - `backend/terraforge/services/boreholes.py` (import)

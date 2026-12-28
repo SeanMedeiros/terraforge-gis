@@ -1,5 +1,40 @@
 # User manual
 
+<!-- docs-header -->
+[Documentation](README.md) › User guide
+
+> Task-by-task guide to the application: projects, data, the map, editing, processing, export and every geology and geophysics workspace.
+<!-- /docs-header -->
+
+<!-- toc -->
+**Contents**
+
+- [1. Projects](#1-projects)
+- [2. Adding data](#2-adding-data)
+- [3. Navigating](#3-navigating)
+- [4. Layers](#4-layers)
+- [5. Inspecting](#5-inspecting)
+- [6. Editing vector layers](#6-editing-vector-layers)
+- [7. Processing](#7-processing)
+- [8. Exporting](#8-exporting)
+- [9. Coordinate transformation tool](#9-coordinate-transformation-tool)
+- [10. Geological mapping](#10-geological-mapping)
+- [11. Structural analysis](#11-structural-analysis)
+- [12. Map layouts](#12-map-layouts)
+- [13. Drillholes](#13-drillholes)
+- [14. Geological cross-sections](#14-geological-cross-sections)
+- [15. Magnetics](#15-magnetics)
+- [16. Gravity](#16-gravity)
+- [17. Resistivity and IP](#17-resistivity-and-ip)
+- [18. Radiometrics](#18-radiometrics)
+- [19. Seismic (SEG-Y)](#19-seismic-seg-y)
+- [20. Electromagnetics (FDEM / TDEM)](#20-electromagnetics-fdem--tdem)
+- [21. 3-D geological model](#21-3-d-geological-model)
+- [22. Point clouds (LAS/LAZ)](#22-point-clouds-laslaz)
+- [23. Raster tools](#23-raster-tools)
+- [24. Accounts, sharing and the audit log (multi-user servers)](#24-accounts-sharing-and-the-audit-log-multi-user-servers)
+<!-- /toc -->
+
 ## 1. Projects
 
 - **Start screen**:
@@ -7,12 +42,14 @@
   - Open an existing one.
   - Open a `.tfproj.json` file.
   - **Demo project**: build it (the first time) or open it. The demo is built from **synthetic** sample data by the
-    server, running every import and processing step for real, so it takes a few minutes; a progress bar shows the
+    server, running every import and processing step for real, so it takes about 5–10 minutes; a progress bar shows the
     current stage. **Rebuild** deletes the existing demo project and builds it again.
-- **Demo tour** (opens with the demo project; **Help ▸ Demo tour** reopens it): 21 steps, each with a short
+- **Demo tour** (opens with the demo project; **Help ▸ Demo tour** reopens it): 24 steps, each with a short
   explanation and a **Show me** button that turns on the right layers, zooms to them and opens the right panel or
-  viewer (stereonet, drillholes, variography, cross-section, 3-D model, magnetics and kriging, levelling, gravity,
-  resistivity/IP, radiometrics, seismic, electromagnetics, lidar, map layout, provenance). A step whose data are not in
+  viewer: the geological map, stereonet, drillholes, variography, declustering, indicator kriging, co-kriging,
+  cross-section, fence diagram, 3-D model, magnetics, kriging of the magnetic grid, levelling, gravity,
+  resistivity/IP, radiometrics, seismic, electromagnetics, EM 1-D models, laterally constrained EM inversion,
+  airborne EM, lidar, map layout and processing history. A step whose data are not in
   the project (a demo built by an older version) is shown as unavailable: rebuild the demo.
 - **Project ▸ Save** (Ctrl+S) stores the layer tree, styles, view and bookmarks.
   - Changes are autosaved separately every few seconds.
@@ -131,9 +168,11 @@ Open the **Processing toolbox** and pick an operation. Inputs and parameters are
 
 The **Processing history** lists every run with its parameters, software and library versions, warnings and errors. *Layer properties ▸ Provenance* shows the full lineage of a dataset and exports it as JSON.
 
-Available operations:
-- Hillshade, slope, aspect: see `docs/scientific/terrain-derivatives.md`.
-- Raster and vector reprojection.
+The toolbox groups its 55 operations by category (terrain, raster tools, drillholes and block models, 3-D modelling,
+magnetics and potential fields, levelling, gravity, resistivity/IP, electromagnetics, radiometrics, seismic, point
+clouds, reprojection). Each operation's inputs, parameters, references and limitations are listed in the
+[processing operations reference](processing-operations.md); the method and its validation are in the
+[scientific reference](scientific/README.md).
 
 ## 8. Exporting
 

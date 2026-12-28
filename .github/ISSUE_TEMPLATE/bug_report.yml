@@ -1,0 +1,47 @@
+name: Bug report
+description: Something does not work as documented (crash, error, wrong display, failed import).
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for the report. For a **wrong scientific result**, use the *Scientific result* template instead.
+        **Security problems must not be reported here** — see SECURITY.md.
+  - type: input
+    id: version
+    attributes:
+      label: TerraForge GIS version
+      description: Help ▸ About TerraForge GIS, or /api/system/health.
+      placeholder: "0.57.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: Installation
+      options: [Desktop (Windows), Desktop (macOS), Desktop (Linux), Docker Compose, Native, Other]
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead. Include error messages and screenshots.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Ideally with the sample data or a small synthetic file attached.
+      placeholder: |
+        1. Open the demo project
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Server log lines, or the processing history of the run exported as JSON.
+      render: text

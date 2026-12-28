@@ -1,5 +1,28 @@
 # Geological cross-sections
 
+<!-- docs-header -->
+[Documentation](../README.md) › [Scientific reference](README.md)
+
+> Geometry of geological cross-sections: section coordinates, topographic profiles, projected drillholes, apparent dips, vertical exaggeration, interpretation, ties and fence diagrams.
+<!-- /docs-header -->
+
+<!-- toc -->
+**Contents**
+
+- [Section definition](#section-definition)
+- [Section coordinates](#section-coordinates)
+- [Topographic profile](#topographic-profile)
+- [Drillholes](#drillholes)
+- [Map layers](#map-layers)
+- [Apparent dip and plunge](#apparent-dip-and-plunge)
+- [Vertical exaggeration (VE)](#vertical-exaggeration-ve)
+- [Interpretation](#interpretation)
+- [Exports](#exports)
+- [Comparing sections and ties](#comparing-sections-and-ties)
+- [Fence diagrams and sections in 3-D](#fence-diagrams-and-sections-in-3-d)
+- [References](#references)
+<!-- /toc -->
+
 Implementation: `backend/terraforge/geology/sections.py` (geometry, pure functions),
 `backend/terraforge/services/sections.py` (assembly from datasets), `frontend/src/utils/sectionGeom.ts`
 (display geometry), `frontend/src/components/Sections.tsx` (viewer and interpretation editor).

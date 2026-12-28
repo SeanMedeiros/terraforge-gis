@@ -1,5 +1,24 @@
 # Grade statistics (samples and composites)
 
+<!-- docs-header -->
+[Documentation](../README.md) › [Scientific reference](README.md)
+
+> Statistics of drillhole samples and composites: distributions, declustering, decile analysis and top-cuts, and the downhole variogram.
+<!-- /docs-header -->
+
+<!-- toc -->
+**Contents**
+
+- [Data preparation](#data-preparation)
+- [Statistics](#statistics)
+- [Declustering](#declustering)
+- [Decile analysis and top-cut (Parrish 1997)](#decile-analysis-and-top-cut-parrish-1997)
+- [Downhole experimental variogram](#downhole-experimental-variogram)
+- [Validation](#validation)
+- [Limitations](#limitations)
+- [References](#references)
+<!-- /toc -->
+
 Drillhole panel ▸ *Statistics…*, or `GET /api/datasets/{id}/boreholes/stats`. This is a read-only analysis: nothing
 is written to the database, and the result, its parameters and the software version can be exported as JSON. It
 works on any numeric field of any interval table, including composite tables.

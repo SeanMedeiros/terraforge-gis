@@ -1,29 +1,123 @@
-# Contributing
+# Contributing to TerraForge GIS
 
-1. Read `docs/architecture.md` and `CHECKLIST.md`.
-2. Backend:
-   ```bash
-   cd backend
-   pip install -e ".[dev]"
-   pytest
-   ```
-   Tests need PostgreSQL+PostGIS. Set `TERRAFORGE_TEST_DATABASE_URL`; the database is truncated.
-3. Frontend:
-   ```bash
-   cd frontend
-   npm ci
-   npm run typecheck && npm test && npm run build
-   ```
-4. E2E: start the server with the built frontend, then run `pytest e2e/test_e2e.py`.
+Thank you for considering a contribution. TerraForge GIS is scientific software: a change is complete when it is
+correct, tested against reference values, documented and honest about its limits. This guide explains how to get
+there. Everyone taking part is expected to follow the [code of conduct](CODE_OF_CONDUCT.md).
+
+## Contents
+
+- [Ways to contribute](#ways-to-contribute)
+- [Development environment](#development-environment)
+- [Running the tests](#running-the-tests)
+- [Rules for scientific code](#rules-for-scientific-code)
+- [Code style](#code-style)
+- [Documentation](#documentation)
+- [Submitting a change](#submitting-a-change)
+- [Licensing of contributions](#licensing-of-contributions)
+
+## Ways to contribute
+
+- **Report a bug** or a **wrong scientific result** with the issue templates. For a result, include the input data
+  (or a synthetic case that reproduces it), the parameters, the expected value and its source. The processing
+  history of the dataset (*Layer properties ▸ Provenance ▸ Export JSON*) gives the exact version and parameters.
+- **Propose a feature** — describe the workflow and the method, with references.
+- **Improve the documentation** — corrections, clearer explanations, worked examples.
+- **Contribute code** — fixes, new processing operations, new formats. For anything large, open an issue first so
+  that the approach can be agreed before work starts.
+- **Security problems** are never reported in public issues: see the [security policy](SECURITY.md).
+
+## Development environment
+
+Requirements: Python ≥ 3.11, Node ≥ 20, PostgreSQL 16 with PostGIS 3, and Git.
+
+```bash
+git clone https://github.com/SeanMedeiros/terraforge-gis.git
+cd terraforge-gis
+createdb terraforge && psql terraforge -c "CREATE EXTENSION postgis"
+cd backend && pip install -e ".[dev]" && alembic upgrade head && cd ..
+cd frontend && npm ci && cd ..
+python scripts/make_sample_data.py
+```
+
+Day-to-day commands (auto-reload backend, Vite dev server, migrations, demo seeding) and the repository layout are
+in the [development guide](docs/development.md); the overall design is in [architecture](docs/architecture.md).
+
+## Running the tests
+
+| Suite | Command | Notes |
+|---|---|---|
+| Backend | `cd backend && pytest` | Needs PostgreSQL + PostGIS; set `TERRAFORGE_TEST_DATABASE_URL` (the test database is truncated). About an hour for the full suite. |
+| Frontend | `cd frontend && npm run typecheck && npm test && npm run build` | |
+| Browser end-to-end | `pytest e2e/` | Needs a server on :8000 serving the built frontend; the multi-user test starts its own server (see the development guide). |
+| Documentation | `python scripts/docs.py check` | Links, anchors, page headers, tables of contents and the documentation index. |
+
+CI runs all of them on every push. A change is not ready until they pass.
 
 ## Rules for scientific code
 
-- Every processing operation subclasses `processing.base.Operation` and declares inputs, a Pydantic `Params` model, `validate()` warnings, `references`, `limitations` and a `version`.
-- Tests must check **numerical results** against analytic or published reference values with explicit tolerances, not only that the code runs.
-- Never overwrite inputs. Never replace an algorithm with an approximation silently. Bump `version` when results can change.
-- Synthetic test data must be labelled as synthetic.
-- Do not present unimplemented features as working. Disable the UI control and explain why.
+These rules exist because a GIS for geoscience is used to make decisions. They apply to every contribution.
 
-## Licensing
+1. **Never fabricate.** No invented results, interpretations, measurements or references. A reference is cited only
+   after it has been checked.
+2. **Test numbers, not code paths.** Every method is tested against analytic solutions, published reference values
+   or independent software, with explicit tolerances. A test that only checks that code runs is not enough.
+3. **Never guess.** A missing CRS, unit, sign or orientation convention is an error with an explanation, not a
+   default. Record every user choice in the provenance of the result.
+4. **Never overwrite raw data.** Processing writes new datasets; the original files keep their checksums.
+5. **Never approximate silently.** If an algorithm is simplified, say so in its `limitations`; if results can
+   change, increase the operation's `version`.
+6. **Label synthetic data.** Test and sample data are synthetic and say so (`data_origin = SYNTHETIC`, file names,
+   on-screen notices); they are generated by a script that is committed with them.
+7. **Do not present unimplemented features as working.** Disable the control and explain why.
 
-Contributions are accepted under the Apache License 2.0 (inbound = outbound, Apache-2.0 §5). New dependencies must be added to `scripts/license_report.py` and the report regenerated.
+### Adding a processing operation
+
+1. Subclass `processing.base.Operation` and register it in `processing/registry.py`.
+2. Declare the inputs, a Pydantic parameter model with a `description` for **every** field (it becomes the form in
+   the toolbox), `validate()` warnings, `references`, `limitations` and a `version`.
+3. Add numerical reference tests.
+4. Document the method in `docs/scientific/` (implementation, conventions, method, validation, limitations,
+   references) and regenerate the operations reference with `python scripts/docs.py operations`. A test fails if
+   that page is out of date or a parameter has no description.
+5. Where it fits, add the workflow to the demo project (`backend/terraforge/demo.py`) and its guided tour.
+
+## Code style
+
+- **Python**: formatted and linted with `ruff` (configuration in `backend/pyproject.toml`); type hints on public
+  functions; pure numerical functions kept free of database access so they can be tested in isolation.
+- **TypeScript/React**: strict TypeScript; pure logic in `frontend/src/utils/` with Vitest tests; components use
+  `data-testid` attributes for the browser tests.
+- **Commits**: one logical change per commit, with a message that says what changed and why. Mention the issue it
+  addresses.
+
+## Documentation
+
+Documentation lives in `docs/` and is part of every change: a feature without its documentation is not complete.
+
+- **Language**: English, plain and precise. Prefer short sentences and concrete numbers; state units.
+- **Page standard**: every page in `docs/` starts with its title, then a header block with the breadcrumb and a
+  one-line summary between `<!-- docs-header -->` markers, and pages longer than 120 lines carry a table of
+  contents between `<!-- toc -->` markers (`python scripts/docs.py toc` fills it in). New pages are listed in
+  `docs/README.md`.
+- **Scientific pages** follow the order: implementation, conventions, method, validation, limitations,
+  references.
+- **Generated pages** (`docs/processing-operations.md`, `docs/dependency-licenses.md`, `CHANGELOG.md`) are edited
+  through their generators, never by hand.
+- **Release notes**: one file per release in `docs/releases/`; then `python scripts/docs.py changelog`.
+- Run `python scripts/docs.py check` before pushing.
+
+## Submitting a change
+
+1. Fork the repository and create a branch from `main`.
+2. Make the change with its tests and documentation.
+3. Run the test suites and the documentation check.
+4. Open a pull request and fill in the template: what changed, how it was validated, and what it does not do.
+5. A maintainer reviews it. Scientific changes are reviewed for correctness against their references as well as
+   for code quality.
+
+## Licensing of contributions
+
+TerraForge GIS is licensed under the [Apache License 2.0](LICENSE). Contributions are accepted under the same
+licence (inbound = outbound, Apache-2.0 §5). A new dependency must have a licence compatible with Apache-2.0: add it
+to `scripts/license_report.py` if needed, regenerate `docs/dependency-licenses.md`, and explain any obligation in
+[licensing](docs/licensing.md).

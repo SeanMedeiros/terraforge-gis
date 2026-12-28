@@ -147,16 +147,18 @@ class PointSigmaIn(BaseModel):
 
 
 class OrientationSigmaIn(BaseModel):
-    source: str = Field("*", max_length=255)
+    source: str = Field("*", max_length=255, description="Source class (see the model's sources) or * for all others")
     sigma_deg: float = Field(..., ge=0, le=45, description="Standard deviation of each tangent component of the pole (≈ dip SD)")
 
 
 class UncertaintyParams(BaseModel):
-    name: str = Field("", max_length=200)
-    n_realizations: int = Field(30, ge=5, le=200)
+    name: str = Field("", max_length=200, description="Name of the uncertainty result (default: from the model)")
+    n_realizations: int = Field(30, ge=5, le=200, description="Number of Monte Carlo realisations")
     seed: int | None = Field(None, ge=0, le=2**31 - 1, description="Random seed (recorded; empty = new random seed)")
-    points: list[PointSigmaIn] = Field(default_factory=lambda: [PointSigmaIn(source="*", sigma_z=10.0)], max_length=50)
-    orientations: list[OrientationSigmaIn] = Field(default_factory=lambda: [OrientationSigmaIn(source="*", sigma_deg=5.0)], max_length=50)
+    points: list[PointSigmaIn] = Field(default_factory=lambda: [PointSigmaIn(source="*", sigma_z=10.0)], max_length=50,
+                                       description="Position uncertainty of the contact points, per source")
+    orientations: list[OrientationSigmaIn] = Field(default_factory=lambda: [OrientationSigmaIn(source="*", sigma_deg=5.0)], max_length=50,
+                                                   description="Angular uncertainty of the orientations, per source")
 
 
 def source_classes(p_src: list[str], o_src: list[str]) -> dict:

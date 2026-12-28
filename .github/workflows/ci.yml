@@ -57,6 +57,19 @@ jobs:
       - run: npx vitest run
       - run: npm run build
 
+  docs:
+    name: Documentation (links, anchors, page standard)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: python scripts/docs.py check
+
   e2e:
     name: Browser end-to-end
     runs-on: ubuntu-24.04

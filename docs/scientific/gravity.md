@@ -1,5 +1,22 @@
 # Gravity: drift, reductions and terrain correction
 
+<!-- docs-header -->
+[Documentation](../README.md) › [Scientific reference](README.md)
+
+> Gravity survey reduction: drift and base ties, Earth tide, normal gravity, free-air, Bouguer and terrain corrections, with their validation.
+<!-- /docs-header -->
+
+<!-- toc -->
+**Contents**
+
+- [Survey registration](#survey-registration)
+- [Drift correction and base tie](#drift-correction-and-base-tie)
+- [Reductions](#reductions)
+- [Validation](#validation)
+- [Limitations](#limitations)
+- [References](#references)
+<!-- /toc -->
+
 Implementation:
 - `backend/terraforge/geophysics/gravity.py` (pure functions);
 - the `gravity.reduce` operation in `backend/terraforge/processing/geophysics.py`.

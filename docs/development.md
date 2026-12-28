@@ -1,5 +1,11 @@
 # Development
 
+<!-- docs-header -->
+[Documentation](README.md) › Developer reference
+
+> Setting up a development environment, the repository layout, and how to add a processing operation.
+<!-- /docs-header -->
+
 - Backend with auto-reload:
   ```bash
   uvicorn --app-dir backend terraforge.main:app --reload --port 8000
@@ -49,6 +55,21 @@ docs/                 documentation
 ## Adding a processing operation
 
 1. Subclass `Operation` in `backend/terraforge/processing/` and register it in `registry.py`.
-2. Its `Params` model becomes the UI form automatically: Field descriptions become labels, and enums become selects.
+2. Its `Params` model becomes the toolbox form automatically: each field is labelled "title — description", enums
+   become selects and booleans checkboxes. Give **every** field a `description`; a test fails otherwise.
 3. Add numerical reference tests.
-4. Document the method in `docs/scientific/`.
+4. Document the method in `docs/scientific/`, then regenerate the operations reference:
+   `python scripts/docs.py operations` (a test fails if it is out of date).
+
+## Documentation tooling
+
+`scripts/docs.py`:
+
+| Command | Does |
+|---|---|
+| `python scripts/docs.py check` | Verifies links, anchors, page headers, tables of contents and the index (`docs/README.md`); run in CI |
+| `python scripts/docs.py toc` | Regenerates the tables of contents between `<!-- toc -->` markers |
+| `python scripts/docs.py operations` | Regenerates `docs/processing-operations.md` from the processing registry |
+| `python scripts/docs.py changelog` | Regenerates `CHANGELOG.md` from `docs/releases/` and the git tags |
+
+The page standard and the writing rules are in [CONTRIBUTING.md](../CONTRIBUTING.md#documentation).

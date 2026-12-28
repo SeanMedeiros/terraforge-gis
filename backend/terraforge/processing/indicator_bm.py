@@ -32,20 +32,20 @@ SAME_DATA = ("table", "field", "domain_table", "domain_field", "domain_value", "
 
 
 class IKParams(BaseModel):
-    name: str = Field(..., min_length=1, max_length=255)
+    name: str = Field(..., min_length=1, max_length=255, description="Name of the output block model")
     variogram_ids: list[str] = Field(..., min_length=1, max_length=30,
                                      description="One indicator variogram per threshold (MIK), or one for all (median IK)")
     thresholds: list[float] | None = Field(None, max_length=30, description="Cut-offs t_1 < … < t_K; default: the "
                                            "thresholds of the indicator variograms (one per threshold)")
-    block_size: list[float] = Field(..., min_length=3, max_length=3)
-    extent: list[float] | None = Field(None, min_length=6, max_length=6)
-    padding: float = Field(0.0, ge=0)
-    units: list[int] | None = None
+    block_size: list[float] = Field(..., min_length=3, max_length=3, description="Block size along x, y, z (m)")
+    extent: list[float] | None = Field(None, min_length=6, max_length=6, description="xmin xmax ymin ymax zmin zmax; default: data extent + padding")
+    padding: float = Field(0.0, ge=0, description="Added around the data extent when no extent is given (m)")
+    units: list[int] | None = Field(None, description="Geological-model unit ids the blocks must lie in (needs a model input)")
     method: Literal["ok", "sk"] = Field("ok", description="Ordinary, or simple with the global (declustered) proportions")
     decluster: bool = Field(False, description="Cell-declustering weights for the global proportions and class means")
-    decluster_cell: float | None = Field(None, gt=0)
-    search: SearchIn = SearchIn()
-    discretisation: list[int] = Field([3, 3, 2], min_length=3, max_length=3)
+    decluster_cell: float | None = Field(None, gt=0, description="Declustering cell size (m); empty: searched for the minimum mean")
+    search: SearchIn = Field(SearchIn(), description="Search neighbourhood: ellipsoid (default: the variogram ranges and rotation) and sample limits per block, hole and octant")
+    discretisation: list[int] = Field([3, 3, 2], min_length=3, max_length=3, description="Points per block along x, y, z for block averages")
 
     @model_validator(mode="after")
     def _check(self):

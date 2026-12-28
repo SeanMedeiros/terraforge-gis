@@ -1,5 +1,24 @@
 # Electromagnetics (FDEM and TDEM point surveys)
 
+<!-- docs-header -->
+[Documentation](../README.md) › [Scientific reference](README.md)
+
+> FDEM and TDEM survey registration, half-space apparent conductivity and resistivity, and 1-D inversion of soundings — independent or laterally constrained, including airborne system geometry and waveforms.
+<!-- /docs-header -->
+
+<!-- toc -->
+**Contents**
+
+- [Scope](#scope)
+- [Registration](#registration)
+- [FDEM: horizontal coplanar half-space response](#fdem-horizontal-coplanar-half-space-response)
+- [TDEM: central-loop half-space response](#tdem-central-loop-half-space-response)
+- [1-D inversion (layered earth)](#1-d-inversion-layered-earth)
+- [Viewer](#viewer)
+- [References](#references)
+- [Synthetic samples](#synthetic-samples)
+<!-- /toc -->
+
 Implementation:
 - `backend/terraforge/geophysics/em.py`: half-space responses and apparent-value transforms (pure functions);
 - `backend/terraforge/services/geophysics.py`: registration (`method = electromagnetics`, `em` block);

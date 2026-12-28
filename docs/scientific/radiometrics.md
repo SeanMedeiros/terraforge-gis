@@ -1,5 +1,11 @@
 # Radiometrics (airborne and ground gamma-ray spectrometry)
 
+<!-- docs-header -->
+[Documentation](../README.md) › [Scientific reference](README.md)
+
+> Gamma-ray spectrometry window data: registration, per-channel QC, air absorbed dose rate, ratios and ternary images.
+<!-- /docs-header -->
+
 Implementation:
 - `backend/terraforge/geophysics/radiometrics.py`: dose rate, masked ratios, percentile stretch, ternary composite (pure functions);
 - `backend/terraforge/services/geophysics.py`: survey registration (`method = radiometrics`), per-channel QC;

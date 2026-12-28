@@ -1,5 +1,11 @@
 # Point clouds (LAS/LAZ)
 
+<!-- docs-header -->
+[Documentation](../README.md) › [Scientific reference](README.md)
+
+> Lidar point clouds (LAS/LAZ): import, low-noise detection, ground classification and the rasters derived from them.
+<!-- /docs-header -->
+
 Implementation:
 - `backend/terraforge/lidar.py`: algorithms (pure NumPy/SciPy);
 - `backend/terraforge/services/pointcloud.py`: inspection, import, statistics, preview, classified copies;

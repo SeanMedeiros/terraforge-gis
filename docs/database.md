@@ -1,5 +1,30 @@
 # Database schema
 
+<!-- docs-header -->
+[Documentation](README.md) › Developer reference
+
+> The PostgreSQL/PostGIS schema, table by table, with the Alembic migration that introduced each part.
+<!-- /docs-header -->
+
+<!-- toc -->
+**Contents**
+
+- [projects](#projects)
+- [datasets](#datasets)
+- [features](#features)
+- [feature_edits (append-only audit log)](#feature_edits-append-only-audit-log)
+- [processing_runs (provenance + job queue)](#processing_runs-provenance--job-queue)
+- [geo_schemas (migration 0002)](#geo_schemas-migration-0002)
+- [Drillholes (migration 0003)](#drillholes-migration-0003)
+- [Geophysical surveys (no migration)](#geophysical-surveys-no-migration)
+- [sections (migration 0005)](#sections-migration-0005)
+- [Migration 0004](#migration-0004)
+- [Accounts, sessions, membership and audit (migration 0006)](#accounts-sessions-membership-and-audit-migration-0006)
+- [Downhole logs and drillhole edits (migrations 0008, 0009)](#downhole-logs-and-drillhole-edits-migrations-0008-0009)
+- [Dataset kinds (migration 0010)](#dataset-kinds-migration-0010)
+- [Variogram models (migration 0011)](#variogram-models-migration-0011)
+<!-- /toc -->
+
 Managed by Alembic (`backend/alembic/versions`). PostgreSQL 16 + PostGIS 3.
 
 ## projects

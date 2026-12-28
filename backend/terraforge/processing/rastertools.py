@@ -118,7 +118,7 @@ def focal(arr: np.ndarray, stat: str, fp: np.ndarray, min_count: int = 1, keep_n
 
 
 class FocalParams(BaseModel):
-    band: int = Field(1, ge=1)
+    band: int = Field(1, ge=1, description="Raster band used")
     statistic: FocalStat = Field("mean", description="majority is for classes (integer values); std is the population standard deviation")
     shape: Literal["square", "circle"] = Field("square", description="circle: cells whose centre is within the radius")
     radius: int = Field(1, ge=1, le=MAX_RADIUS, description="In cells: 1 = 3 x 3 window, 2 = 5 x 5, …")
@@ -196,7 +196,7 @@ MAX_POLYGONS = 200_000
 
 
 class PolygoniseParams(BaseModel):
-    band: int = Field(1, ge=1)
+    band: int = Field(1, ge=1, description="Raster band used")
     connectivity: Literal[4, 8] = Field(4, description="4: cells joined by edges only; 8: also by corners")
     field: str = Field("value", pattern=r"^[A-Za-z_][A-Za-z0-9_]{0,30}$", description="Name of the attribute holding the cell value")
     output_name: str | None = None

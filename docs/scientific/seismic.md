@@ -1,5 +1,11 @@
 # Seismic (2-D post-stack lines, SEG-Y)
 
+<!-- docs-header -->
+[Documentation](../README.md) › [Scientific reference](README.md)
+
+> 2-D post-stack seismic lines from SEG-Y: import and georeferencing, non-destructive display processing and processed copies.
+<!-- /docs-header -->
+
 Implementation:
 - `backend/terraforge/geophysics/seismic.py`: band-pass, AGC, spectrum, Ricker wavelet (pure functions);
 - `backend/terraforge/services/seismic.py`: SEG-Y import through **segyio** (LGPL-3.0-or-later, used as an unmodified library), georeferencing, rendering;

@@ -1,5 +1,29 @@
 # Block models by kriging
 
+<!-- docs-header -->
+[Documentation](../README.md) › [Scientific reference](README.md)
+
+> Block models by kriging: ordinary and simple kriging, change of support, uniform conditioning, indicator kriging, co-kriging and collocated co-kriging.
+<!-- /docs-header -->
+
+<!-- toc -->
+**Contents**
+
+- [Inputs](#inputs)
+- [Method](#method)
+- [Checks shown with the model](#checks-shown-with-the-model)
+- [Outputs](#outputs)
+- [Validation](#validation)
+- [Change of support (global grade–tonnage)](#change-of-support-global-gradetonnage)
+- [Uniform conditioning (local change of support)](#uniform-conditioning-local-change-of-support)
+- [Indicator kriging](#indicator-kriging)
+- [Change of support of indicator distributions](#change-of-support-of-indicator-distributions)
+- [Coregionalisation and co-kriging](#coregionalisation-and-co-kriging)
+- [Collocated co-kriging](#collocated-co-kriging)
+- [Limitations](#limitations)
+- [References](#references)
+<!-- /toc -->
+
 Drillhole panel ▸ *Block model…*: operation `blockmodel.krige`. Engine: `terraforge/geology/kriging.py`.
 
 ## Inputs

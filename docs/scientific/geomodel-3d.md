@@ -1,5 +1,24 @@
 # 3-D implicit geological modelling
 
+<!-- docs-header -->
+[Documentation](../README.md) › [Scientific reference](README.md)
+
+> 3-D implicit geological modelling with GemPy: conventions, constraints taken from project data, outputs, validation and Monte Carlo uncertainty.
+<!-- /docs-header -->
+
+<!-- toc -->
+**Contents**
+
+- [Engine](#engine)
+- [Conventions](#conventions)
+- [Constraints collected from project data](#constraints-collected-from-project-data)
+- [Outputs](#outputs)
+- [Validation](#validation)
+- [Uncertainty (Monte Carlo, information entropy)](#uncertainty-monte-carlo-information-entropy)
+- [Limitations](#limitations)
+- [References](#references)
+<!-- /toc -->
+
 Implementation:
 - `backend/terraforge/geology/model3d.py`: GemPy adapter, surface extraction, exporters (no database);
 - `backend/terraforge/services/geomodel.py`: model specification and collection of constraints from project data;

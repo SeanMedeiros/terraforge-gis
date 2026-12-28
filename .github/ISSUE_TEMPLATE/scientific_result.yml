@@ -1,0 +1,48 @@
+name: Scientific result
+description: A computed result that is wrong, or inconsistent with its documented method or reference.
+labels: ["scientific", "bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Scientific correctness is the project's first priority. The more precisely the expected value and its source are
+        given, the faster a problem can be confirmed and fixed. Share only data you are allowed to share; a synthetic case
+        that reproduces the problem is ideal.
+  - type: input
+    id: version
+    attributes:
+      label: TerraForge GIS version
+      placeholder: "0.57.0"
+    validations:
+      required: true
+  - type: input
+    id: operation
+    attributes:
+      label: Operation or workflow
+      description: For example em.invert_1d, gravity.reduce, the stereonet, a cross-section.
+    validations:
+      required: true
+  - type: textarea
+    id: observed
+    attributes:
+      label: Observed result
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected result and its source
+      description: The value you expected and where it comes from (analytic solution, published reference, other software and version).
+    validations:
+      required: true
+  - type: textarea
+    id: provenance
+    attributes:
+      label: Processing history
+      description: Layer properties ▸ Provenance ▸ Export JSON for the dataset, which records the parameters and versions.
+      render: json
+  - type: textarea
+    id: data
+    attributes:
+      label: Data
+      description: Attach the input (or a synthetic case) and describe its CRS, units and conventions.

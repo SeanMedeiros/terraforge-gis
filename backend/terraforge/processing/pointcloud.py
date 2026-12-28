@@ -26,11 +26,11 @@ def _need_cloud(ds: Dataset):
 class GroundParams(BaseModel):
     remove_low_noise: bool = Field(True, description="Flag isolated low points (class 7) before filtering")
     low_noise_threshold_m: float = Field(1.0, gt=0, le=50, description="Metres below every one of the k nearest neighbours")
-    low_noise_k: int = Field(32, ge=4, le=128)
+    low_noise_k: int = Field(32, ge=4, le=128, description="Number of nearest neighbours a low point is compared with")
     cell_m: float = Field(1.0, gt=0, le=50, description="Cell of the minimum surface; about the point spacing")
     max_window_m: float = Field(33.0, gt=1, le=500, description="Larger than the largest building or non-ground object")
     slope: float = Field(0.15, ge=0, le=5, description="Maximum terrain slope (rise/run) used for the height thresholds")
-    dh0_m: float = Field(0.3, ge=0, le=10)
+    dh0_m: float = Field(0.3, ge=0, le=10, description="Initial height threshold (m): dh = dh0 + slope × window growth × cell, at most dh_max")
     dh_max_m: float = Field(3.0, gt=0, le=100, description="Upper bound of the height threshold (> largest natural terrain step)")
     keep_existing_classes: bool = Field(False, description="Only reclassify points of class 0/1; keep others as delivered")
     output_name: str | None = None
@@ -124,7 +124,7 @@ def _dir(ds: Dataset):
 class RasterParams(BaseModel):
     product: Literal["dtm", "dsm", "chm", "density", "intensity"] = Field(..., description="dtm: bare earth from ground points; dsm: highest point; "
                                                                                            "chm: dsm − dtm; density: points per m²; intensity: mean intensity")
-    resolution_m: float = Field(2.0, gt=0, le=1000)
+    resolution_m: float = Field(2.0, gt=0, le=1000, description="Cell size of the output raster (m)")
     method: Literal["tin", "idw"] = Field("tin", description="DTM interpolation of ground points")
     classes: list[int] | None = Field(None, description="Point classes used (default: dtm/chm ground [2]; dsm/density/intensity all except noise 7, 18)")
     max_gap_m: float | None = Field(None, gt=0, description="NoData farther than this from any point (default: 3 × resolution)")

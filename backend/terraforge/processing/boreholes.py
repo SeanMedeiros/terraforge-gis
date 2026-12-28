@@ -32,29 +32,31 @@ NAME = r"^[A-Za-z_][A-Za-z0-9_]{0,62}$"
 
 
 class FieldIn(BaseModel):
-    name: str = Field(..., min_length=1, max_length=128)
+    name: str = Field(..., min_length=1, max_length=128, description="Field of the sample table")
     top_cut: float | None = Field(None, gt=0, description="Cap applied to sample values before compositing")
 
 
 class CompositeParams(BaseModel):
     table: str = Field(..., description="Sample (assay) interval table")
     output_table: str = Field(..., pattern=NAME, description="Name of the new derived interval table")
-    fields: list[FieldIn] = Field(..., min_length=1, max_length=50)
-    method: Literal["length", "domain"] = "length"
+    fields: list[FieldIn] = Field(..., min_length=1, max_length=50, description="Fields to composite, each with an optional top-cut")
+    method: Literal["length", "domain"] = Field("length", description="length: fixed-length composites; domain: one composite per domain run")
     length: float = Field(2.0, gt=0, le=1000, description="Composite length (m), method=length")
-    residual: Literal["merge_short", "discard_short", "keep", "best_fit"] = "merge_short"
-    min_residual_fraction: float = Field(0.5, ge=0, le=1)
-    start: Literal["first_sample", "collar"] = "first_sample"
-    domain_table: str | None = None
-    domain_field: str | None = None
-    domain_values: list[str] | None = Field(None, max_length=500)
-    weighting: Literal["length", "length_density"] = "length"
-    density_field: str | None = None
-    default_density: float | None = Field(None, gt=0, le=25)
+    residual: Literal["merge_short", "discard_short", "keep", "best_fit"] = Field(
+        "merge_short", description="Last piece of a run shorter than the length: merge_short (added to the previous composite when shorter than "
+                                   "min_residual_fraction × length), discard_short, keep, or best_fit (equal composites of length R/n)")
+    min_residual_fraction: float = Field(0.5, ge=0, le=1, description="Fraction f of the composite length used by merge_short and discard_short")
+    start: Literal["first_sample", "collar"] = Field("first_sample", description="Fixed-length composites start at the first sample or at the collar")
+    domain_table: str | None = Field(None, description="Interval table holding the domains; composites never cross a domain boundary")
+    domain_field: str | None = Field(None, description="Categorical field of the domain table (e.g. UNIT)")
+    domain_values: list[str] | None = Field(None, max_length=500, description="Composite only these domain values (default: all)")
+    weighting: Literal["length", "length_density"] = Field("length", description="Weights: sample length, or length × density (mass)")
+    density_field: str | None = Field(None, description="Density field of the sample table (length × density weighting)")
+    default_density: float | None = Field(None, gt=0, le=25, description="Density used for samples without one (t/m³)")
     min_coverage: float = Field(0.5, ge=0, le=1, description="Minimum sampled fraction of a composite for a value")
-    unsampled: Literal["missing", "zero"] = "missing"
-    bdl: Literal["half", "dl", "zero", "missing"] = "half"
-    negative_is_bdl: bool = True
+    unsampled: Literal["missing", "zero"] = Field("missing", description="Unsampled core: missing (does not dilute) or zero grade")
+    bdl: Literal["half", "dl", "zero", "missing"] = Field("half", description="Values below detection: DL/2, DL, zero, or missing")
+    negative_is_bdl: bool = Field(True, description="Read negative numbers as below detection (−DL means <DL)")
     replace: bool = Field(False, description="Replace an existing derived table of the same name")
 
     @model_validator(mode="after")

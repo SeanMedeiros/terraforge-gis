@@ -1,5 +1,38 @@
 # HTTP API
 
+<!-- docs-header -->
+[Documentation](README.md) › Developer reference
+
+> Summary of the HTTP API by area; the complete, live OpenAPI description is served by every instance at /api/docs.
+<!-- /docs-header -->
+
+<!-- toc -->
+**Contents**
+
+- [System](#system)
+- [Authentication and authorisation](#authentication-and-authorisation)
+- [Projects](#projects)
+- [Upload, inspection and import](#upload-inspection-and-import)
+- [Datasets](#datasets)
+- [Features](#features)
+- [Tiles](#tiles)
+- [Web services (OGC, STAC)](#web-services-ogc-stac)
+- [CRS](#crs)
+- [Processing](#processing)
+- [Geology](#geology)
+- [Cartography](#cartography)
+- [Drillholes](#drillholes)
+- [Geophysics](#geophysics)
+- [Resistivity / IP](#resistivity--ip)
+- [Radiometrics](#radiometrics)
+- [Raster tools (processing operations)](#raster-tools-processing-operations)
+- [Point clouds](#point-clouds)
+- [3-D geological model](#3-d-geological-model)
+- [Electromagnetics](#electromagnetics)
+- [Seismic](#seismic)
+- [Cross-sections](#cross-sections)
+<!-- /toc -->
+
 The live, complete OpenAPI documentation is served at **`/api/docs`** (Swagger UI) and `/api/openapi.json`. Summary:
 
 ## System

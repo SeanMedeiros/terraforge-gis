@@ -1,5 +1,11 @@
 # Installation
 
+<!-- docs-header -->
+[Documentation](README.md) › Getting started
+
+> How to install TerraForge GIS — the desktop application, a Docker Compose server or a native installation — and the environment variables that configure it.
+<!-- /docs-header -->
+
 ## Option 0 — Desktop application (single user, offline)
 
 Download the installer for your system from the GitHub release or the **Desktop** workflow artifacts:

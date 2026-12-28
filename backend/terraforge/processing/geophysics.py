@@ -514,7 +514,7 @@ class _DirParams(_FFTParams):
     inclination: float | None = Field(None, ge=-90, le=90, description="Field inclination (degrees, + down). Default: registered survey value")
     declination: float | None = Field(None, ge=-180, le=180, description="Field declination (degrees, east +). Default: registered survey value")
     magnetisation_inclination: float | None = Field(None, ge=-90, le=90, description="Only for known remanence; default induced (= field)")
-    magnetisation_declination: float | None = Field(None, ge=-180, le=180)
+    magnetisation_declination: float | None = Field(None, ge=-180, le=180, description="Only for known remanence; default induced (= field)")
 
 
 def _field(r: Dataset, p) -> tuple[tuple[float, float], tuple[float, float] | None]:
@@ -585,7 +585,7 @@ class RegResParams(_FFTParams):
     method: Literal["polynomial", "upward_continuation"] = Field("polynomial", description="Regional estimate")
     order: int = Field(1, ge=0, le=3, description="Polynomial order (method = polynomial)")
     height: float | None = Field(None, gt=0, description="Continuation height for the regional (method = upward_continuation)")
-    output: Literal["residual", "regional"] = "residual"
+    output: Literal["residual", "regional"] = Field("residual", description="Grid written: the residual (data − regional) or the regional")
 
 
 class RegionalResidualOp(_GridFilterOp):
@@ -1153,7 +1153,7 @@ class ERTInvertParams(BaseModel):
     depth: float | None = Field(None, gt=0, description="Model depth below the highest electrode (m); default 1.5 × the largest median depth")
     exclude_flagged: bool = Field(True, description="Leave out data flagged by the last QC run")
     invert_ip: bool = Field(True, description="Also invert chargeability when IP data are present")
-    ip_rel_error: float = Field(0.05, gt=0, le=0.5)
+    ip_rel_error: float = Field(0.05, gt=0, le=0.5, description="Relative error of the apparent chargeability (fraction)")
     ip_floor_mv_v: float = Field(2.0, gt=0, description="IP absolute error floor (mV/V)")
     regularisation: Literal["smooth", "blocky"] = Field("smooth", description="smooth (L2) or blocky (IRLS, L1 on the gradients)")
     max_irls: int = Field(15, ge=1, le=40, description="Maximum IRLS (re-weighting) iterations for the blocky model")
@@ -1310,10 +1310,10 @@ class ERTTimeLapseParams(BaseModel):
     rel_error: float = Field(0.03, gt=0, le=0.5, description="Relative error of the baseline (and, independent, monitor) data")
     change_rel_error: float = Field(0.01, gt=0, le=0.5, description="Relative error of the shifted monitor data: the repeatability")
     floor: float | None = Field(None, gt=0, description="Absolute error floor (Ω); default 0.1 % of the median |R|")
-    max_iter: int = Field(15, ge=1, le=50)
-    cell_size: float | None = Field(None, gt=0)
-    depth: float | None = Field(None, gt=0)
-    exclude_flagged: bool = True
+    max_iter: int = Field(15, ge=1, le=50, description="Maximum Gauss-Newton iterations of each inversion")
+    cell_size: float | None = Field(None, gt=0, description="Horizontal cell size (m); default half the electrode spacing")
+    depth: float | None = Field(None, gt=0, description="Model depth below the highest electrode (m); default 1.5 × the largest median depth")
+    exclude_flagged: bool = Field(True, description="Leave out data flagged by the last QC run of either survey")
     max_electrode_shift: float = Field(0.05, gt=0, description="Electrodes of the two surveys may differ by at most this (m)")
     output_name: str | None = None
 
@@ -1432,10 +1432,10 @@ class ERTTimeLapseOp(Operation):
 class ERT3DParams(BaseModel):
     rel_error: float = Field(0.03, gt=0, le=0.5, description="Relative data error")
     floor: float | None = Field(None, gt=0, description="Absolute error floor (Ω); default 0.1 % of the median |R|")
-    max_iter: int = Field(10, ge=1, le=30)
+    max_iter: int = Field(10, ge=1, le=30, description="Maximum Gauss-Newton iterations")
     cell_size: float | None = Field(None, gt=0, description="Horizontal cell size (m); default the electrode spacing")
     depth: float | None = Field(None, gt=0, description="Model depth below the lowest electrode (m)")
-    exclude_flagged: bool = True
+    exclude_flagged: bool = Field(True, description="Leave out data flagged by the last QC run of each line")
     output_name: str | None = None
 
 

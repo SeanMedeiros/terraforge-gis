@@ -1,5 +1,25 @@
 # Structural geology: conventions, conversions, statistics, stereonets
 
+<!-- docs-header -->
+[Documentation](../README.md) › [Scientific reference](README.md)
+
+> Orientation conventions and conversions, orientation statistics (Fisher, eigen, Bingham), density contouring and stereonet projections.
+<!-- /docs-header -->
+
+<!-- toc -->
+**Contents**
+
+- [Conventions (explicit, never inferred)](#conventions-explicit-never-inferred)
+- [Derived quantities](#derived-quantities)
+- [Statistics](#statistics)
+- [Density contouring (Kamb)](#density-contouring-kamb)
+- [Bingham statistics and eigenvector confidence regions](#bingham-statistics-and-eigenvector-confidence-regions)
+- [Projections (lower hemisphere)](#projections-lower-hemisphere)
+- [Validation summary](#validation-summary)
+- [Limitations](#limitations)
+- [References](#references)
+<!-- /toc -->
+
 Implementation:
 - `backend/terraforge/geology/orientation.py` (mathematics)
 - `backend/terraforge/api/geology.py` (API)

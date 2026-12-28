@@ -41,31 +41,31 @@ FIELDS = [  # name, description
 
 class SearchIn(BaseModel):
     ranges: list[float] | None = Field(None, min_length=3, max_length=3, description="Search ellipsoid (m); default: variogram ranges")
-    azimuth: float | None = None
-    dip: float | None = None
-    rake: float | None = None
-    min_samples: int = Field(4, ge=1, le=200)
-    max_samples: int = Field(24, ge=1, le=200)
-    max_per_hole: int | None = Field(4, ge=1, le=200)
+    azimuth: float | None = Field(None, description="Rotation of the ellipsoid: azimuth (degrees); default: the variogram's")
+    dip: float | None = Field(None, description="Rotation of the ellipsoid: dip (degrees); default: the variogram's")
+    rake: float | None = Field(None, description="Rotation of the ellipsoid: rake (degrees); default: the variogram's")
+    min_samples: int = Field(4, ge=1, le=200, description="Blocks with fewer samples in the ellipsoid are not estimated")
+    max_samples: int = Field(24, ge=1, le=200, description="At most this many nearest samples per block")
+    max_per_hole: int | None = Field(4, ge=1, le=200, description="At most this many samples from one drillhole (empty: no limit)")
     max_per_octant: int | None = Field(None, ge=1, le=200, description="Octant search: at most this many samples per octant")
     min_octants: int = Field(0, ge=0, le=8, description="Estimate only blocks whose samples occupy at least this many octants")
 
 
 class BlockModelParams(BaseModel):
-    name: str = Field(..., min_length=1, max_length=255)
-    variogram_id: str
-    block_size: list[float] = Field(..., min_length=3, max_length=3)
+    name: str = Field(..., min_length=1, max_length=255, description="Name of the output block model")
+    variogram_id: str = Field(..., description="Saved variogram model (version) used for kriging")
+    block_size: list[float] = Field(..., min_length=3, max_length=3, description="Block size along x, y, z (m)")
     extent: list[float] | None = Field(None, min_length=6, max_length=6, description="xmin xmax ymin ymax zmin zmax; default: data extent + padding")
     padding: float = Field(0.0, ge=0, description="Added around the data extent when no extent is given (m)")
     units: list[int] | None = Field(None, description="Geological-model unit ids the blocks must lie in (needs a model input)")
-    method: Literal["ok", "sk"] = "ok"
+    method: Literal["ok", "sk"] = Field("ok", description="ok: ordinary kriging; sk: simple kriging with a known mean")
     sk_mean: float | None = Field(None, description="Mean for simple kriging (default: the data mean, declustered when "
                                   "declustering is on)")
     decluster: bool = Field(False, description="Report the declustered mean (cell declustering) and use it for simple kriging")
     decluster_cell: float | None = Field(None, gt=0, description="Declustering cell size (m); empty: searched for the minimum mean")
-    search: SearchIn = SearchIn()
-    discretisation: list[int] = Field([3, 3, 2], min_length=3, max_length=3)
-    cross_validation: bool = True
+    search: SearchIn = Field(SearchIn(), description="Search neighbourhood: ellipsoid (default: the variogram ranges and rotation) and sample limits per block, hole and octant")
+    discretisation: list[int] = Field([3, 3, 2], min_length=3, max_length=3, description="Points per block along x, y, z for block averages")
+    cross_validation: bool = Field(True, description="Leave-one-out cross-validation at the samples, reported with the model")
 
     @model_validator(mode="after")
     def _check(self):

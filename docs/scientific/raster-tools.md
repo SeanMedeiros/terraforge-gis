@@ -1,5 +1,27 @@
 # Raster tools: calculator, clip, resample, contours, zonal and focal statistics, polygonise, mosaic, histogram matching, viewshed
 
+<!-- docs-header -->
+[Documentation](../README.md) › [Scientific reference](README.md)
+
+> The raster tools — calculator, clip, resample, contours, zonal and focal statistics, polygonise, mosaic, histogram matching and viewshed — and their validation.
+<!-- /docs-header -->
+
+<!-- toc -->
+**Contents**
+
+- [Raster calculator (raster.calculator)](#raster-calculator-rastercalculator)
+- [Clip by polygons (raster.clip)](#clip-by-polygons-rasterclip)
+- [Resample (raster.resample)](#resample-rasterresample)
+- [Contours (raster.contours)](#contours-rastercontours)
+- [Zonal statistics (raster.zonal_stats)](#zonal-statistics-rasterzonal_stats)
+- [Focal statistics (raster.focal_stats)](#focal-statistics-rasterfocal_stats)
+- [Polygonise (raster.polygonise)](#polygonise-rasterpolygonise)
+- [Mosaic (raster.mosaic)](#mosaic-rastermosaic)
+- [Histogram matching (raster.histogram_match)](#histogram-matching-rasterhistogram_match)
+- [Viewshed (raster.viewshed)](#viewshed-rasterviewshed)
+- [Validation](#validation)
+<!-- /toc -->
+
 Implementation: `backend/terraforge/processing/rasterops.py` and `rastertools.py` (focal statistics, polygonise, mosaic, histogram matching, viewshed). The operations are available from the **Processing** menu and the toolbox.
 
 Tests:

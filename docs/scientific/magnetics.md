@@ -1,5 +1,27 @@
 # Magnetics: survey QC, gridding and potential-field operators
 
+<!-- docs-header -->
+[Documentation](../README.md) › [Scientific reference](README.md)
+
+> Magnetic survey QC, gridding, wavenumber-domain operators, diurnal correction and levelling, heading and lag corrections, continuation between surfaces and IGRF-14.
+<!-- /docs-header -->
+
+<!-- toc -->
+**Contents**
+
+- [Data model and status](#data-model-and-status)
+- [Line QC](#line-qc)
+- [Gridding](#gridding)
+- [Wavenumber-domain operators](#wavenumber-domain-operators)
+- [Diurnal correction and tie-line levelling](#diurnal-correction-and-tie-line-levelling)
+- [Heading and lag corrections](#heading-and-lag-corrections)
+- [Drape-to-level continuation (equivalent sources)](#drape-to-level-continuation-equivalent-sources)
+- [Level-to-drape continuation (equivalent sources)](#level-to-drape-continuation-equivalent-sources)
+- [IGRF-14: main field and IGRF removal](#igrf-14-main-field-and-igrf-removal)
+- [Limitations](#limitations)
+- [References](#references)
+<!-- /toc -->
+
 Implementation:
 - `backend/terraforge/geophysics/survey.py` (QC, gridding);
 - `backend/terraforge/geophysics/mincurv.py` (minimum curvature);

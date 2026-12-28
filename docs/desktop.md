@@ -1,5 +1,21 @@
 # Desktop application
 
+<!-- docs-header -->
+[Documentation](README.md) › Installation and operation
+
+> How the offline desktop application works, its security model, the licences of the bundled software, and how installers are built and released.
+<!-- /docs-header -->
+
+<!-- toc -->
+**Contents**
+
+- [How it works](#how-it-works)
+- [Building](#building)
+- [Licences of the bundled software](#licences-of-the-bundled-software)
+- [Releases](#releases)
+- [Limitations](#limitations)
+<!-- /toc -->
+
 The desktop application runs the same TerraForge GIS for a single user, offline, with no server administration. It
 is a Tauri window around the web interface, plus a private database and server that live only while the window is
 open.

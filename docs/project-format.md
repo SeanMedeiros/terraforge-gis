@@ -1,5 +1,11 @@
 # Project file format (`.tfproj.json`)
 
+<!-- docs-header -->
+[Documentation](README.md) › Developer reference
+
+> The versioned project file (.tfproj.json): what it stores, what it only references, and the rules for reading it.
+<!-- /docs-header -->
+
 A JSON document. It holds **references** to datasets, never the data itself.
 
 ```jsonc

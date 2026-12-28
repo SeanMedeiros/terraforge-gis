@@ -1,0 +1,21 @@
+name: Feature request
+description: Propose a new capability or an improvement.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: workflow
+    attributes:
+      label: Workflow
+      description: What you want to do, and why the current features do not cover it. Check CHECKLIST.md first.
+    validations:
+      required: true
+  - type: textarea
+    id: method
+    attributes:
+      label: Method and references
+      description: For scientific features, the method you have in mind and its references.
+  - type: textarea
+    id: data
+    attributes:
+      label: Data and formats
+      description: The kind of data involved, its formats and typical sizes.

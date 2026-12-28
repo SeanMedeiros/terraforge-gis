@@ -266,7 +266,7 @@ class Em1DParams(BaseModel):
     susceptibility: float = Field(0.0, ge=0, le=1, description="FDEM: uniform magnetic susceptibility (SI) held fixed")
     use_inphase: bool = Field(True, description="FDEM: invert the in-phase as well as the quadrature")
     stride: int = Field(1, ge=1, description="Invert every n-th sounding")
-    max_iter: int = Field(40, ge=1, le=100)
+    max_iter: int = Field(40, ge=1, le=100, description="Maximum Gauss-Newton iterations per sounding (LCI: per segment)")
     mode: Literal["independent", "lci"] = Field("independent", description="Invert soundings one by one, or each line together with lateral constraints (LCI)")
     lateral: float = Field(1.0, gt=0, le=1000, description="LCI: weight of the lateral smoothness (1: a ln σ change between neighbouring soundings costs as much as between neighbouring layers)")
     gap_factor: float = Field(3.0, ge=1.5, le=100, description="LCI: a gap longer than this × the median spacing splits a line into separately constrained segments")

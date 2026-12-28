@@ -121,4 +121,17 @@ schema-version checks. See [docs/operations.md §6](docs/operations.md#6-backups
 
 ## Reporting a vulnerability
 
-Please report vulnerabilities privately to the maintainers (contact to be defined when the repository is published), not in public issues. We aim to acknowledge reports within 7 days.
+Please report vulnerabilities **privately**, never in a public issue:
+
+1. On GitHub, open the repository's **Security** tab and choose **Report a vulnerability**
+   ([direct link](https://github.com/SeanMedeiros/terraforge-gis/security/advisories/new)).
+2. Describe the problem, the affected version and installation type (desktop, Docker, native), and the steps or a
+   proof of concept to reproduce it.
+
+Reports are acknowledged within 7 days. A fix is prepared privately, released, and then disclosed in a security
+advisory and the release notes, crediting the reporter unless they prefer otherwise.
+
+## Supported versions
+
+Security fixes are made for the latest release only. TerraForge GIS is in beta (0.x): upgrade to the latest
+release to receive fixes.

@@ -30,16 +30,16 @@ MAX_ESTIMATED = 400_000
 
 
 class CoKParams(BaseModel):
-    name: str = Field(..., min_length=1, max_length=255)
-    coregionalisation_id: str
-    block_size: list[float] = Field(..., min_length=3, max_length=3)
-    extent: list[float] | None = Field(None, min_length=6, max_length=6)
-    padding: float = Field(0.0, ge=0)
-    units: list[int] | None = None
+    name: str = Field(..., min_length=1, max_length=255, description="Name of the output block model")
+    coregionalisation_id: str = Field(..., description="Saved linear model of coregionalisation (direct and cross variograms)")
+    block_size: list[float] = Field(..., min_length=3, max_length=3, description="Block size along x, y, z (m)")
+    extent: list[float] | None = Field(None, min_length=6, max_length=6, description="xmin xmax ymin ymax zmin zmax; default: data extent + padding")
+    padding: float = Field(0.0, ge=0, description="Added around the data extent when no extent is given (m)")
+    units: list[int] | None = Field(None, description="Geological-model unit ids the blocks must lie in (needs a model input)")
     method: Literal["ock", "sock"] = Field("ock", description="Traditional (Σλ2 = 0) or standardised ordinary co-kriging")
-    search: SearchIn = SearchIn()
+    search: SearchIn = Field(SearchIn(), description="Search neighbourhood: ellipsoid (default: the variogram ranges and rotation) and sample limits per block, hole and octant")
     secondary_max_samples: int = Field(16, ge=0, le=128, description="Secondary samples per block (same ellipsoid)")
-    discretisation: list[int] = Field([3, 3, 2], min_length=3, max_length=3)
+    discretisation: list[int] = Field([3, 3, 2], min_length=3, max_length=3, description="Points per block along x, y, z for block averages")
 
     @model_validator(mode="after")
     def _check(self):

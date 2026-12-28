@@ -1,287 +1,181 @@
-# <img src="frontend/public/logo.svg" width="48" height="48" alt="" align="top"> TerraForge GIS
+<p align="center">
+  <img src="frontend/public/logo.svg" width="96" height="96" alt="TerraForge GIS logo">
+</p>
 
-[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25308740.svg)](https://doi.org/10.5281/zenodo.25308740)
+<h1 align="center">TerraForge GIS</h1>
 
-**Open-source GIS for geology and geophysics.** A self-hosted web GIS (React + MapLibre, FastAPI + PostGIS + GDAL/PROJ) aimed at geological surveys, universities, consultancies and exploration teams.
+<p align="center">
+  <b>Open-source GIS for geology and geophysics</b><br>
+  Mapping, drillholes, geostatistics, 3-D geological modelling and geophysical processing in one self-hosted application.
+</p>
 
-> Status: **v0.57 (latest release: [v0.57.0](https://github.com/SeanMedeiros/terraforge-gis/releases/tag/v0.57.0)) — GIS core (Phase 2) with OGC/STAC web services (WFS paging, authenticated services, vector tiles, WMTS on any tile grid), geological mapping, structural geology and map layouts (Phase 3), drillholes with downhole logs and editing, and geological cross-sections with fence diagrams in 3-D (Phase 4), magnetics with diurnal correction (including a distant base station), tie-line levelling, heading and lag corrections, micro-levelling, drape-to-level and level-to-drape continuation (equivalent sources) and IGRF-14, gravity (Earth tide, ocean loading, geoid model and indirect effect, marine and airborne Bouguer), resistivity/IP, radiometrics, 2-D seismic display and electromagnetics (Phase 5), 3-D implicit geological modelling (Phase 6), lidar point clouds and raster tools (Phase 7), and production readiness (Phase 8): multi-user accounts with private projects and roles, an audit log, verified Docker Compose deployment, and checksummed backup/restore.** See [CHECKLIST.md](CHECKLIST.md) for the honest, per-feature status.
+<p align="center">
+  <a href="https://github.com/SeanMedeiros/terraforge-gis/releases/latest"><img src="https://img.shields.io/github/v/release/SeanMedeiros/terraforge-gis?label=release" alt="Latest release"></a>
+  <a href="https://github.com/SeanMedeiros/terraforge-gis/actions/workflows/ci.yml"><img src="https://github.com/SeanMedeiros/terraforge-gis/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status"></a>
+  <a href="https://doi.org/10.5281/zenodo.25308740"><img src="https://zenodo.org/badge/DOI/10.5281/zenodo.25308740.svg" alt="DOI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="License: Apache-2.0"></a>
+  <img src="https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Docker-lightgrey" alt="Platforms">
+</p>
 
-![Demo project (synthetic data)](docs/img/demo-project.png)
+<p align="center">
+  <a href="docs/README.md"><b>Documentation</b></a> ·
+  <a href="docs/getting-started.md">Getting started</a> ·
+  <a href="https://github.com/SeanMedeiros/terraforge-gis/releases/latest">Download</a> ·
+  <a href="docs/features.md">Features</a> ·
+  <a href="docs/scientific/README.md">Scientific reference</a> ·
+  <a href="CHANGELOG.md">Changelog</a> ·
+  <a href="#citing">Cite</a>
+</p>
 
-![Layout composer](docs/img/layout-composer.png)
+![The demo project: synthetic geological map, drillholes and geophysical surveys](docs/img/demo-project.png)
 
-![Drillholes](docs/img/drillholes.png)
+## Overview
 
-![Cross-section with interpretation (synthetic data, V.E. ×2)](docs/img/cross-section.png)
+TerraForge GIS is a geographic information system built for the work of geological surveys, universities,
+consultancies and exploration teams. It combines a complete GIS core — projects, data import, map, layers,
+editing, coordinate systems, print layouts and OGC web services — with specialised workspaces for geological
+mapping, structural geology, drillholes and resource estimation, cross-sections, 3-D implicit modelling, and the
+main geophysical methods.
 
-![Magnetics: reduced-to-pole grid and survey QC (synthetic data)](docs/img/magnetics.png)
+It runs as an **offline desktop application** on Windows, macOS and Linux, or as a **self-hosted multi-user
+server** with Docker Compose. Everything is open source and built on open standards and mature scientific libraries
+(PostGIS, GDAL, PROJ, SimPEG, GemPy). Your data stay on your own computers.
 
-![Gravity: complete Bouguer anomaly and reduction summary (synthetic data)](docs/img/gravity.png)
+**Design principles**
 
-![Resistivity: SimPEG inversion of a synthetic line across the fault, low-coverage cells faded](docs/img/resistivity.png)
+- **Correct before convenient.** Every scientific method is tested against analytic solutions, published reference
+  values or independent software, and its validation and limits are documented.
+- **Nothing is guessed.** A missing CRS, unit or orientation convention stops the workflow with an explanation.
+- **Raw data are never altered.** Originals are kept byte for byte with their checksums; processing writes new
+  datasets.
+- **Reproducible by design.** Every processing run records its parameters, software versions, inputs and outputs;
+  the lineage of any result can be inspected and exported.
 
-![Radiometric ternary K–eTh–eU over the synthetic granite and fault alteration halo](docs/img/radiometrics.png)
+## Highlights
 
-![2-D seismic line (synthetic) with zero-phase band-pass and AGC display](docs/img/seismic.png)
+| Area | Capabilities |
+|---|---|
+| **GIS core** | Multi-format import with inspection and explicit CRS handling; layer tree, symbology and labels; vector editing with validation and audit log; true reprojection; print layouts with atlas; OGC WMS/WMTS/WFS, OGC API and STAC; works fully offline |
+| **Geological mapping** | Configurable schemas for units, contacts, faults, folds and measurements; structural symbols; ICS chronostratigraphic colours; stereonets with Fisher, Bingham and Kamb statistics |
+| **Drillholes and estimation** | Collar/survey/interval import, minimum-curvature desurvey, QC, LAS and DLIS logs; compositing; variography; ordinary, simple, indicator and co-kriging block models; change of support and uniform conditioning |
+| **Sections and 3-D models** | Cross-sections with projected drillholes, apparent dips and interpretation; fence diagrams; 3-D implicit geological models (GemPy) with Monte Carlo uncertainty |
+| **Geophysics** | Magnetics (QC, gridding, levelling, IGRF-14, RTP, derivatives, continuation); gravity (drift, Bouguer and terrain corrections); resistivity/IP (2.5-D, time-lapse and 3-D inversion); electromagnetics (FDEM/TDEM, 1-D and laterally constrained inversion, airborne systems); radiometrics; 2-D seismic |
+| **Terrain and point clouds** | Hillshade, slope, aspect; raster calculator, contours, zonal and focal statistics, viewshed; lidar ground classification and DTM/DSM |
+| **Server** | Accounts and project roles, audit log, Docker Compose deployment, verified backup and restore |
 
-![TDEM apparent resistivity along A–A′ and a sounding curve (synthetic)](docs/img/electromagnetics.png)
+The complete list is in [Features](docs/features.md); the per-feature status, including what is not done yet, is
+in [CHECKLIST.md](CHECKLIST.md).
 
-![3-D implicit model of the synthetic metamorphic pile: unit bases and a block slice (GemPy, V.E. ×2)](docs/img/geomodel-3d.png)
+## Screenshots
 
-![Synthetic lidar tile after ground classification: ground, roofs and canopy, low-noise points](docs/img/pointcloud.png)
-*The demo project. Every dataset in it is **synthetic**, generated by `scripts/make_sample_data.py`.*
+All screenshots show the bundled demo project. **Every dataset in it is synthetic**, generated by
+`scripts/make_sample_data.py`.
 
-**Try it:** on the start screen, **Build demo project**. The server runs every processing step for real (about 2–3
-minutes), then the project opens with a **guided tour** of 17 steps, from the geological map and the stereonet to the
-kriging uncertainty, the section interpretation, the 3-D model and the processing history. The desktop application and
-the Docker image include the sample data.
+| | |
+|---|---|
+| ![Map layout composer](docs/img/layout-composer.png) | ![Drillholes with downhole logs](docs/img/drillholes.png) |
+| Map layout composer with grid, legend and scale | Drillholes, strip logs and interval data |
+| ![Cross-section with interpretation](docs/img/cross-section.png) | ![3-D implicit geological model](docs/img/geomodel-3d.png) |
+| Cross-section with interpretation (V.E. ×2) | 3-D implicit model: unit bases and a block slice (GemPy) |
+| ![Magnetics: reduced-to-pole grid](docs/img/magnetics.png) | ![Gravity: complete Bouguer anomaly](docs/img/gravity.png) |
+| Magnetics: reduced-to-pole grid and survey QC | Gravity: complete Bouguer anomaly and reduction summary |
+| ![Resistivity inversion section](docs/img/resistivity.png) | ![Electromagnetics: TDEM apparent resistivity](docs/img/electromagnetics.png) |
+| Resistivity: SimPEG inversion across a fault, low-coverage cells faded | Electromagnetics: TDEM apparent resistivity and a sounding curve |
+| ![Radiometric ternary image](docs/img/radiometrics.png) | ![2-D seismic section](docs/img/seismic.png) |
+| Radiometric ternary K–eTh–eU image | 2-D seismic line with band-pass and AGC display |
+| ![Fence diagram in 3-D](docs/img/fence-diagram.png) | ![Lidar point cloud after ground classification](docs/img/pointcloud.png) |
+| Fence diagram of cross-sections in 3-D | Lidar tile after ground classification |
 
-![Demo tour, step 7 of 17: the synthetic aeromagnetic survey reduced to the pole, with the Geophysics panel](docs/img/demo-tour.png)
+## Installation
 
-## What works today
+**Desktop application** (single user, offline). Download the installer for Windows, macOS (Apple silicon or
+Intel) or Linux (.deb, AppImage) from the [latest release](https://github.com/SeanMedeiros/terraforge-gis/releases/latest).
+It bundles its own database and runtime; nothing else needs to be installed. The installers are not code-signed
+yet: the release notes explain how to open them.
 
-- **Projects**: create, open, save, autosave with crash recovery, validate (including source checksums), duplicate, export/import a versioned project file (`.tfproj.json`, which holds references to data, not the data itself).
-- **Data import wizard**: GeoPackage (multi-layer), Shapefile (loose files or .zip), GeoJSON, KML, GPX, GML, FlatGeobuf, CSV/XYZ point tables, GeoTIFF/COG, ASCII grid and other GDAL rasters.
-  - Files are inspected before import (format, CRS, fields, preview).
-  - Originals are preserved byte for byte with a SHA-256 checksum.
-  - A missing CRS is **never guessed**: you must declare it, and the declaration is recorded in provenance.
-- **Map canvas**: pan, zoom, rotation, north arrow, scale bar, editable scale (1:N), cursor coordinates in decimal degrees, DMS or any EPSG CRS, previous/next extent history, spatial bookmarks.
-- **Layers**: a tree with groups, drag-and-drop ordering, visibility, opacity and rename. Vector symbology can be single symbol, categorized or graduated. Raster rendering can be pseudocolor with 15 ramps and a 2–98 % or min–max stretch, or an RGB composite. You can also filter by attribute, and view metadata, statistics, histograms and provenance.
-- **Tiles**: Mapbox Vector Tiles straight from PostGIS, and raster XYZ tiles rendered from Cloud-Optimized GeoTIFFs with explicit overview selection.
-- **Identify** (vector attributes, raster pixel values and WMS/WMTS `GetFeatureInfo`), **select** (click, Shift+click, box), **attribute table** (paging, sorting, filtering, selection sync, zoom to selection).
-- **Measurement**: geodesic distance and area on the WGS 84 ellipsoid (Karney's algorithms).
-- **Vector editing**: create points, lines and polygons; drag vertices, insert and delete them; snap to vertices; delete features; edit typed attributes; add fields; undo and redo.
-  - Geometry validity and geometry type are checked on the server.
-  - Polygons that overlap existing ones produce topology warnings.
-  - Every edit goes to an append-only audit log.
-- **CRS**: EPSG search (from the PROJ database), a coordinate transformation tool that shows the PROJ pipeline and its accuracy, raster and vector **reprojection** (a true transformation, kept separate from CRS assignment), and export to any CRS.
-- **Processing engine**:
-  - Asynchronous jobs with progress, validation, references and limitations.
-  - General operations: **hillshade, slope, aspect** (Horn 1981; validated against analytic surfaces), **raster reprojection**, **vector reprojection**; the method-specific operations are listed below.
-  - Every run records its parameters, software and library versions, inputs and outputs. You can browse the lineage and export it as JSON.
-- **Export**: GeoPackage, GeoJSON (RFC 7946), FlatGeobuf, Shapefile (.zip, with a field-name mapping file so truncated names are never lost silently), CSV+WKT, and COG GeoTIFF.
-- **Geological mapping**:
-  - 10 configurable attribute schemas (units, contacts, faults, folds, shear zones, structural measurements, outcrops, samples, mineral occurrences, alteration). Ranges and domains are enforced on every edit, and a QC report lists the remaining problems.
-  - Strike/dip and lineation symbols rotated by attribute, with dip labels; overturned bedding drawn with its own symbol from the facing attribute.
-  - Fault styles by certainty, with normal and thrust decorations; lithological pattern fills; scale-dependent visibility.
-  - **ICS chronostratigraphic colours**: units are coloured from the bundled International Chronostratigraphic Chart v2026-06 (CGMW colours, CC BY 4.0), matched by name (English/Portuguese) or CCGM notation.
-- **Labels** from any attribute (size, colour, halo, decimals, scale limit), drawn offline from local fonts.
-- **Map views**: up to three additional map views beside the main one, each with its own layers, linked, sharing the centre or independent.
-- **Structural geology**:
-  - Explicit conventions with conversions (RHR strike, quadrant notation, dip direction, rake, plane intersections).
-  - Equal-area and equal-angle stereonets with Fisher mean/α95, eigen analysis (Woodcock K/C, π-axis), **Bingham fit with 95 % confidence regions of the eigenvectors**, **Kamb and exponential-Kamb density contours** (statistically calibrated: random data give 3σ ± 1σ) and rose diagrams, linked to the map selection. SVG export.
-- **Map layouts**:
-  - Print-scale map frame and a coordinate grid computed with PROJ (meridian convergence and scale factor printed).
-  - Automatic legend that includes geological symbols and patterns; scale bar, north arrow, data sources, synthetic-data notice.
-  - Elements can be freely moved and resized on the page (the map frame keeps its scale), with alignment guides and free text annotations; optional location (inset) map with the frame extent outlined; **atlas**: one page per feature of a coverage layer, exported as a multi-page PDF.
-  - Export to PDF, SVG and PNG; layouts are saved with the project.
-- **Drillholes**:
-  - Collar, survey and interval CSV import with column mapping. The dip convention and units must be stated explicitly.
-  - **Minimum-curvature desurvey**, validated against analytic arcs.
-  - QC report covering overlaps, gaps, orphans, beyond-TD intervals and doglegs.
-  - Collar, trace and interval map layers; strip-log viewer; canonical ZIP export.
-  - **Downhole logs (LAS 1.2/2.0/3.0, DLIS)**: one import row per LAS 3.0 data section or DLIS frame, explicit depth unit and depth-reference offset, header nulls only, originals checksummed. Curves appear as strip-log tracks and beside holes in cross-sections.
-  - **Corrections after import**: edit collars, surveys and intervals, or add and delete holes. A reason is required, every edit is kept in a before/after history, and the hole is re-desurveyed and revalidated with its map layers updated in place. Originals stay untouched.
-  - **Compositing**:
-    - fixed length or per domain, never crossing lithological/domain boundaries;
-    - length or mass weighting, coverage threshold, detection-limit handling and top-cuts;
-    - an accumulation (grade × length) balance on every run;
-    - results are read-only derived tables that are flagged stale when their source is edited.
-  - **Grade statistics** by domain:
-    - histogram, log-probability plot and CV;
-    - Parrish decile analysis with a documented top-cut proposal;
-    - downhole variogram with a nugget estimate;
-    - cell declustering (cell size given or searched).
-  - **3-D variography**:
-    - directional variograms and variogram maps;
-    - nested anisotropic models with a documented rotation convention;
-    - weighted fitting that reports what the data cannot constrain;
-    - versioned saved models;
-    - validated by recovering a known model from simulated Gaussian fields.
-  - **Block models by kriging** (ordinary/simple):
-    - saved variogram versions, anisotropic search (per-hole and octant limits) and block discretisation;
-    - kriging variance, slope of regression and kriging efficiency;
-    - cross-validation;
-    - 3-D block viewer, swath plots, cut-off curve and CSV/VTI export;
-    - grade–tonnage of true blocks by change of support (discrete Gaussian model and affine correction);
-    - uniform conditioning: recoverable SMU tonnage, grade and metal within each kriged panel;
-    - indicator distributions corrected to SMU support (affine correction).
-  - **Indicator kriging**: indicator variograms at any threshold; multiple-indicator (one variogram per threshold) or
-    median-indicator block models with the proportion of each block above every threshold, the E-type estimate and
-    local variance, order-relation corrections kept per block, and a warning when the upper tail is too coarse.
-  - **Co-kriging**: direct and cross variograms of two assays, a linear model of coregionalisation fitted so it is
-    always valid, and ordinary co-kriging block models that show, block by block, how much the secondary variable
-    reduces the estimation variance compared with kriging.
-  - **Collocated co-kriging**: grades estimated with a secondary variable known at every block — a geophysical grid
-    or another block model — through the Markov model (no cross variogram needed), with the correlation taken from
-    the samples and a warning when it is too weak to help.
-  - **Bulk edits and revert**: one rule (replace a code, rescale a field with its unit, shift collar elevations,
-    delete rows) applied to many holes after a preview, and any hole brought back to an earlier revision — every
-    change recorded with its reason, nothing in the history lost.
-- **Geological cross-sections**:
-  - Section lines drawn on the map (with bends), in an explicit projected CRS, with a projection corridor.
-  - DEM profile (bilinear; NoData gaps kept).
-  - Drillholes projected with their offsets and interval strips; map units, contacts and faults intersected.
-  - Structural measurements as **apparent dips**, with true, grid and magnetic north handled.
-  - Exact, labelled vertical exaggeration.
-  - Interpretation editor (contacts, faults, unit polygons, snapping, undo), stored apart from observed data.
-  - SVG/PDF export and 3-D GeoJSON of the interpretation.
-  - Sections compared side by side at one scale, with **ties** where the lines cross (also across CRSs) and a mis-tie table of the interpreted lines.
-  - **Fence diagrams**: up to 12 sections in 3-D, folded at their bends, with interpretation, topography, drillholes at their true positions, ties and a DEM surface; sections can also be shown inside the 3-D geological model.
-- **Resistivity / IP**:
-  - Unified data format import with explicit georeferencing and elevation source.
-  - Geometric factors and Edwards median depths verified against closed forms.
-  - QC with reciprocal errors; pseudosections.
-  - **2.5-D DC + IP inversion through SimPEG**, with topography, coverage, misfit and a mesh modelling-error check. It recovers a synthetic fault zone (17.6 vs 15 Ω·m; η 0.094 vs 0.08).
-  - Smooth or **blocky** (ℓ1, IRLS) models, and the **depth of investigation** (Oldenburg & Li index from two reference models) drawn on the section.
-  - **Time-lapse** inversion of a repeat survey (difference inversion tied to the baseline model, or independent inversions), shown as % change.
-  - **3-D inversion** of several lines (SimPEG, topography from the electrodes), viewed as plan slices and sections, exported to VTK.
-- **Raster tools**:
-  - raster calculator with a whitelisted expression engine (A–F, bands, `where`, comparisons), warping other grids onto A's with a warning;
-  - clip by polygons, resample, contours (marching squares), zonal and focal statistics, polygonise, mosaic, histogram matching and viewshed (exact line of sight, curvature and refraction).
-- **Point clouds** (LAS/LAZ via laspy + lazrs):
-  - Import with the file's CRS (never re-labelled), the original preserved, streamed statistics and a footprint layer.
-  - Low-noise detection and progressive morphological ground filter, written to a new LAZ. On the synthetic tile: 60/60 outliers, 99.998 % ground.
-  - DTM (TIN/IDW, 2.2 cm RMSE against the true bare earth), DSM, height above ground, density and intensity rasters.
-  - three.js viewer coloured by elevation, class, intensity or return.
-- **3-D geological modelling** (GemPy, implicit potential fields):
-  - The pile is defined by the user: series, erode/onlap, faults and basement.
-  - Constraints come from mapped contacts, structural data (true→grid), drillhole contacts, section interpretations and fault traces. A preview refuses or warns before computing.
-  - Outputs: lithology block, surfaces (no triangle across faults or unconformities), modelled geological map, VTI/OBJ/JSON exports, with every source in the provenance.
-  - three.js viewer: topography coloured by the model, unit bases, slices, drillholes, vertical exaggeration.
-  - Validated on analytic planes, a faulted horizon and an unconformity. The demo model reproduces the input map at 97 % of test points.
-  - **Monte Carlo uncertainty**:
-    - σ per source (drillholes, sections, mapped contacts, orientations);
-    - per cell: P(unit), Shannon entropy and the most probable unit;
-    - unit volume ranges and a surface-entropy map, shown as slices in the 3-D viewer;
-    - validated against the exact Φ(Δz/σ) at data columns.
-- **Electromagnetics** (FDEM and TDEM point data):
-  - Registration of channels/gates, units, geometry and sensor height, optionally from a JSON system description.
-  - FDEM apparent conductivity, exact HCP or VCP half-space (Hankel filter, sensor height) or McNeill LIN with induction numbers. The synthetic σ is recovered with median ratio 1.000.
-  - Central-loop TDEM apparent resistivity, late-time or exact late-branch half-space. The closed form agrees with SimPEG 1-D to 1e-4.
-  - **1-D inversion** of every FDEM station or TDEM sounding into a smooth layered model (SimPEG; FDEM HCP/VCP, sensor height, fixed susceptibility; TDEM central-loop, offset-loop or airborne systems: polygonal loop or dipole transmitter at a height, offset receiver, z or x component, step-off, ramp-off or any piecewise-linear waveform), soundings inverted independently or line by line with lateral constraints (LCI), shown as resistivity sections. The layered-earth kernel matches SimPEG to 1e-6; the airborne geometry and waveforms match closed-form and independently integrated references to 1e-3.
-  - Profile and sounding viewer; log-space gridding.
-- **Radiometrics** (corrected K/eU/eTh window data; spectra are not processed):
-  - Per-channel units, QC and gridding; QC flags are never borrowed from another channel.
-  - IAEA (2003) air dose rate and masked U/Th, U/K and Th/K ratios.
-  - Ternary K–eTh–eU composites with stated percentile stretch and transparent NoData.
-- **Seismic** (2-D post-stack SEG-Y, via segyio):
-  - Trace positions from CDP or source headers (coordinate scalar applied and reported) or manual georeferencing; the CRS must be stated.
-  - Section viewer with display-only zero-phase band-pass, RMS AGC, clip and colour maps; amplitude spectrum; headers.
-  - Filtered copies written as new SEG-Y files with processing history.
-- **Gravity**:
-  - Relative readings tied to a base, with linear drift between base occupations and the calibration factor; repeat-station statistics.
-  - optional **Earth tide** removal for relative readings (Moon and Sun, offline ephemerides), WGS 84 normal gravity, second-order free-air, atmospheric, Bouguer slab or **spherical cap (Bullard B)** and **prism terrain correction** from a DEM (near zone re-gridded around each station, inner and outer zones, Earth curvature), plus a **regional zone to 166.7 km** with the cap.
-  - Explicit height type (ellipsoidal/orthometric). Recovers the synthetic model to 0.026 mGal.
-- **Magnetics**:
-  - Survey registration with explicit units, status, line and fiducial fields, survey information and field direction (typed in, or computed with IGRF-14).
-  - **IGRF-14** main field and secular variation (IAGA coefficients, CC BY 4.0), validated against the IAGA/BGS reference Fortran program to < 0.01 nT; IGRF removal (TMI − F) with per-record dates and ellipsoidal heights.
-  - Line QC (dummies, range, fourth-difference spikes with a single-spike signature, gaps, coordinates); profile viewer.
-  - Diurnal correction from a base station; tie-line levelling (robust joint adjustment of line constants and drifts, crossings layer, statistics before/after); micro-levelling of grids (directional decorrugation, Minty 1991) with the correction grid kept, and applied back to the line data.
-  - gridding: Delaunay linear, Clough–Tocher, minimum curvature with tension (Briggs; Smith & Wessel; exact direct solve up to 250 000 nodes, AMG-preconditioned iterative solve up to 1 000 000, overlapping exact tiles with a recorded self-check up to 16 000 000) and ordinary kriging with a kriging standard-deviation grid (variogram entered or fitted in the panel; quadrant search), with blanking; QC flags excluded.
-  - Upward/downward continuation, vertical and horizontal derivatives, analytic signal, RTP/RTE (with remanence), regional–residual. All are validated against analytic sphere fields to < 0.2 %.
-  - Grid profiles drawn above cross-sections.
-- **Web services**: OGC WMS, WMTS, WFS, OGC API (Features, Tiles, Maps) and STAC. A browser lists the layers from the capabilities. Layers can be added to the map; features and STAC assets can be imported with provenance. WFS 2.0 downloads are paged. Vector tiles (MVT) are drawn per source layer. WMTS layers on other tile grids (geographic or national projections) are reprojected to Web Mercator by the server. Authenticated services use credentials stored encrypted on the server, never in the browser or the project file. Plain XYZ tiles are also supported. All of this is optional; the application works fully offline ([docs/web-services.md](docs/web-services.md)).
-- **Multi-user server** (`TERRAFORGE_AUTH_MODE=local`, the Docker Compose default):
-  - Accounts with scrypt-hashed passwords; HttpOnly SameSite=Strict sessions or Bearer tokens for scripts; sign-in throttling.
-  - Projects private to their members, with viewer, editor and owner roles. Every route is checked by an automated whole-API sweep.
-  - Administration screen with an audit log of every change and authentication event. Processing provenance records who ran each operation.
-  - CLI for accounts (`python -m terraforge.cli`).
-- **Operations**:
-  - Docker image with a health check, verified Compose deployment, and builds behind TLS-intercepting proxies.
-  - `scripts/backup.py`: database + dataset files with a SHA-256 manifest, verify, and restore with schema checks.
-  - Strict Content-Security-Policy and security headers.
-
-## Desktop application
-
-A single-user, offline desktop application (Tauri) bundles its own PostgreSQL/PostGIS and Python runtime.
-
-**Download:** installers for Windows, macOS (Apple silicon and Intel) and Linux (.deb, AppImage) are on the
-[Releases page](https://github.com/SeanMedeiros/terraforge-gis/releases), with checksums and the sources of the bundled
-copyleft components. The installers are not code-signed yet; the release notes explain how to open them.
-
-See [docs/desktop.md](docs/desktop.md) for how the application works, its security model, the licences of the bundled
-software and the release process.
-
-## Quick start (Docker Compose)
+**Server** (multi-user, self-hosted) with Docker Compose:
 
 ```bash
-cp .env.example .env        # set POSTGRES_PASSWORD and the first administrator (TERRAFORGE_ADMIN_EMAIL/_PASSWORD)
+cp .env.example .env          # set POSTGRES_PASSWORD and the first administrator
 docker compose up -d --build
-open http://localhost:8000  # sign in; share projects from the user menu
-python3 scripts/backup.py create --compose   # backups (see docs/operations.md)
+# open http://localhost:8000 and sign in
 ```
 
-Verified end to end on Docker 29 / Compose 2:
-- build, migrations and health check;
-- persistence;
-- demo seeding;
-- sign-in and sharing;
-- backup → delete → restore.
+A native installation (Python, Node, PostgreSQL/PostGIS) is also supported. See [Installation](docs/installation.md)
+for all options and configuration, and the [operations guide](docs/operations.md) for TLS, accounts, backups and
+upgrades.
 
-See [docs/operations.md](docs/operations.md) for TLS, accounts, backups and upgrades.
-
-## Quick start (native, tested)
-
-Requirements: Python ≥ 3.11, Node ≥ 20, PostgreSQL 16 + PostGIS 3.
-
-```bash
-createdb terraforge && psql terraforge -c "CREATE EXTENSION postgis"
-cd backend && pip install -e ".[dev]" && alembic upgrade head && cd ..
-cd frontend && npm ci && npm run build && cd ..
-python scripts/make_sample_data.py                  # synthetic demo data
-TERRAFORGE_FRONTEND_DIST=$PWD/frontend/dist uvicorn --app-dir backend terraforge.main:app --port 8000
-python scripts/seed_demo.py                         # optional: demo project (or: start screen ▸ Build demo project)
-```
-
-Details: [docs/installation.md](docs/installation.md) · Development: [docs/development.md](docs/development.md)
-
-## Tests
-
-| Suite | Command | Count |
-|---|---|---|
-| Backend (real PostGIS) | `cd backend && pytest` | 655 |
-| Frontend unit | `cd frontend && npm test` | 144 |
-| Browser end-to-end | `pytest e2e/` (server running; the multi-user test starts its own) | 32 workflows (demo project and guided tour, GIS core, multiple map views, web services (OGC), authenticated, reprojected and vector-tile services, geology, layouts, drillholes, downhole logs (LAS 2.0, LAS 3.0 and DLIS), drillhole editing, compositing, grade statistics, variography, block models, uniform conditioning and collocated co-kriging, indicator kriging and its SMU support, co-kriging, bulk edits and revert, cross-sections and fence diagrams, magnetics, magnetic levelling, micro-levelling and IGRF removal, gravity, resistivity/IP (blocky, DOI, time-lapse), 3-D resistivity, radiometrics, seismic, electromagnetics, airborne EM geometry and waveforms, 3-D model, point clouds, raster tools, multi-user accounts and sharing); fails on any CSP violation |
-
-The scientific tests check numbers, not just that code runs. Examples:
-- The UTM central meridian on the equator must land at exactly (500000, 10000000).
-- Horn gradients on analytic planes must be exact.
-- Hillshade on flat ground must equal sin(altitude).
-- A geodesic meridian arc must match its reference value to 1 cm.
-- Exported coordinates must equal the source to 1e-9.
-- IGRF-14 must match the IAGA/BGS reference Fortran program to 0.02 nT at 81 points from 1900 to 2030.
+**First steps.** On the start screen, choose **Build demo project**: the server imports the synthetic sample data
+and runs every processing step for real (about 5–10 minutes), then opens the project with a **guided tour** of 24
+steps. [Getting started](docs/getting-started.md) walks through a first session.
 
 ## Documentation
 
-[Operations (deployment, accounts, backups)](docs/operations.md) · [Architecture](docs/architecture.md) · [Database schema](docs/database.md) · [API](docs/api.md) (live OpenAPI at `/api/docs`) · [Project file format](docs/project-format.md) · [Data formats](docs/data-formats.md) · [User manual](docs/user-manual.md) · [Geological mapping](docs/geological-mapping.md) · [Map layouts](docs/map-layouts.md) · [Drillholes](docs/scientific/drillholes.md) · [Cross-sections](docs/scientific/cross-sections.md) · [Magnetics](docs/scientific/magnetics.md) · [Gravity](docs/scientific/gravity.md) · [Resistivity/IP](docs/scientific/resistivity-ip.md) · [Radiometrics](docs/scientific/radiometrics.md) · [Seismic](docs/scientific/seismic.md) · [Electromagnetics](docs/scientific/electromagnetics.md) · [3-D modelling](docs/scientific/geomodel-3d.md) · [Point clouds](docs/scientific/pointcloud.md) · [Raster tools](docs/scientific/raster-tools.md) · [Scientific methods](docs/scientific/) · [Licensing](docs/licensing.md) · [Dependency licenses](docs/dependency-licenses.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
+| Guide | Contents |
+|---|---|
+| [Getting started](docs/getting-started.md) | Install, explore the demo, build a first project |
+| [User manual](docs/user-manual.md) | Every workspace, task by task |
+| [Scientific reference](docs/scientific/README.md) | Methods, conventions, validation and limits |
+| [Processing operations](docs/processing-operations.md) | Inputs, parameters and references of every operation |
+| [Operations guide](docs/operations.md) | Deployment, accounts, backups, upgrades |
+| [Developer reference](docs/README.md#developer-reference) | Architecture, API, database, project format |
+
+The full index is in the [documentation home](docs/README.md).
+
+## Quality and validation
+
+Scientific results are tested against analytic solutions, published reference values and independent software,
+with stated tolerances. A few examples:
+
+- IGRF-14 matches the IAGA/BGS reference program to better than 0.02 nT at 81 points from 1900 to 2030.
+- Potential-field operators reproduce analytic sphere fields to better than 0.2 %.
+- The layered-earth EM kernel agrees with SimPEG to 1e-6; the airborne geometry and waveforms match closed-form
+  and independently integrated references to 1e-3.
+- Minimum-curvature desurvey reproduces analytic arcs; geodesic distances match reference arcs to 1 cm.
+
+| Test suite | Command | Tests |
+|---|---|---|
+| Backend (real PostGIS) | `cd backend && pytest` | 657 |
+| Frontend unit | `cd frontend && npm test` | 144 |
+| Browser end-to-end | `pytest e2e/` | 32 workflows |
+| Documentation | `python scripts/docs.py check` | links, anchors, page standard |
+
+All suites run in CI on every change. The validation of each method is summarised in the
+[scientific reference](docs/scientific/README.md).
+
+## Project status
+
+TerraForge GIS is in **beta (0.x)**. The features are implemented and tested, but the software has not yet been
+used in production by third parties: check important results against independent software before relying on them.
+Latest release: **[v0.57.0](https://github.com/SeanMedeiros/terraforge-gis/releases/tag/v0.57.0)**. What changed
+in each release is in the [changelog](CHANGELOG.md).
+
+## Contributing and support
+
+Contributions are welcome — bug reports, scientific checks, documentation and code. Read
+[CONTRIBUTING.md](CONTRIBUTING.md) for the development setup and the rules for scientific code, and the
+[code of conduct](CODE_OF_CONDUCT.md). For help, see [SUPPORT.md](SUPPORT.md). Report security problems privately
+as described in [SECURITY.md](SECURITY.md).
 
 ## Citing
 
 If you use TerraForge GIS in your work, please cite it. Every release from 0.41.0 on is archived on Zenodo with its
 own DOI:
-- **all versions** (always resolves to the latest): [10.5281/zenodo.25308740](https://doi.org/10.5281/zenodo.25308740);
-- **each version** has its own, e.g. 0.57.0: [10.5281/zenodo.25713813](https://doi.org/10.5281/zenodo.25713813),
-  0.50.1: [10.5281/zenodo.25523838](https://doi.org/10.5281/zenodo.25523838),
-  0.50.0: [10.5281/zenodo.25508970](https://doi.org/10.5281/zenodo.25508970),
-  0.49.0: [10.5281/zenodo.25505637](https://doi.org/10.5281/zenodo.25505637),
-  0.48.0: [10.5281/zenodo.25489268](https://doi.org/10.5281/zenodo.25489268),
-  0.47.1: [10.5281/zenodo.25455285](https://doi.org/10.5281/zenodo.25455285),
-  0.47.0: [10.5281/zenodo.25451042](https://doi.org/10.5281/zenodo.25451042),
-  0.46.0: [10.5281/zenodo.25419774](https://doi.org/10.5281/zenodo.25419774),
-  0.45.0: [10.5281/zenodo.25417128](https://doi.org/10.5281/zenodo.25417128),
-  0.44.0: [10.5281/zenodo.25388198](https://doi.org/10.5281/zenodo.25388198),
-  0.43.0: [10.5281/zenodo.25383908](https://doi.org/10.5281/zenodo.25383908),
-  0.42.1: [10.5281/zenodo.25338110](https://doi.org/10.5281/zenodo.25338110),
-  0.42.0: [10.5281/zenodo.25332549](https://doi.org/10.5281/zenodo.25332549),
-  0.41.0: [10.5281/zenodo.25308741](https://doi.org/10.5281/zenodo.25308741). Cite the DOI of the version you used;
-  the Zenodo page of each record lists the DOIs of all versions.
 
-Citation metadata is in [CITATION.cff](CITATION.cff) (GitHub's "Cite this repository" button gives APA and BibTeX).
+- **all versions** (always resolves to the latest): [10.5281/zenodo.25308740](https://doi.org/10.5281/zenodo.25308740);
+- **each version** has its own, e.g. 0.57.0: [10.5281/zenodo.25713813](https://doi.org/10.5281/zenodo.25713813).
+  Cite the DOI of the version you used; the Zenodo record lists the DOIs of all versions.
 
 > Medeiros Souza, S. C. TerraForge GIS (version 0.57.0) [Computer software]. Zenodo.
 > https://doi.org/10.5281/zenodo.25713813
 
+Citation metadata is in [CITATION.cff](CITATION.cff); GitHub's *Cite this repository* button gives APA and BibTeX.
+When publishing a result, also cite the original references of the methods used, listed in the
+[scientific reference](docs/scientific/README.md).
+
 ## License
 
-Copyright 2026 Sean Carlos Medeiros Souza. Licensed under Apache-2.0. See [LICENSE](LICENSE), [NOTICE](NOTICE), [docs/licensing.md](docs/licensing.md) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Sample data: CC0-1.0, synthetic. Bundled IGRF-14 coefficients: IAGA, CC BY 4.0 (see THIRD_PARTY_NOTICES.md).
+Copyright 2026 Sean Carlos Medeiros Souza. Licensed under the [Apache License 2.0](LICENSE); see also
+[NOTICE](NOTICE), [licensing](docs/licensing.md) and [third-party notices](THIRD_PARTY_NOTICES.md). The sample data
+are synthetic and released under CC0-1.0. The bundled IGRF-14 coefficients (IAGA) and the ICS chronostratigraphic
+chart colours are licensed CC BY 4.0.

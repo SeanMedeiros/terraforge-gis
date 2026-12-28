@@ -1,5 +1,11 @@
 # Coordinate reference systems and measurement
 
+<!-- docs-header -->
+[Documentation](../README.md) › [Scientific reference](README.md)
+
+> Rules for coordinate reference systems — assignment versus transformation, missing CRSs — and how distances, areas and map scale are measured.
+<!-- /docs-header -->
+
 ## CRS handling rules
 
 1. **Transformation and assignment are distinct.**

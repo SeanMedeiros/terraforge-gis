@@ -43,7 +43,7 @@ class CCKParams(BlockModelParams):
     secondary_band: int = Field(1, ge=1, description="Band of the secondary raster")
     rho: float | None = Field(None, gt=-1, lt=1, description="Correlation of primary and secondary; default: from the "
                               "collocated pairs at the samples")
-    cross_validation: bool = False
+    cross_validation: bool = Field(False, description="Leave-one-out cross-validation at the samples, reported with the model")
 
 
 def _grid_of(meta: dict):

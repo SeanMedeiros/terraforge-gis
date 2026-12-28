@@ -1,5 +1,11 @@
 # Geological mapping
 
+<!-- docs-header -->
+[Documentation](README.md) › User guide
+
+> Configurable attribute schemas for geological objects, geological symbology and the structural analysis workspace.
+<!-- /docs-header -->
+
 ## Attribute schemas
 
 Every geological object type has a schema. A schema defines:

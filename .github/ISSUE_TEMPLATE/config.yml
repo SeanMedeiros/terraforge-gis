@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/SeanMedeiros/terraforge-gis/security/advisories/new
+    about: Report security problems privately, never in a public issue.
+  - name: Documentation
+    url: https://github.com/SeanMedeiros/terraforge-gis/blob/main/docs/README.md
+    about: User manual, scientific reference, installation and operations guides.

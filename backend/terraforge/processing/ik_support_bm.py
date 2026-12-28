@@ -27,13 +27,13 @@ MAX_CUTOFFS = 12
 
 
 class IKSupportParams(BaseModel):
-    name: str = Field(..., min_length=1, max_length=255)
+    name: str = Field(..., min_length=1, max_length=255, description="Name of the output block model")
     variogram_id: str = Field(..., description="Variogram of the grades (not of indicators), for the dispersion variances")
-    smu_size: list[float] = Field(..., min_length=3, max_length=3)
-    smu_discretisation: list[int] = Field([4, 4, 2], min_length=3, max_length=3)
+    smu_size: list[float] = Field(..., min_length=3, max_length=3, description="Selective mining unit size along x, y, z (m)")
+    smu_discretisation: list[int] = Field([4, 4, 2], min_length=3, max_length=3, description="Points per SMU along x, y, z for the dispersion variance")
     cutoffs: list[float] | None = Field(None, min_length=1, max_length=MAX_CUTOFFS,
                                         description="SMU cut-offs; default: the model's thresholds")
-    method: Literal["affine"] = "affine"
+    method: Literal["affine"] = Field("affine", description="Change-of-support method (affine correction)")
 
     @model_validator(mode="after")
     def _check(self):

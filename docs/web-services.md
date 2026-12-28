@@ -1,5 +1,25 @@
 # Web services: OGC and STAC
 
+<!-- docs-header -->
+[Documentation](README.md) › User guide
+
+> Connecting to OGC (WMS, WMTS, WFS, OGC API) and STAC services, importing their data with provenance, and how service credentials are protected.
+<!-- /docs-header -->
+
+<!-- toc -->
+**Contents**
+
+- [Supported services](#supported-services)
+- [Identify on WMS and WMTS layers (GetFeatureInfo)](#identify-on-wms-and-wmts-layers-getfeatureinfo)
+- [Vector tiles (Mapbox Vector Tiles)](#vector-tiles-mapbox-vector-tiles)
+- [WMTS on other tile grids (reprojected)](#wmts-on-other-tile-grids-reprojected)
+- [Importing data](#importing-data)
+- [Authenticated services](#authenticated-services)
+- [Saved connections](#saved-connections)
+- [Security](#security)
+- [Limitations](#limitations)
+<!-- /toc -->
+
 **Layer ▸ Connect to OGC / STAC service** reads a service's description and lists its layers. For each layer it states
 how the layer can be used here, or why it cannot. You can then:
 

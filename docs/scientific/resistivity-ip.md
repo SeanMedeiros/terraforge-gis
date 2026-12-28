@@ -1,5 +1,26 @@
 # Resistivity and induced polarisation (2-D lines)
 
+<!-- docs-header -->
+[Documentation](../README.md) › [Scientific reference](README.md)
+
+> Resistivity and induced polarisation: data conventions, geometric factors, QC, 2.5-D inversion (smooth, blocky, depth of investigation), time-lapse and 3-D inversion.
+<!-- /docs-header -->
+
+<!-- toc -->
+**Contents**
+
+- [Engine choice](#engine-choice)
+- [Data and conventions](#data-and-conventions)
+- [Geometric factor and pseudosection](#geometric-factor-and-pseudosection)
+- [Quality control](#quality-control)
+- [Inversion](#inversion)
+- [Time-lapse inversion](#time-lapse-inversion)
+- [3-D inversion of several lines](#3-d-inversion-of-several-lines)
+- [Validation (synthetic line)](#validation-synthetic-line)
+- [Limitations](#limitations)
+- [References](#references)
+<!-- /toc -->
+
 Implementation:
 - `backend/terraforge/geophysics/resistivity.py`: arrays, QC, data format (pure functions);
 - `backend/terraforge/geophysics/ert_inversion.py`: SimPEG adapter;

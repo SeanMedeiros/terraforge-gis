@@ -1,5 +1,11 @@
 # Supported data formats
 
+<!-- docs-header -->
+[Documentation](README.md) › Reference
+
+> Every format that can be imported or exported, the engine that reads or writes it, and what the test suite covers.
+<!-- /docs-header -->
+
 ## Import
 | Format | Extension(s) | Engine | Tested | Notes |
 |---|---|---|---|---|

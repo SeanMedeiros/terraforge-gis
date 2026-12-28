@@ -35,17 +35,17 @@ MAX_PANELS = 200_000
 
 
 class UCParams(BaseModel):
-    name: str = Field(..., min_length=1, max_length=255)
+    name: str = Field(..., min_length=1, max_length=255, description="Name of the output block model")
     smu_size: list[float] = Field(..., min_length=3, max_length=3, description="Selective mining unit size (m)")
-    smu_discretisation: list[int] = Field([4, 4, 2], min_length=3, max_length=3)
-    cutoffs: list[float] = Field(..., min_length=1, max_length=MAX_CUTOFFS)
+    smu_discretisation: list[int] = Field([4, 4, 2], min_length=3, max_length=3, description="Points per SMU along x, y, z for the dispersion variance")
+    cutoffs: list[float] = Field(..., min_length=1, max_length=MAX_CUTOFFS, description="Grade cut-offs of the recoverable tonnage, grade and metal (increasing)")
     decluster: bool = Field(True, description="Cell-declustering weights for the anamorphosis")
-    decluster_cell: float | None = Field(None, gt=0, le=1e6)
+    decluster_cell: float | None = Field(None, gt=0, le=1e6, description="Declustering cell size (m); empty: searched for the minimum mean")
     variance: Literal["data", "sill"] = Field("data", description="Point variance: (declustered) data variance or the "
                                               "variogram's total sill")
     panel_variance: Literal["experimental", "kriging"] = Field(
         "experimental", description="Var(Z*_V): variance of the panel estimates, or Var(Z_V) − mean kriging variance")
-    hermite_terms: int = Field(100, ge=10, le=300)
+    hermite_terms: int = Field(100, ge=10, le=300, description="Number of Hermite polynomials in the Gaussian anamorphosis")
 
     @model_validator(mode="after")
     def _check(self):

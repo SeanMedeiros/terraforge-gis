@@ -1,5 +1,11 @@
 # Architecture
 
+<!-- docs-header -->
+[Documentation](README.md) › Developer reference
+
+> How the system is put together — browser client, API server, processing workers, PostGIS and file storage — and the key design decisions.
+<!-- /docs-header -->
+
 ```
 ┌──────────────────────── Browser ────────────────────────┐
 │ React 19 + TypeScript (Vite)                            │

@@ -1,5 +1,24 @@
 # Operations guide: deployment, accounts, backups, upgrades
 
+<!-- docs-header -->
+[Documentation](README.md) › Installation and operation
+
+> Running a TerraForge GIS server: deployment modes, Docker Compose, TLS, accounts and roles, the audit log, backups, upgrades and hardening.
+<!-- /docs-header -->
+
+<!-- toc -->
+**Contents**
+
+- [1. Choosing a mode](#1-choosing-a-mode)
+- [2. Docker Compose deployment](#2-docker-compose-deployment)
+- [3. TLS and reverse proxy](#3-tls-and-reverse-proxy)
+- [4. Accounts and projects](#4-accounts-and-projects)
+- [5. Audit log](#5-audit-log)
+- [6. Backups and restore](#6-backups-and-restore)
+- [7. Upgrading](#7-upgrading)
+- [8. Hardening checklist](#8-hardening-checklist)
+<!-- /toc -->
+
 This guide is for whoever runs a TerraForge GIS server. The procedures below were executed end to end with Docker
 Compose 2 / Docker 29 and natively on Ubuntu 24.04 (PostgreSQL 16, PostGIS 3.4).
 

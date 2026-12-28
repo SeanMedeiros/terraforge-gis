@@ -1,5 +1,25 @@
 # 3-D variography (directional variograms, maps, model fitting)
 
+<!-- docs-header -->
+[Documentation](../README.md) › [Scientific reference](README.md)
+
+> Experimental directional variograms, variogram maps, the rotation convention, model fitting and saved model versions.
+<!-- /docs-header -->
+
+<!-- toc -->
+**Contents**
+
+- [Data](#data)
+- [Conventions](#conventions)
+- [Experimental directional variogram](#experimental-directional-variogram)
+- [Variogram map](#variogram-map)
+- [Fitting](#fitting)
+- [Saved models (versions)](#saved-models-versions)
+- [Validation](#validation)
+- [Limitations](#limitations)
+- [References](#references)
+<!-- /toc -->
+
 Drillhole panel ▸ *Variography…*. Implementation: `terraforge/geology/variography.py`. A TypeScript mirror for
 instant curves lives in `frontend/src/utils/variography.ts` and is cross-checked against the backend in tests.
 

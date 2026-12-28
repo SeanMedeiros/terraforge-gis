@@ -31,75 +31,75 @@ UNIT_NAME = r"^[A-Za-z0-9_][A-Za-z0-9 _.\-]{0,62}$"
 
 
 class SeriesDef(BaseModel):
-    name: str = Field(..., pattern=UNIT_NAME)
-    kind: Literal["stratigraphic", "fault"] = "stratigraphic"
-    relation: Literal["erode", "onlap"] = "erode"
+    name: str = Field(..., pattern=UNIT_NAME, description="Name of the series")
+    kind: Literal["stratigraphic", "fault"] = Field("stratigraphic", description="stratigraphic units, or a fault series")
+    relation: Literal["erode", "onlap"] = Field("erode", description="erode: the series truncates older ones; onlap: it rests on them")
     units: list[Annotated[str, Field(pattern=UNIT_NAME)]] = Field(..., min_length=1, max_length=30,
                                                                     description="Youngest first; each unit's points mark its BASE")
 
 
 class _Src(BaseModel):
-    dataset_id: str
-    label: str | None = None
+    dataset_id: str = Field(..., description="Project dataset providing the constraints")
+    label: str | None = Field(None, description="Name of the source in the model's provenance and uncertainty settings")
 
 
 class MapUnitsSource(_Src):
-    type: Literal["map_units"] = "map_units"
+    type: Literal["map_units"] = Field("map_units", description="Source kind: mapped unit polygons (their contacts)")
     unit_field: str = Field(..., description="Polygon attribute holding the unit name")
     spacing_m: float = Field(100.0, gt=1, le=5000, description="Spacing of interface points along the mapped contacts")
 
 
 class LinesSource(_Src):
-    type: Literal["contact_lines"] = "contact_lines"
+    type: Literal["contact_lines"] = Field("contact_lines", description="Source kind: contact lines")
     unit_field: str | None = Field(None, description="Attribute naming the unit whose base the line marks")
     unit: str | None = Field(None, description="Fixed unit name (instead of a field)")
-    spacing_m: float = Field(100.0, gt=1, le=5000)
+    spacing_m: float = Field(100.0, gt=1, le=5000, description="Spacing of interface points along the lines (m)")
 
 
 class PointsSource(_Src):
-    type: Literal["points"] = "points"
-    unit_field: str | None = None
-    unit: str | None = None
+    type: Literal["points"] = Field("points", description="Source kind: interface points")
+    unit_field: str | None = Field(None, description="Attribute naming the unit whose base the point marks")
+    unit: str | None = Field(None, description="Fixed unit name (instead of a field)")
     z_field: str | None = Field(None, description="Elevation field (m); default: DEM elevation at the point")
 
 
 class OrientationsSource(_Src):
-    type: Literal["orientations"] = "orientations"
+    type: Literal["orientations"] = Field("orientations", description="Source kind: structural measurements of planes")
     unit: str = Field(..., description="Surface (unit base or fault) these planes constrain")
-    convention: Literal["dip_direction", "strike_rhr"] = "dip_direction"
-    azimuth_field: str
-    dip_field: str
-    azimuth_reference: Literal["true_north", "grid_north"] = "true_north"
-    filter_field: str | None = None
-    filter_values: list[str] = Field(default_factory=list)
+    convention: Literal["dip_direction", "strike_rhr"] = Field("dip_direction", description="Azimuth field holds the dip direction, or the strike (right-hand rule)")
+    azimuth_field: str = Field(..., description="Field of the dip direction or strike (degrees)")
+    dip_field: str = Field(..., description="Field of the dip (degrees)")
+    azimuth_reference: Literal["true_north", "grid_north"] = Field("true_north", description="North the azimuths refer to (true is converted to grid)")
+    filter_field: str | None = Field(None, description="Use only measurements whose field has one of filter_values")
+    filter_values: list[str] = Field(default_factory=list, description="Accepted values of filter_field")
     overturned_field: str | None = Field(None, description="Boolean attribute: plane overturned (normal points down)")
 
 
 class DrillholesSource(_Src):
-    type: Literal["drillholes"] = "drillholes"
-    table: str
-    field: str
+    type: Literal["drillholes"] = Field("drillholes", description="Source kind: contacts along drillholes")
+    table: str = Field(..., description="Interval table (e.g. lithology)")
+    field: str = Field(..., description="Categorical field of the table")
     mapping: dict[str, str] = Field(..., description="Interval value → unit name; unmapped values (e.g. overburden) are skipped")
 
 
 class SectionSource(BaseModel):
-    type: Literal["section"] = "section"
-    section_id: str
+    type: Literal["section"] = Field("section", description="Source kind: interpretation of a cross-section")
+    section_id: str = Field(..., description="Cross-section whose interpretation is used")
     unit_property: str = Field("unit", description="Interpretation feature property naming the unit (or fault)")
-    spacing_m: float = Field(50.0, gt=1, le=5000)
+    spacing_m: float = Field(50.0, gt=1, le=5000, description="Spacing of interface points along the interpreted lines (m)")
 
 
 class FaultTracesSource(_Src):
-    type: Literal["fault_traces"] = "fault_traces"
+    type: Literal["fault_traces"] = Field("fault_traces", description="Source kind: mapped fault traces")
     fault: str = Field(..., description="Fault surface name (a fault series unit)")
-    filter_field: str | None = None
-    filter_values: list[str] = Field(default_factory=list)
-    dip_direction: float | None = Field(None, ge=0, lt=360)
-    dip: float | None = Field(None, gt=0, le=90)
-    dip_direction_field: str | None = None
-    dip_field: str | None = None
-    azimuth_reference: Literal["true_north", "grid_north"] = "true_north"
-    spacing_m: float = Field(100.0, gt=1, le=5000)
+    filter_field: str | None = Field(None, description="Use only traces whose field has one of filter_values")
+    filter_values: list[str] = Field(default_factory=list, description="Accepted values of filter_field")
+    dip_direction: float | None = Field(None, ge=0, lt=360, description="Fixed dip direction of the fault (degrees)")
+    dip: float | None = Field(None, gt=0, le=90, description="Fixed dip of the fault (degrees)")
+    dip_direction_field: str | None = Field(None, description="Field of the dip direction (instead of a fixed value)")
+    dip_field: str | None = Field(None, description="Field of the dip (instead of a fixed value)")
+    azimuth_reference: Literal["true_north", "grid_north"] = Field("true_north", description="North the dip directions refer to")
+    spacing_m: float = Field(100.0, gt=1, le=5000, description="Spacing of points along the traces (m)")
 
     @model_validator(mode="after")
     def _v(self):
@@ -113,13 +113,13 @@ Source = Annotated[Union[MapUnitsSource, LinesSource, PointsSource, Orientations
 
 
 class GeoModelSpec(BaseModel):
-    name: str = Field(..., min_length=1, max_length=255)
+    name: str = Field(..., min_length=1, max_length=255, description="Name of the model")
     extent: list[float] = Field(..., min_length=6, max_length=6, description="xmin, xmax, ymin, ymax, zmin, zmax in the DEM CRS (m)")
-    resolution: list[int] = Field(..., min_length=3, max_length=3)
+    resolution: list[int] = Field(..., min_length=3, max_length=3, description="Number of cells along x, y and z")
     series: list[SeriesDef] = Field(..., min_length=1, max_length=20, description="Youngest first; fault series before the series they offset")
-    basement: str = Field(..., pattern=UNIT_NAME)
-    colors: dict[str, str] = Field(default_factory=dict)
-    sources: list[Source] = Field(..., min_length=1, max_length=40)
+    basement: str = Field(..., pattern=UNIT_NAME, description="Unit below the oldest series")
+    colors: dict[str, str] = Field(default_factory=dict, description="Display colour of each unit (#rrggbb); default: from the unit table or generated")
+    sources: list[Source] = Field(..., min_length=1, max_length=40, description="Project data used as constraints: mapped contacts, structural data, drillholes, sections, fault traces")
 
 
 class Constraints:

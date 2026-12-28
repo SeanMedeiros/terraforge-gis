@@ -1,5 +1,11 @@
 # Map layouts (print composer)
 
+<!-- docs-header -->
+[Documentation](README.md) › User guide
+
+> The print layout composer: a map frame at a true print scale, coordinate grid, legend, atlas pages and export to PDF, SVG and PNG.
+<!-- /docs-header -->
+
 Open it from *Layout ▸ New map layout* or the printer icon.
 
 ## What a layout contains

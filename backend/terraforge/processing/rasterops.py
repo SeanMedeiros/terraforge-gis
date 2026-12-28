@@ -427,7 +427,7 @@ def contour_lines(arr: np.ndarray, transform, levels) -> list[tuple[float, np.nd
 
 
 class ContourParams(BaseModel):
-    band: int = Field(1, ge=1)
+    band: int = Field(1, ge=1, description="Raster band used")
     interval: float | None = Field(None, gt=0, description="Contour interval (raster units)")
     base: float = Field(0.0, description="Contours are base + k·interval")
     levels: str | None = Field(None, max_length=2000, description="Explicit levels, comma-separated (overrides the interval)")
@@ -514,9 +514,9 @@ class ContourOp(Operation):
 
 
 class ZonalParams(BaseModel):
-    band: int = Field(1, ge=1)
+    band: int = Field(1, ge=1, description="Raster band used")
     all_touched: bool = Field(False, description="Use every cell touched by the polygon (default: cell centre inside)")
-    prefix: str = Field("zs_", pattern=r"^[A-Za-z_][A-Za-z0-9_]{0,10}$")
+    prefix: str = Field("zs_", pattern=r"^[A-Za-z_][A-Za-z0-9_]{0,10}$", description="Prefix of the statistics fields added to the polygons (zs_mean, zs_std, …)")
     output_name: str | None = None
 
 

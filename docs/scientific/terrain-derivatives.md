@@ -1,5 +1,11 @@
 # Terrain derivatives: hillshade, slope, aspect
 
+<!-- docs-header -->
+[Documentation](../README.md) › [Scientific reference](README.md)
+
+> Slope, aspect and hillshade from elevation grids (Horn gradient), their edge and NoData handling, and their validation.
+<!-- /docs-header -->
+
 Implementation: `backend/terraforge/processing/terrain.py`. Tests: `backend/tests/test_terrain_numerics.py`, `test_api_workflow.py::test_hillshade_job_and_provenance`.
 
 ## Gradient (Horn, 1981)

@@ -1,5 +1,11 @@
 # Licensing decision
 
+<!-- docs-header -->
+[Documentation](README.md) › Project
+
+> Why TerraForge GIS is licensed under Apache-2.0, the alternatives considered, and the obligations that come with its dependencies.
+<!-- /docs-header -->
+
 **TerraForge GIS is licensed under the Apache License, Version 2.0** (`LICENSE`, `NOTICE`).
 
 The licence was changed from AGPL-3.0-or-later to Apache-2.0 on 2026-11-30, before the first public release.
