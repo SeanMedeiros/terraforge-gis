@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="frontend/public/logo.svg" width="96" height="96" alt="TerraForge GIS logo">
+  <img src="frontend/public/logo.svg" width="120" height="120" alt="TerraForge GIS logo">
 </p>
 
 <h1 align="center">TerraForge GIS</h1>
