@@ -11,7 +11,7 @@ import terraforge.api.demo as demo_api
 from terraforge.demo import DEMO_NAME, STEPS, find_sample_data
 
 
-def _wait(client, timeout=900):
+def _wait(client, timeout=1200):  # the demo build takes 10–15 min on one core
     t0 = time.time()
     seen = set()
     while time.time() - t0 < timeout:

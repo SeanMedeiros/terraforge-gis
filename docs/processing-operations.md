@@ -357,9 +357,9 @@ Limitations:
 
 ### EM 1-D inversion (layered earth)
 
-`em.invert_1d` · version 1.2 · output: em_model
+`em.invert_1d` · version 1.3 · output: em_model
 
-Smooth layered-earth model under every FDEM station or TDEM sounding (SimPEG Simulation1DLayered): conductivity of a fixed stack of layers thickening with depth. FDEM: HCP and VCP coils at the stated height, in-phase and quadrature, optional fixed susceptibility. TDEM: central loop, offset loop or airborne system (polygonal loop or dipole transmitter at a height, receiver at any offset, z or x component), step-off, ramp-off or any piecewise-linear waveform.
+Smooth layered-earth model under every FDEM station or TDEM sounding (SimPEG Simulation1DLayered): conductivity of a fixed stack of layers thickening with depth. FDEM: HCP and VCP coils at the stated height, in-phase and quadrature, susceptibility fixed or inverted (one uniform value per sounding). TDEM: central loop, offset loop or airborne system (polygonal loop or dipole transmitter at a height, receiver at any offset, z or x component), step-off, ramp-off or any piecewise-linear waveform.
 
 Method and validation: [electromagnetics](scientific/electromagnetics.md)
 
@@ -371,10 +371,11 @@ Method and validation: [electromagnetics](scientific/electromagnetics.md)
 |---|---|---|---|
 | `n_layers` | integer | `20` | Layers including the basal half-space |
 | `first_thickness` | number | — | Thickness of the top layer (m); default FDEM 0.1 × the smallest coil separation, TDEM 2 m |
-| `depth` | number | — | Depth to the top of the basal half-space (m); default FDEM 1.5 × the largest separation, TDEM 300 m |
+| `depth` | number | — | Depth to the top of the basal half-space (m); default FDEM 1.5 × the largest separation on the ground, 100 m in the air; TDEM 300 m |
 | `rel_error` | number | `0.05` | Relative data error |
 | `floor` | number | — | Absolute error floor (FDEM ppm; TDEM in the data units); default FDEM 20 ppm, TDEM 1 % of the median of the last gate |
-| `susceptibility` | number | `0.0` | FDEM: uniform magnetic susceptibility (SI) held fixed |
+| `susceptibility` | number | `0.0` | FDEM: uniform magnetic susceptibility (SI) held fixed (ignored when it is inverted) |
+| `invert_susceptibility` | boolean | `false` | FDEM: invert one uniform magnetic susceptibility per sounding with the conductivities (needs the in-phase) |
 | `use_inphase` | boolean | `true` | FDEM: invert the in-phase as well as the quadrature |
 | `stride` | integer | `1` | Invert every n-th sounding |
 | `max_iter` | integer | `40` | Maximum Gauss-Newton iterations per sounding (LCI: per segment) |
@@ -393,8 +394,8 @@ Limitations:
 
 - 1-D: every sounding is interpreted as horizontal layers under it; lateral changes and 3-D bodies produce artefacts.
 - Smooth models: sharp interfaces are spread over several layers; depths of interfaces are approximate.
-- Soundings are inverted independently (no lateral constraints).
-- Susceptibility (FDEM) is held fixed, not inverted; TDEM ignores susceptibility and induced polarisation.
+- Independent mode: no lateral constraints; LCI: lateral smoothness of ln σ only (not of susceptibility).
+- FDEM susceptibility is either fixed or inverted as ONE uniform value per sounding (all layers): a susceptible layer at depth gives an apparent, smaller value, and its depth is not resolved. TDEM ignores susceptibility and induced polarisation.
 - TDEM: the receiver offset is constant or per sample (in-line, vertical), the transmitter level; loop pitch/roll, receiver tilt, the system's low-pass filters, gate-window integration and the repetition of the waveform (previous half-cycles) are not modelled; coincident loops are not supported.
 
 ### FDEM apparent conductivity

@@ -3,7 +3,7 @@
 <!-- docs-header -->
 [Documentation](../README.md) › [Scientific reference](README.md)
 
-> FDEM and TDEM survey registration, half-space apparent conductivity and resistivity, and 1-D inversion of soundings — independent or laterally constrained, including airborne system geometry and waveforms.
+> FDEM and TDEM survey registration, half-space apparent conductivity and resistivity, and 1-D inversion of soundings — independent or laterally constrained, including airborne system geometry and waveforms and FDEM magnetic susceptibility.
 <!-- /docs-header -->
 
 <!-- toc -->
@@ -163,7 +163,8 @@ At fixed t, the response is not monotonic in σ: it has an early-time and a late
 
 - **Model.** Each sounding is inverted on its own for ln σ of a fixed stack of layers over a basal half-space.
   - Default: 20 layers in all. Thicknesses grow geometrically from the first thickness to the half-space top:
-    - FDEM: 0.1 × the smallest coil separation, down to 1.5 × the largest;
+    - FDEM: 0.1 × the smallest coil separation, down to 1.5 × the largest on the ground, or 100 m when the
+      median sensor height is above 1 m (airborne);
     - TDEM: 2 m, down to 300 m.
 - **Regularisation.** Smooth (Occam-like; Constable et al. 1987): SimPEG `WeightedLeastSquares` on the layer mesh,
   with α_s = 10⁻³ towards a homogeneous reference and first-derivative smoothness in depth.
@@ -171,8 +172,12 @@ At fixed t, the response is not monotonic in σ: it has an early-time and a late
   - β starts from the largest eigenvalue and is halved each iteration. The inversion stops at χ² ≤ 1 or after
     `max_iter` (default 40).
 - **FDEM.** HCP and VCP coil pairs at the stated height (per sample or constant). Data are the in-phase and
-  quadrature in ppm; the in-phase is optional. Errors default to 5 % + 20 ppm. An optional uniform susceptibility is
-  held fixed, not inverted.
+  quadrature in ppm; the in-phase is optional. Errors default to 5 % + 20 ppm. Susceptibility is either held fixed
+  (uniform, default 0) or inverted (see *Magnetic susceptibility (FDEM)* below). Starting model: the median LIN σa on
+  the ground; at a height the best homogeneous half-space (the LIN estimate assumes coils on the ground).
+- **Unbounded failures.** Without susceptibility the model is unbounded. Data the 1-D model cannot fit can drive
+  ln σ to overflow, and the forward then returns NaN. Such a sounding is inverted again with σ bounded to
+  10⁻⁵–10 S/m (SimPEG `ProjectedGNCG`), and the operation reports how many were.
 - **TDEM, central loop.** The circular loop of the stated radius, or of equal area for a square one; receiver at the
   centre. Data: dBz/dt per unit current. Starting model: the late-time ρa.
 - **TDEM, offset loop and airborne.** The transmitter is the registered loop as a horizontal wire polygon (square
@@ -220,6 +225,45 @@ At fixed t, the response is not monotonic in σ: it has an early-time and a late
     2; median ratio to the true model: cover σ 1.07, bedrock σ 0.98. The same data inverted as a central loop on
     the ground with a step-off — ignoring the height, the offset and the waveform — are fitted as well (1-D
     equivalence) but give a cover about 15 times too resistive: the geometry is not optional.
+- **Magnetic susceptibility (FDEM).** Optional (*Susceptibility: inverted (uniform)*, parameter
+  `invert_susceptibility`; needs the in-phase of every channel). One susceptibility χ (SI) per sounding, the same in
+  every layer (μ = μ0 (1 + χ), SimPEG `ChiMap`), is inverted together with ln σ of the layers:
+  - why it matters: a susceptible ground adds a nearly frequency-independent negative in-phase, largest at the low
+    frequencies, and hardly changes the quadrature (Beard & Nyquist 1998; Huang & Fraser 1998). With μ = μ0 the
+    1-D model cannot fit it and distorts the conductivities instead;
+  - χ is bounded to 0–1 SI and σ to 10⁻⁵–10 S/m (projected Gauss-Newton); a weak smallness (weight 10⁻²) pulls χ
+    towards 0, so it stays 0 where the data do not need it;
+  - **why only one uniform value.** A χ per layer was tried and rejected: with five frequencies it is not
+    resolved — χ spread to the surface and the deep resistivities collapsed to 0–1 Ω·m on the test case. A single
+    value is what the data constrain. For a susceptible layer at depth it is an **apparent**, smaller value, and its
+    depth is not recovered;
+  - in LCI each sounding has its own χ, without a lateral constraint on it;
+  - about 3 s per sounding (11–12 Gauss-Newton iterations typically), against about 1 s without χ.
+- **Validation of the susceptibility** (`tests/test_em_susceptibility.py`; five HCP frequencies 400–140 000 Hz, 8 m,
+  30 m height, data from SimPEG's 1-D simulation with a fixed μ, independent of the inversion's χ parametrisation,
+  noise 2 % + 5 ppm):
+  - derivatives with respect to ln σ and χ: Jvec = finite differences (relative 10⁻⁵), Jtvec its adjoint (10⁻⁸);
+  - uniform χ 0.02 over two layers: χ recovered within ±0.004, top σ within a factor 1.6, χ² below 1.5; with χ held
+    at 0 the same data give χ² more than five times larger;
+  - no susceptibility: χ below 0.005;
+  - χ 0.05 only between 20 and 50 m: an apparent χ between 0.001 and 0.03 fits the data — the limitation above;
+  - LCI of six soundings, χ 0.03 in two: each χ within ±0.006.
+  - *Sample helicopter FDEM line* (every 2nd of 101 soundings, errors 2 % + 5 ppm; measured by hand, the test suite
+    uses every 5th):
+
+    | | With χ | Without χ |
+    |---|---|---|
+    | χ² median (all 51) | 0.88, none above 2 | 0.77, 6 above 2 |
+    | χ² median in the susceptible segment (7 soundings) | 0.76 | 14.8 |
+    | χ in the segment (true 0.03) | 0.031–0.035 | — |
+    | χ outside the segment (true 0) | median 0, at most 0.012 | — |
+    | Cover σ, median ratio to the truth | 1.00 | 1.01 |
+    | Bedrock σ in the segment, median ratio | 1.17 | 0.01 (100 times too conductive) |
+
+    Without χ, 3 soundings of the segment failed unbounded and were inverted again with bounds. The spurious χ of
+    up to 0.012 SI where there is none (at the start of the line, over the 250 Ω·m unit) is the size of what noise
+    and the trade-off with the conductivities produce here: do not interpret values of about 0.01 SI on their own.
+    LCI with χ: χ 0.031–0.039 in the segment, at most 0.009 outside, χ² median 0.78, in 1.5 minutes against 4.
 - **Laterally constrained inversion (LCI).** Optional (*Soundings: laterally constrained*). The soundings of each
   line are inverted together, as in the LCI of Auken & Christiansen (2004) and Auken et al. (2005), but with the
   same smooth many-layer models (not a few layers with sharp interfaces):
@@ -256,7 +300,8 @@ At fixed t, the response is not monotonic in σ: it has an early-time and a late
   - LCI: smooth models only (no few-layer sharp-interface parametrisation, no constraints on interface depths), no
     spatially constrained inversion across lines, no model uncertainty;
   - smooth models spread interfaces over several layers;
-  - susceptibility is fixed, not inverted; IP and superparamagnetic effects are not modelled;
+  - FDEM susceptibility: one uniform value per sounding (apparent for a layer at depth), no frequency-dependent
+    (superparamagnetic) permeability; TDEM ignores susceptibility; IP is not modelled;
   - TDEM: the loop is level (no pitch or roll), the receiver is not tilted, the cross-line offset is constant; the
     system's low-pass filters, gate-window integration and the repetition of the waveform (earlier half-cycles,
     bipolar base frequency) are not modelled; the waveform is piecewise linear (curved turn-offs must be sampled);
@@ -278,6 +323,10 @@ At fixed t, the response is not monotonic in σ: it has an early-time and a late
 - Auken, E., Christiansen, A. V., Jacobsen, B. H., Foged, N. and Sørensen, K. I. (2005). Piecewise 1D laterally
   constrained inversion of resistivity data. *Geophysical Prospecting* 53, 497–506.
 
+- Beard, L.P. & Nyquist, J.E. (1998). Simultaneous inversion of airborne electromagnetic data for resistivity and
+  magnetic permeability. *Geophysics* 63(5), 1556–1564. doi:10.1190/1.1444452
+- Huang, H. & Fraser, D.C. (1998). Magnetic permeability and electrical resistivity mapping with a multifrequency
+  airborne EM system. *Exploration Geophysics* 29(2), 249–253. doi:10.1071/EG998249
 - Ward, S.H. & Hohmann, G.W. (1988). Electromagnetic theory for geophysical applications. In Nabighian (ed.), *Electromagnetic Methods in Applied Geophysics*, Vol. 1, SEG, 131–311.
 - McNeill, J.D. (1980). *Electromagnetic terrain conductivity measurement at low induction numbers*. Geonics Technical Note TN-6.
 - Spies, B.R. & Frischknecht, F.C. (1991). Electromagnetic sounding. In Nabighian (ed.), Vol. 2, 285–425.
@@ -295,6 +344,8 @@ All of these are **synthetic**:
 - `synthetic_fdem_ground_utm23s.csv`, with its system file and truth file;
 - `synthetic_tdem_soundings_utm23s.csv`, with its system file and two-layer truth model;
 - `synthetic_aem_line_utm23s.csv`: 50 airborne TDEM soundings of a generic helicopter-style system (octagonal loop,
-  offset receiver, trapezoidal waveform), with its system file and two-layer truth model.
+  offset receiver, trapezoidal waveform), with its system file and two-layer truth model;
+- `synthetic_hem_line_utm23s.csv`: 101 airborne FDEM soundings of a generic helicopter bird (five HCP frequencies,
+  8 m), crossing a susceptible segment (0.03 SI between 1400 and 2000 m), with its system file and truth model.
 
 See `sample-data/README.md`.

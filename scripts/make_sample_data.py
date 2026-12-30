@@ -1037,6 +1037,69 @@ def aem(out: Path, geology_path: Path) -> None:
         "noise": "3 % + 0.001 pV/(A·m⁴)", "frame": "x in-line (flight direction), y cross-line, z up; offsets from the loop centre"}, indent=2))
 
 
+HEM_FREQS = [400.0, 1800.0, 8200.0, 40000.0, 140000.0]  # Hz, HCP, 8 m separation (a generic helicopter FDEM bird)
+HEM_SEP = 8.0
+HEM_CHI = {"chi_SI": 0.03, "from_m": 1400.0, "to_m": 2000.0}  # SYNTHETIC susceptible (magnetite-bearing) segment
+
+
+def hem(out: Path, geology_path: Path) -> None:
+    """SYNTHETIC helicopter-style airborne FDEM line (a generic system, not a commercial one) parallel to A–A′, 300 m SW.
+
+    Five horizontal coplanar coil pairs (400, 1800, 8200, 40 000 and 140 000 Hz, 8 m separation) in a bird 25–40 m
+    above the ground (field BIRD_ALT, exact). Two-layer earth per sounding: a 100 ohm.m cover 10–30 m thick over the
+    bedrock of the mapped unit (EM_SIGMA; within 100 m of the NE fault 0.05 S/m). Between 1400 and 2000 m along the line
+    the whole column has a magnetic susceptibility of 0.03 SI (a SYNTHETIC magnetite-bearing body; elsewhere 0).
+    Forward modelled with SimPEG's 1-D layered FDEM simulation (magnetic dipoles, μ = μ0 (1 + χ)); secondary field in
+    ppm of the primary, in-phase and quadrature; noise 2 % + 5 ppm. Soundings every 50 m.
+    """
+    import sys as _sys
+
+    _sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
+    from simpeg import maps
+    from simpeg.electromagnetics import frequency_domain as sfdem
+
+    from terraforge.geophysics import em1d
+    from terraforge.geophysics.em import MU0
+
+    rng = np.random.default_rng(SEED + 37)
+    sig = _em_sigma_fn(geology_path, 100.0, 0.05)
+    h4, h3 = (606300.0, 7795500.0), (605200.0, 7796800.0)
+    dx, dy = h3[0] - h4[0], h3[1] - h4[1]
+    ln = math.hypot(dx, dy)
+    nx, ny = dy / ln, -dx / ln  # unit normal (towards the NE); this line lies on the other side
+    p0 = (h4[0] - 0.8 * dx - 300 * nx, h4[1] - 0.8 * dy - 300 * ny)
+    p1 = (h3[0] + 1.2 * dx - 300 * nx, h3[1] + 1.2 * dy - 300 * ny)
+    length = math.hypot(p1[0] - p0[0], p1[1] - p0[1])
+    chans = [em1d.FdemChannel(f, HEM_SEP, "HCP") for f in HEM_FREQS]
+    rows, truth = [], []
+    for i, d in enumerate(np.arange(50.0, length - 25.0, 50.0)):
+        x, y = p0[0] + (p1[0] - p0[0]) * d / length, p0[1] + (p1[1] - p0[1]) * d / length
+        s2, src = sig(x, y)
+        thick = 20.0 + 10.0 * math.sin(d / 400.0)
+        h = 32.5 + 7.5 * math.sin(d / 300.0 + 0.5)
+        chi = HEM_CHI["chi_SI"] if HEM_CHI["from_m"] <= d <= HEM_CHI["to_m"] else 0.0
+        sim = sfdem.Simulation1DLayered(survey=em1d._fdem_survey(chans, h), thicknesses=np.array([thick]), sigmaMap=maps.ExpMap(nP=2),
+                                        mu=MU0 * (1 + chi) * np.ones(2))
+        dd = sim.dpred(np.log([1 / 100.0, s2]))  # ppm, (in-phase, quadrature) per frequency
+        noisy = dd + rng.normal(0, 0.02 * np.abs(dd) + 5.0)
+        r = {"FID": 2000 + i, "LINE": "L1020", "X": round(x, 2), "Y": round(y, 2), "DIST_M": round(d, 1), "BIRD_ALT": round(h, 2)}
+        for k, f in enumerate(HEM_FREQS):
+            r[f"I{int(f)}"] = round(float(noisy[2 * k]), 2)
+            r[f"Q{int(f)}"] = round(float(noisy[2 * k + 1]), 2)
+        r["data_origin"] = "SYNTHETIC"
+        rows.append(r)
+        truth.append({"FID": r["FID"], "cover_thickness_m": round(thick, 2), "cover_sigma_S_m": 1 / 100.0, "bedrock_sigma_S_m": s2,
+                      "bedrock": src, "susceptibility_SI": chi, "bird_height_m": round(h, 2)})
+    pd.DataFrame(rows).to_csv(out / "synthetic_hem_line_utm23s.csv", index=False)
+    pd.DataFrame(truth).to_csv(out / "synthetic_hem_model_truth.csv", index=False)
+    (out / "synthetic_hem_system.json").write_text(json.dumps({
+        "data_origin": "SYNTHETIC", "coil": "HCP", "height_field": "BIRD_ALT", "units": "ppm", "quadrature_sign": 1,
+        "channels": [{"frequency_hz": f, "separation_m": HEM_SEP, "inphase_field": f"I{int(f)}", "quadrature_field": f"Q{int(f)}"} for f in HEM_FREQS],
+        "susceptible_segment": HEM_CHI,
+        "forward_model": "SimPEG Simulation1DLayered (FDEM, magnetic dipoles, mu = mu0 (1 + chi))",
+        "noise": "2 % + 5 ppm (Gaussian)"}, indent=2))
+
+
 LIDAR_BOX = (603800.0, 604400.0, 7796000.0, 7796400.0)  # 600 m × 400 m inside the DEM
 
 
@@ -1208,6 +1271,7 @@ def main() -> None:
     fdem(out, g)
     tdem(out, g)
     aem(out, g)
+    hem(out, g)
     lidar(out, out / "synthetic_dem_utm23s.tif")
     write_readme(out)
     print(f"Synthetic sample data written to {out}")
@@ -1270,6 +1334,11 @@ def write_readme(out: Path) -> None:
         "z component, trapezoidal waveform with a 40 µs two-segment turn-off; −dBz/dt per peak moment in pV/(A·m⁴), gates Z01–Z22 from "
         "0.015 to 4 ms; two-layer earth (80 ohm.m cover 20–45 m over the mapped bedrock, conductive fault zone) forward-modelled with SimPEG "
         "1-D (wire loop, piecewise-linear waveform); noise 3 % + 0.001. System: synthetic_aem_system.json; model: synthetic_aem_model_truth.csv |\n"
+        "| synthetic_hem_line_utm23s.csv | 101 airborne FDEM soundings on line L1020, 300 m SW of A–A′ (a generic helicopter-style bird, "
+        "not a commercial system): horizontal coplanar coils, 8 m separation, 400, 1800, 8200, 40 000 and 140 000 Hz, bird 25–40 m above "
+        "the ground (BIRD_ALT); in-phase I<f> and quadrature Q<f> in ppm; two-layer earth (100 ohm.m cover 10–30 m over the mapped bedrock, "
+        "conductive fault zone) and a magnetic susceptibility of 0.03 SI between 1400 and 2000 m along the line (0 elsewhere), "
+        "forward-modelled with SimPEG 1-D; noise 2 % + 5 ppm. System: synthetic_hem_system.json; model: synthetic_hem_model_truth.csv |\n"
         "| synthetic_lidar_unclassified_utm23s.laz | airborne lidar tile (LAS 1.4, point format 6, LAZ), 480 000 points (2/m²) over "
         "600 m × 400 m inside the DEM, delivered UNCLASSIFIED: bare earth = the synthetic DEM + 3 cm noise, six flat-roofed buildings, "
         "400 trees (crown and ground returns), 60 isolated low outliers; CRS EPSG:31983 as a WKT VLR. The true class of every point "

@@ -318,7 +318,19 @@ def build_demo(c, samples: Path, progress: Callable[[int, int, str], None] | Non
                "tdem_sign": asys["tdem_sign"], "height_field": asys["height_field"], "waveform": asys["waveform"], "station_field": "FID"},
     }).raise_for_status()
     aem1d_id = job("em.invert_1d", {"survey": aem_ds["id"]}, {"stride": 2, "floor": 0.001, "output_name": "Airborne TDEM L1010 — 1-D models (synthetic)"})
-    log(f"EM: FDEM σa {sig_id} (grid {sig_grid}), TDEM ρa {rho_id}, 1-D models {em1d_id}, LCI {lci_id}, airborne 1-D models {aem1d_id}")
+    # airborne FDEM line (generic helicopter bird, 5 frequencies HCP) crossing a susceptible (magnetite-bearing) segment
+    hsys = json.loads((samples / "synthetic_hem_system.json").read_text())
+    hem_ds = imp(upload(samples / "synthetic_hem_line_utm23s.csv"), name="Airborne FDEM line L1020 (synthetic)", x_field="X", y_field="Y", assign_crs="EPSG:31983")
+    c.put(f"/api/datasets/{hem_ds['id']}/geophysics", json={
+        "method": "electromagnetics", "channel": "Q8200", "channel_kind": "em_response", "units": "ppm", "line_field": "LINE", "order_field": "DIST_M",
+        "data_status": "corrected", "survey": {"name": "Synthetic helicopter FDEM line", "platform": "airborne"},
+        "em": {"system": "fdem", "height_field": hsys["height_field"], "station_field": "FID",
+               "fdem_channels": [ch | {"coil": hsys["coil"], "units": hsys["units"]} for ch in hsys["channels"]]},
+    }).raise_for_status()
+    hem1d_id = job("em.invert_1d", {"survey": hem_ds["id"]}, {"stride": 4, "rel_error": 0.02, "floor": 5.0, "invert_susceptibility": True,
+                                                              "output_name": "Airborne FDEM L1020 — 1-D models with susceptibility (synthetic)"})
+    log(f"EM: FDEM σa {sig_id} (grid {sig_grid}), TDEM ρa {rho_id}, 1-D models {em1d_id}, LCI {lci_id}, airborne 1-D models {aem1d_id}, "
+        f"airborne FDEM with susceptibility {hem1d_id}")
 
     step('Lidar: ground classification, DTM, height above ground')
     # Lidar tile (SYNTHETIC, delivered unclassified): import, ground classification, DTM and height above ground

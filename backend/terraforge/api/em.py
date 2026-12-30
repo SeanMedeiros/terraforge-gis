@@ -42,7 +42,8 @@ def _model_npz(ds: Dataset):
 
 @router.get("/api/datasets/{dataset_id}/em/model")
 def em_model(line: str | None = None, ds: Dataset = Depends(get_dataset)):
-    """1-D models of one line (default the first), in along-line order: σ (S/m) per layer, χ², data and predictions."""
+    """1-D models of one line (default the first), in along-line order: σ (S/m) per layer, χ², data and predictions, and the
+    inverted uniform susceptibility per sounding (SI) when it was inverted (otherwise null)."""
     import math
 
     import numpy as np
@@ -62,6 +63,7 @@ def em_model(line: str | None = None, ds: Dataset = Depends(get_dataset)):
             "sigma": clean(z["sigma"][sel], 7), "chi2": [None if not math.isfinite(v) else round(float(v), 4) for v in z["chi2"][sel]],
             "dobs": clean(z["dobs"][sel], 10 if (ds.metadata_ or {}).get("em_model", {}).get("system") == "tdem" else 4),
             "dpred": clean(z["dpred"][sel], 10 if (ds.metadata_ or {}).get("em_model", {}).get("system") == "tdem" else 4),
+            "susceptibility": ([None if not math.isfinite(v) else round(float(v), 6) for v in z["chi"][sel]] if "chi" in z.files else None),
             "segment": (z["segment"][sel].astype(int).tolist() if "segment" in z.files else [-1] * int(sel.size)),
             "meta": (ds.metadata_ or {}).get("em_model", {})}
 
@@ -74,12 +76,15 @@ def em_model_csv(ds: Dataset = Depends(get_dataset)):
 
     z = _model_npz(ds)
     tops = z["tops"]
+    has_chi = "chi" in z.files
     rows = []
     for i in range(len(z["x"])):
         for k in range(len(tops)):
             rows.append((z["line"][i], z["station"][i], z["x"][i], z["y"][i], z["distance"][i], k + 1, tops[k],
-                         tops[k + 1] if k + 1 < len(tops) else np.nan, z["sigma"][i, k], 1 / z["sigma"][i, k], z["chi2"][i]))
-    df = pd.DataFrame(rows, columns=["line", "station", "x", "y", "distance_m", "layer", "top_m", "bottom_m", "sigma_S_m", "rho_ohm_m", "chi2"])
+                         tops[k + 1] if k + 1 < len(tops) else np.nan, z["sigma"][i, k], 1 / z["sigma"][i, k], z["chi2"][i])
+                        + ((z["chi"][i],) if has_chi else ()))
+    df = pd.DataFrame(rows, columns=["line", "station", "x", "y", "distance_m", "layer", "top_m", "bottom_m", "sigma_S_m", "rho_ohm_m", "chi2"]
+                      + (["susceptibility_SI"] if has_chi else []))
     meta = (ds.metadata_ or {}).get("em_model", {})
     head = f"# TerraForge GIS EM 1-D models ({meta.get('system', '').upper()}, {meta.get('settings', {}).get('engine', '')}); CRS {ds.crs_name}; bottom of the last layer = half-space\n"
     name = "".join(c if c.isalnum() or c in "-_" else "_" for c in ds.name)

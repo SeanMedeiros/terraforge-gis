@@ -153,9 +153,13 @@ export function buildTour(datasets: Dataset[], layers: LayerNode[], sections: Se
     ['d:TDEM soundings A–A′ — LCI models (synthetic)'],
     () => ({ dialog: { kind: 'em1d-view', payload: { modelId: ds('TDEM soundings A–A′ — LCI models (synthetic)')!.id } } }));
   add('aem', 'Airborne EM 1-D models',
-    'An airborne TDEM line (generic helicopter-style system): an octagonal loop 28–44 m above the ground, the receiver 15 m behind it, a trapezoidal waveform. Every 4th sounding inverted with that geometry and waveform; the 80 Ω·m cover over the bedrock is recovered.',
+    'An airborne TDEM line (generic helicopter-style system): an octagonal loop 28–44 m above the ground, the receiver 15 m behind it, a trapezoidal waveform. Every 2nd sounding inverted with that geometry and waveform; the 80 Ω·m cover over the bedrock is recovered.',
     ['d:Airborne TDEM L1010 — 1-D models (synthetic)'],
     () => ({ dialog: { kind: 'em1d-view', payload: { modelId: ds('Airborne TDEM L1010 — 1-D models (synthetic)')!.id } } }));
+  add('hem', 'Airborne FDEM with susceptibility',
+    'An airborne FDEM line (generic helicopter bird, five frequencies, 25–40 m above the ground) crossing a synthetic magnetite-bearing segment (0.03 SI between 1.4 and 2 km). Every 4th sounding is inverted for the conductivities and one uniform susceptibility: the purple strip above the section recovers the segment. Without it the low-frequency in-phase there cannot be fitted. A susceptible layer at depth would give a smaller, apparent value.',
+    ['d:Airborne FDEM L1020 — 1-D models with susceptibility (synthetic)'],
+    () => ({ dialog: { kind: 'em1d-view', payload: { modelId: ds('Airborne FDEM L1020 — 1-D models with susceptibility (synthetic)')!.id } } }));
   add('lidar', 'Lidar point cloud',
     'An unclassified tile classified into ground and non-ground, then turned into a 2 m terrain model and a height-above-ground grid. Open the point cloud in 3-D.',
     ['d:Lidar tile — ground classified (synthetic)', 'l:Lidar DTM 2 m'],

@@ -8,6 +8,7 @@ Run:  python -m pytest e2e/test_e2e.py -s
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import time
@@ -1577,6 +1578,49 @@ def test_airborne_em_workflow(page: Page):
     expect(page.get_by_test_id("em1d-system")).to_contain_text("heights field TX_ALT")
     page.get_by_test_id("em1d-depth").fill("200")
     shot(page, "m4_aem_1d_models")
+    page.locator("[data-testid=em1d-viewer] button[aria-label=Close]").click()
+
+
+def test_airborne_fdem_susceptibility(page: Page):
+    """Airborne FDEM (generic helicopter bird) registered from its system description; the 1-D inversion with one
+    uniform susceptibility per sounding and its profile strip above the section."""
+    import httpx
+
+    name = f"E2E HEM {int(time.time())}"
+    c = httpx.Client(base_url=URL, timeout=120)
+    pid = c.post("/api/projects", json={"name": name, "crs": "EPSG:31983"}).raise_for_status().json()["id"]
+    f = SAMPLES / "synthetic_hem_line_utm23s.csv"
+    u = c.post("/api/uploads", files=[("files", (f.name, f.read_bytes()))]).raise_for_status().json()
+    dsid = c.post(f"/api/projects/{pid}/datasets/import", params={"upload_id": u["upload_id"]},
+                  json={"path": u["items"][0]["path"], "x_field": "X", "y_field": "Y", "assign_crs": "EPSG:31983",
+                        "name": "HEM line (synthetic)"}).raise_for_status().json()["id"]
+    hs = json.loads((SAMPLES / "synthetic_hem_system.json").read_text())
+    c.put(f"/api/datasets/{dsid}/geophysics", json={
+        "method": "electromagnetics", "channel": "Q8200", "channel_kind": "em_response", "units": "ppm", "line_field": "LINE", "order_field": "DIST_M",
+        "data_status": "corrected", "survey": {"platform": "airborne"},
+        "em": {"system": "fdem", "height_field": hs["height_field"], "station_field": "FID",
+               "fdem_channels": [ch | {"coil": "HCP", "units": "ppm"} for ch in hs["channels"]]}}).raise_for_status()
+    page.goto(URL)
+    page.locator(".project-open", has_text=name).click()
+    expect(page.get_by_test_id("project-title")).to_contain_text(name)
+    page.get_by_test_id("menu-geophysics").click()
+    page.get_by_test_id("menu-geo-panel").click()
+    page.get_by_test_id("geo-dataset").select_option(dsid)
+    page.get_by_test_id("em1d-chi-mode").select_option("inv")
+    expect(page.get_by_test_id("em1d-chi")).to_have_count(0)  # no fixed value while it is inverted
+    page.get_by_test_id("em1d-stride").fill("10")
+    page.get_by_test_id("em1d-rel").fill("2")
+    page.get_by_test_id("em1d-floor").fill("5")  # the noise of the sample data: 2 % + 5 ppm
+    page.get_by_test_id("em1d-run").click()
+    expect(page.get_by_test_id("em1d-models")).to_contain_text("11/11 soundings", timeout=400000)
+    expect(page.get_by_test_id("em1d-models")).to_contain_text("susceptibility inverted")
+    mods = [d for d in c.get(f"/api/projects/{pid}/datasets").json() if d["kind"] == "em_model"]
+    assert mods[0]["metadata"]["em_model"]["susceptibility_SI"]["max"] > 0.02
+    page.locator("[data-testid^=em1d-open-]").first.click()
+    expect(page.get_by_test_id("em1d-svg")).to_contain_text("FDEM 1-D models", timeout=30000)
+    expect(page.get_by_test_id("em1d-chi-strip")).to_contain_text("uniform (apparent) susceptibility per sounding")
+    expect(page.locator("[data-testid=em1d-chi-strip] circle")).to_have_count(11)
+    shot(page, "m4_hem_susceptibility")
     page.locator("[data-testid=em1d-viewer] button[aria-label=Close]").click()
 
 
@@ -3181,7 +3225,7 @@ def test_demo_project_and_tour(page: Page):
         "map": None, "stereonet": "structural-panel", "drillholes": "bh-panel", "variogram": "vg-dialog", "declustering": "gs-dialog", "indicators": "ik-dialog", "cokriging": "cok-dialog",
         "section": "section-viewer", "fence": "fence-viewer", "model3d": "gm-viewer", "magnetics": "geo-panel", "kriging": "geo-panel",
         "levelling": None, "gravity": None, "ert": "ert-viewer", "radiometrics": None, "seismic": "seis-viewer",
-        "em": "em-viewer", "em1d": "em1d-viewer", "lci": "em1d-viewer", "aem": "em1d-viewer", "lidar": "pc-viewer", "layout": "layout-composer", "history": "layer-props",
+        "em": "em-viewer", "em1d": "em1d-viewer", "lci": "em1d-viewer", "aem": "em1d-viewer", "hem": "em1d-viewer", "lidar": "pc-viewer", "layout": "layout-composer", "history": "layer-props",
     }
     steps = page.locator("[data-testid^='tour-step-']")
     assert steps.count() == len(expects)

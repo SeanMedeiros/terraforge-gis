@@ -42,9 +42,9 @@
   - Open an existing one.
   - Open a `.tfproj.json` file.
   - **Demo project**: build it (the first time) or open it. The demo is built from **synthetic** sample data by the
-    server, running every import and processing step for real, so it takes about 5–10 minutes; a progress bar shows the
+    server, running every import and processing step for real, so it takes about 10–15 minutes; a progress bar shows the
     current stage. **Rebuild** deletes the existing demo project and builds it again.
-- **Demo tour** (opens with the demo project; **Help ▸ Demo tour** reopens it): 24 steps, each with a short
+- **Demo tour** (opens with the demo project; **Help ▸ Demo tour** reopens it): 25 steps, each with a short
   explanation and a **Show me** button that turns on the right layers, zooms to them and opens the right panel or
   viewer: the geological map, stereonet, drillholes, variography, declustering, indicator kriging, co-kriging,
   cross-section, fence diagram, 3-D model, magnetics, kriging of the magnetic grid, levelling, gravity,

@@ -1,0 +1,46 @@
+{
+  "data_origin": "SYNTHETIC",
+  "coil": "HCP",
+  "height_field": "BIRD_ALT",
+  "units": "ppm",
+  "quadrature_sign": 1,
+  "channels": [
+    {
+      "frequency_hz": 400.0,
+      "separation_m": 8.0,
+      "inphase_field": "I400",
+      "quadrature_field": "Q400"
+    },
+    {
+      "frequency_hz": 1800.0,
+      "separation_m": 8.0,
+      "inphase_field": "I1800",
+      "quadrature_field": "Q1800"
+    },
+    {
+      "frequency_hz": 8200.0,
+      "separation_m": 8.0,
+      "inphase_field": "I8200",
+      "quadrature_field": "Q8200"
+    },
+    {
+      "frequency_hz": 40000.0,
+      "separation_m": 8.0,
+      "inphase_field": "I40000",
+      "quadrature_field": "Q40000"
+    },
+    {
+      "frequency_hz": 140000.0,
+      "separation_m": 8.0,
+      "inphase_field": "I140000",
+      "quadrature_field": "Q140000"
+    }
+  ],
+  "susceptible_segment": {
+    "chi_SI": 0.03,
+    "from_m": 1400.0,
+    "to_m": 2000.0
+  },
+  "forward_model": "SimPEG Simulation1DLayered (FDEM, magnetic dipoles, mu = mu0 (1 + chi))",
+  "noise": "2 % + 5 ppm (Gaussian)"
+}

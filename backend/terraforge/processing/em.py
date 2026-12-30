@@ -260,10 +260,11 @@ def _tdem_geometry(ei: dict):
 class Em1DParams(BaseModel):
     n_layers: int = Field(20, ge=3, le=60, description="Layers including the basal half-space")
     first_thickness: float | None = Field(None, gt=0, description="Thickness of the top layer (m); default FDEM 0.1 × the smallest coil separation, TDEM 2 m")
-    depth: float | None = Field(None, gt=0, description="Depth to the top of the basal half-space (m); default FDEM 1.5 × the largest separation, TDEM 300 m")
+    depth: float | None = Field(None, gt=0, description="Depth to the top of the basal half-space (m); default FDEM 1.5 × the largest separation on the ground, 100 m in the air; TDEM 300 m")
     rel_error: float = Field(0.05, gt=0, le=1, description="Relative data error")
     floor: float | None = Field(None, gt=0, description="Absolute error floor (FDEM ppm; TDEM in the data units); default FDEM 20 ppm, TDEM 1 % of the median of the last gate")
-    susceptibility: float = Field(0.0, ge=0, le=1, description="FDEM: uniform magnetic susceptibility (SI) held fixed")
+    susceptibility: float = Field(0.0, ge=0, le=1, description="FDEM: uniform magnetic susceptibility (SI) held fixed (ignored when it is inverted)")
+    invert_susceptibility: bool = Field(False, description="FDEM: invert one uniform magnetic susceptibility per sounding with the conductivities (needs the in-phase)")
     use_inphase: bool = Field(True, description="FDEM: invert the in-phase as well as the quadrature")
     stride: int = Field(1, ge=1, description="Invert every n-th sounding")
     max_iter: int = Field(40, ge=1, le=100, description="Maximum Gauss-Newton iterations per sounding (LCI: per segment)")
@@ -283,10 +284,10 @@ class Em1DInvertOp(Operation):
     category = "Geophysics / Electromagnetics"
     description = ("Smooth layered-earth model under every FDEM station or TDEM sounding (SimPEG Simulation1DLayered): conductivity of "
                    "a fixed stack of layers thickening with depth. FDEM: HCP and VCP coils at the stated height, in-phase and "
-                   "quadrature, optional fixed susceptibility. TDEM: central loop, offset loop or airborne system (polygonal loop "
+                   "quadrature, susceptibility fixed or inverted (one uniform value per sounding). TDEM: central loop, offset loop or airborne system (polygonal loop "
                    "or dipole transmitter at a height, receiver at any offset, z or x component), step-off, ramp-off or any "
                    "piecewise-linear waveform.")
-    version = "1.2"
+    version = "1.3"
     inputs = [InputSpec("survey", "vector", "Registered FDEM or TDEM survey (em_response)", ["Point"])]
     Params = Em1DParams
     output_kind = "em_model"
@@ -294,8 +295,9 @@ class Em1DInvertOp(Operation):
     limitations = [
         "1-D: every sounding is interpreted as horizontal layers under it; lateral changes and 3-D bodies produce artefacts.",
         "Smooth models: sharp interfaces are spread over several layers; depths of interfaces are approximate.",
-        "Soundings are inverted independently (no lateral constraints).",
-        "Susceptibility (FDEM) is held fixed, not inverted; TDEM ignores susceptibility and induced polarisation.",
+        "Independent mode: no lateral constraints; LCI: lateral smoothness of ln σ only (not of susceptibility).",
+        ("FDEM susceptibility is either fixed or inverted as ONE uniform value per sounding (all layers): a susceptible layer "
+         "at depth gives an apparent, smaller value, and its depth is not resolved. TDEM ignores susceptibility and induced polarisation."),
         ("TDEM: the receiver offset is constant or per sample (in-line, vertical), the transmitter level; loop pitch/roll, "
          "receiver tilt, the system's low-pass filters, gate-window integration and the repetition of the waveform "
          "(previous half-cycles) are not modelled; coincident loops are not supported."),
@@ -316,6 +318,11 @@ class Em1DInvertOp(Operation):
                 raise OperationValidationError("No channel has a quadrature field")
             if len(ch) * (2 if params.use_inphase else 1) < 3:
                 raise OperationValidationError("Fewer than 3 data per station: a layered model is not constrained")
+            if params.invert_susceptibility:
+                if not params.use_inphase or not all(c.get("inphase_field") for c in ch):
+                    raise OperationValidationError("Inverting susceptibility needs the in-phase of every channel (use_inphase)")
+                if params.susceptibility:
+                    w.append("The fixed susceptibility is ignored: susceptibility is inverted.")
         else:
             conf = ei.get("configuration")
             if conf not in ("central_loop", "offset_loop", "airborne"):
@@ -330,7 +337,7 @@ class Em1DInvertOp(Operation):
                 sv = (g.get("survey") or {}).get("sensor_height_m")
                 if conf == "airborne" and not (ei.get("height_field") or ei.get("height_m") is not None or sv is not None):
                     raise OperationValidationError("Airborne TDEM needs the transmitter height (height field or constant height)")
-            if params.susceptibility:
+            if params.susceptibility or params.invert_susceptibility:
                 w.append("Susceptibility is ignored for TDEM.")
         n = (ds.feature_count or 0) // params.stride
         if n > MAX_SOUNDINGS:
@@ -365,10 +372,14 @@ class Em1DInvertOp(Operation):
         if system == "fdem":
             chans = [c for c in ei["fdem_channels"] if c.get("quadrature_field")]
             first = params.first_thickness or 0.1 * min(c["separation_m"] for c in chans)
-            depth = params.depth or 1.5 * max(c["separation_m"] for c in chans)
             sign = ei.get("quadrature_sign", 1)
             h, h_src = _heights(gdf, ei, g.get("survey") or {})
+            # on the ground the coil separation sets the depth of investigation; in the air (a bird or sensor tens of
+            # metres up, lower frequencies) a fixed 100 m is a conservative default
+            airborne = bool(np.nanmedian(h) > 1.0) if np.isfinite(h).any() else False
+            depth = params.depth or (100.0 if airborne else 1.5 * max(c["separation_m"] for c in chans))
             use_i = params.use_inphase and all(c.get("inphase_field") for c in chans)
+            inv_chi = bool(params.invert_susceptibility and use_i)
             if params.use_inphase and not use_i:
                 warns.append("Some channels have no in-phase field: only the quadrature is inverted.")
             channels = [em1d.FdemChannel(c["frequency_hz"], c["separation_m"], c["coil"]) for c in chans]
@@ -382,7 +393,8 @@ class Em1DInvertOp(Operation):
             floor = params.floor if params.floor is not None else 20.0
             units = "ppm"
             setting = {"channels": [{"frequency_hz": c.frequency_hz, "separation_m": c.separation_m, "coil": c.coil} for c in channels],
-                       "heights": h_src, "susceptibility": params.susceptibility, "inphase_used": use_i}
+                       "heights": h_src, "inphase_used": use_i,
+                       "susceptibility": "inverted (one uniform value per sounding, bounded 0–1 SI)" if inv_chi else params.susceptibility}
         else:
             conf = ei.get("configuration")
             general = conf in ("offset_loop", "airborne")
@@ -425,8 +437,12 @@ class Em1DInvertOp(Operation):
                 setting["loop_radius_m"] = geo.radius
             else:
                 setting |= {"rx_offset_m": list(geo.rx_offset), "rx_offset_fields": [ei.get("rx_dx_field"), ei.get("rx_dz_field")], "heights": h_src}
+        if system != "fdem":
+            inv_chi = False
         layers = em1d.geometric_layers(first, depth, params.n_layers)
         n = len(gdf)
+        chis = np.full(n, np.nan)
+        n_bounded = 0
         sig = np.full((n, layers.n), np.nan)
         chi2 = np.full(n, np.nan)
         iters = np.zeros(n, int)
@@ -448,10 +464,12 @@ class Em1DInvertOp(Operation):
                     if not np.isfinite(h[i]) or h[i] < 0:
                         failed += 1
                         continue
-                    sim = em1d.fdem_simulation(channels, float(h[i]), layers, params.susceptibility)
+                    sim = em1d.fdem_simulation(channels, float(h[i]), layers, 0.0 if inv_chi else params.susceptibility, invert_chi=inv_chi)
                     qs = d[1::2] * 1e-6
                     s0 = np.nanmedian(np.where(qs > 0, em.fdem_lin_sigma(qs, np.array([c.frequency_hz for c in channels]),
                                                                           np.array([c.separation_m for c in channels])), np.nan))
+                    if h[i] > 0:  # the LIN estimate assumes coils on the ground: at height use the best half-space instead
+                        s0 = em1d.halfspace_start(sim if not inv_chi else em1d.fdem_simulation(channels, float(h[i]), layers), d, std, layers.n)
                 elif general:
                     if not (np.isfinite(h[i]) and h[i] >= 0 and np.isfinite(dxs[i]) and np.isfinite(dzs[i])):
                         failed += 1
@@ -469,13 +487,19 @@ class Em1DInvertOp(Operation):
                 if lci:
                     prep[i] = (sim, d, std, s0)
                     continue
-                r = em1d.invert_sounding(sim, d, std, layers, s0, max_iter=params.max_iter)
+                r = em1d.invert_sounding(sim, d, std, layers, s0, max_iter=params.max_iter, invert_chi=inv_chi)
             except Exception as exc:  # noqa: BLE001 — one sounding must not stop the others
                 failed += 1
                 if failed <= 3:
                     warns.append(f"Sounding {i + 1}: {exc}")
                 continue
             sig[i], chi2[i], iters[i], pred[i] = r.sigma, r.chi2, r.iterations, r.predicted
+            if r.chi is not None:
+                chis[i] = r.chi
+            if any("bounded" in w for w in r.warnings):
+                n_bounded += 1
+        if n_bounded:
+            warns.append(f"{n_bounded} sounding(s): the unbounded inversion failed and was repeated with σ bounded to 1e-5–10 S/m.")
         lci_info: dict = {}
         if lci:
             segs = []
@@ -496,19 +520,23 @@ class Em1DInvertOp(Operation):
                 try:
                     if seg.size == 1:
                         i = int(seg[0])
-                        r = em1d.invert_sounding(*prep[i][:3], layers, prep[i][3], max_iter=params.max_iter)
+                        r = em1d.invert_sounding(*prep[i][:3], layers, prep[i][3], max_iter=params.max_iter, invert_chi=inv_chi)
                         sig[i], chi2[i], iters[i], pred[i] = r.sigma, r.chi2, r.iterations, r.predicted
+                        if r.chi is not None:
+                            chis[i] = r.chi
                         segment[i] = k
                         continue
                     s0 = float(np.exp(np.median(np.log([prep[int(i)][3] for i in seg]))))
                     rl = em1d.invert_line([prep[int(i)][0] for i in seg], [prep[int(i)][1] for i in seg], [prep[int(i)][2] for i in seg],
-                                          layers, dist[seg], s0, lateral=params.lateral, max_iter=params.max_iter)
+                                          layers, dist[seg], s0, lateral=params.lateral, max_iter=params.max_iter, invert_chi=inv_chi)
                 except Exception as exc:  # noqa: BLE001 — one segment must not stop the others
                     failed += seg.size
                     warns.append(f"Segment {k + 1} ({seg.size} soundings): {exc}")
                     continue
                 for j, i in enumerate(seg):
                     sig[i], chi2[i], iters[i], pred[i], segment[i] = rl.sigma[j], rl.chi2[j], rl.iterations, rl.predicted[j], k
+                    if rl.chi is not None:
+                        chis[i] = rl.chi[j]
                 alphas.append(rl.lateral_alpha)
                 seg_chi.append(rl.chi2_total)
                 warns.extend(f"Segment {k + 1}: {w}" for w in rl.warnings)
@@ -527,7 +555,8 @@ class Em1DInvertOp(Operation):
         out_id = uuid.uuid4()
         dd = _dataset_dir(out_id)
         np.savez_compressed(dd / "em_model.npz", x=xs, y=ys, distance=dist, line=np.asarray(gdf["_line"].to_numpy(), dtype=str), station=stations,
-                            tops=layers.tops, sigma=sig, chi2=chi2, iterations=iters, dobs=D, dpred=pred, segment=segment)
+                            tops=layers.tops, sigma=sig, chi2=chi2, iterations=iters, dobs=D, dpred=pred, segment=segment,
+                            **({"chi": chis} if inv_chi else {}))
         fin = sig[np.isfinite(sig)]
         x0, y0, x1, y1 = float(xs.min()), float(ys.min()), float(xs.max()), float(ys.max())
         nd = Dataset(id=out_id, project_id=ctx.project.id, kind="em_model", data_status="interpreted", name=params.output_name or f"{ds.name} — 1-D models",
@@ -542,6 +571,7 @@ class Em1DInvertOp(Operation):
                                                    "inversion": ("laterally constrained along each line (SimPEG MetaSimulation, α_x on the distance × layer mesh)" if lci else "independent soundings")}
                          | ({"lci": lci_info} if lci else {}),
             "chi2": {"median": float(np.median(chi2[ok])) if ok.any() else None, "n_over_2": bad},
+            **({"susceptibility_SI": {"median": float(np.nanmedian(chis)), "max": float(np.nanmax(chis))}} if inv_chi and np.isfinite(chis).any() else {}),
             "sigma_range_S_m": [float(np.percentile(fin, 2)), float(np.percentile(fin, 98))] if fin.size else None,
             "lines": sorted(set(gdf["_line"].astype(str))), "warnings": warns}}
         ctx.db.add(nd)

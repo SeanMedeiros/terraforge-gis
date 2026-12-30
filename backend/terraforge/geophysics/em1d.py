@@ -68,6 +68,7 @@ class SoundingResult:
     chi2: float
     iterations: int
     warnings: list[str] = field(default_factory=list)
+    chi: float | None = None  # inverted magnetic susceptibility (SI), when requested
 
 
 @dataclass
@@ -89,15 +90,39 @@ def _fdem_survey(channels: list[FdemChannel], h: float):
     return fdem.Survey(srcs)
 
 
-def fdem_simulation(channels: list[FdemChannel], h: float, layers: Layers, chi: float = 0.0):
+def fdem_simulation(channels: list[FdemChannel], h: float, layers: Layers, chi: float = 0.0, invert_chi: bool = False):
+    """FDEM 1-D simulation. Model: ln σ per layer; with ``invert_chi`` also one magnetic susceptibility χ (SI) for the
+    whole sounding, appended as the last model parameter (μ = μ0 (1 + χ) in every layer). Otherwise χ is fixed."""
     from simpeg import maps
     from simpeg.electromagnetics import frequency_domain as fdem
 
+    n = layers.n
+    if invert_chi:
+        import discretize
+
+        mesh = discretize.TensorMesh([np.r_[layers.thicknesses, layers.thicknesses[-1]] if layers.thicknesses.size else [1.0]])
+        smap = maps.ExpMap(nP=n) * maps.Projection(n + 1, np.arange(n))
+        cmap = maps.ChiMap(nP=n) * maps.SurjectFull(mesh) * maps.Projection(n + 1, np.array([n]))
+        return fdem.Simulation1DLayered(survey=_fdem_survey(channels, h), thicknesses=layers.thicknesses, sigmaMap=smap, muMap=cmap)
     kw = {}
     if chi:
-        kw["mu"] = MU0 * (1 + chi) * np.ones(layers.n)
+        kw["mu"] = MU0 * (1 + chi) * np.ones(n)
     return fdem.Simulation1DLayered(survey=_fdem_survey(channels, h), thicknesses=layers.thicknesses,
-                                    sigmaMap=maps.ExpMap(nP=layers.n), **kw)
+                                    sigmaMap=maps.ExpMap(nP=n), **kw)
+
+
+SIGMA_BOUNDS = (1e-5, 10.0)  # S/m, used when the model also holds χ (projected Gauss-Newton)
+CHI_BOUNDS = (0.0, 1.0)  # SI
+CHI_REG_WEIGHT = 1e-2  # weak smallness of χ towards 0 (keeps the normal equations regular; χ stays 0 unless needed)
+
+
+def _chi_regularisation(n_total: int, chi_index: np.ndarray):
+    import discretize
+    from simpeg import maps, regularization
+
+    k = int(np.size(chi_index))
+    return CHI_REG_WEIGHT * regularization.Smallness(discretize.TensorMesh([np.ones(k)]), mapping=maps.Projection(n_total, np.asarray(chi_index)),
+                                                     reference_model=np.zeros(n_total))
 
 
 @dataclass
@@ -232,8 +257,31 @@ def tdem_data_sign(eta_measured: np.ndarray, radius, sign: int = 1) -> np.ndarra
 
 
 def invert_sounding(sim, dobs: np.ndarray, std: np.ndarray, layers: Layers, sigma0: float, *, max_iter: int = 40,
-                    alpha_s: float = 1e-3, chifact: float = 1.0) -> SoundingResult:
-    """Smooth 1-D inversion of one sounding (ln σ per layer)."""
+                    alpha_s: float = 1e-3, chifact: float = 1.0, invert_chi: bool = False, bounded: bool = False) -> SoundingResult:
+    """Smooth 1-D inversion of one sounding (ln σ per layer). With ``invert_chi`` (FDEM, a simulation from
+    ``fdem_simulation(..., invert_chi=True)``) also one susceptibility for the sounding, bounded to [0, 1] SI by a
+    projected Gauss-Newton; σ is then bounded to [1e-5, 10] S/m.
+
+    Without susceptibility the model is unbounded (inexact Gauss-Newton). If that run fails (data the 1-D model cannot
+    fit can drive ln σ to overflow, and the forward then returns NaN), it is repeated once with σ bounded to
+    [1e-5, 10] S/m (projected Gauss-Newton) and a warning; ``bounded`` forces that from the start."""
+    kw = dict(max_iter=max_iter, alpha_s=alpha_s, chifact=chifact, invert_chi=invert_chi)
+    if invert_chi or bounded:
+        return _invert_sounding(sim, dobs, std, layers, sigma0, bounded=True, **kw)
+    try:
+        return _invert_sounding(sim, dobs, std, layers, sigma0, bounded=False, **kw)
+    except EMError as exc:
+        if "usable data" in str(exc):
+            raise
+    except Exception:  # noqa: BLE001 — a SimPEG failure (NaN forward, singular system): retried with bounds below
+        pass
+    r = _invert_sounding(sim, dobs, std, layers, sigma0, bounded=True, **kw)
+    r.warnings.append("the unbounded inversion failed; σ bounded to 1e-5–10 S/m")
+    return r
+
+
+def _invert_sounding(sim, dobs, std, layers: Layers, sigma0: float, *, max_iter: int, alpha_s: float, chifact: float, invert_chi: bool,
+                     bounded: bool) -> SoundingResult:
     import discretize
     from simpeg import data as sdata
     from simpeg import data_misfit, directives, inverse_problem, inversion, optimization, regularization
@@ -250,8 +298,24 @@ def invert_sounding(sim, dobs: np.ndarray, std: np.ndarray, layers: Layers, sigm
         warnings.simplefilter("ignore")
         dat = sdata.Data(sim.survey, dobs=np.where(ok, dobs, 0.0), standard_deviation=np.where(ok, std, 1e30))
         dmis = data_misfit.L2DataMisfit(data=dat, simulation=sim)
-        reg = regularization.WeightedLeastSquares(mesh, alpha_s=alpha_s, alpha_x=1.0, reference_model=np.full(layers.n, np.log(sigma0)))
-        opt = optimization.InexactGaussNewton(maxIter=max_iter, cg_maxiter=30)
+        n = layers.n
+        if invert_chi:
+            from simpeg import maps
+
+            m0 = np.r_[np.full(n, np.log(sigma0)), 0.0]
+            reg = regularization.WeightedLeastSquares(mesh, mapping=maps.Projection(n + 1, np.arange(n)), alpha_s=alpha_s, alpha_x=1.0,
+                                                      reference_model=m0) + _chi_regularisation(n + 1, np.array([n]))
+            lo = np.r_[np.full(n, np.log(SIGMA_BOUNDS[0])), CHI_BOUNDS[0]]
+            hi = np.r_[np.full(n, np.log(SIGMA_BOUNDS[1])), CHI_BOUNDS[1]]
+            opt = optimization.ProjectedGNCG(maxIter=max_iter, lower=lo, upper=hi, cg_maxiter=60)
+        else:
+            m0 = np.full(n, np.log(sigma0))
+            reg = regularization.WeightedLeastSquares(mesh, alpha_s=alpha_s, alpha_x=1.0, reference_model=m0)
+            if bounded:
+                opt = optimization.ProjectedGNCG(maxIter=max_iter, lower=np.full(n, np.log(SIGMA_BOUNDS[0])),
+                                                 upper=np.full(n, np.log(SIGMA_BOUNDS[1])), cg_maxiter=60)
+            else:
+                opt = optimization.InexactGaussNewton(maxIter=max_iter, cg_maxiter=30)
         opt.tolF, opt.tolX = 1e-8, 1e-8
         prob = inverse_problem.BaseInvProblem(dmis, reg, opt)
         hist = []
@@ -262,12 +326,16 @@ def invert_sounding(sim, dobs: np.ndarray, std: np.ndarray, layers: Layers, sigm
 
         dirs = [directives.BetaEstimate_ByEig(beta0_ratio=1.0, random_seed=1), directives.BetaSchedule(coolingFactor=2, coolingRate=1),
                 directives.TargetMisfit(chifact=chifact * ok.sum() / len(ok)), _Track()]
-        m = inversion.BaseInversion(prob, directiveList=dirs).run(np.full(layers.n, np.log(sigma0)))
+        m = inversion.BaseInversion(prob, directiveList=dirs).run(m0)
         pred = sim.dpred(m)
     chi2 = float(np.mean(((pred - dobs)[ok] / std[ok]) ** 2))
     warn = []
     if chi2 > 2 * chifact:
         warn.append(f"χ² {chi2:.2f}")
+    if not np.all(np.isfinite(pred)):
+        raise EMError("The forward response is not finite")
+    if invert_chi:
+        return SoundingResult(np.exp(m[:n]), pred, chi2, len(hist), warn, chi=float(m[n]))
     return SoundingResult(np.exp(m), pred, chi2, len(hist), warn)
 
 
@@ -280,6 +348,7 @@ class LineResult:
     iterations: int
     lateral_alpha: float
     warnings: list[str] = field(default_factory=list)
+    chi: np.ndarray | None = None  # per sounding (SI), when inverted
 
 
 def line_mesh(distance: np.ndarray, layers: Layers):
@@ -297,7 +366,7 @@ def line_mesh(distance: np.ndarray, layers: Layers):
 
 
 def invert_line(sims: list, dobs: list[np.ndarray], std: list[np.ndarray], layers: Layers, distance: np.ndarray, sigma0: float, *,
-                lateral: float = 1.0, max_iter: int = 40, alpha_s: float = 1e-3, chifact: float = 1.0) -> LineResult:
+                lateral: float = 1.0, max_iter: int = 40, alpha_s: float = 1e-3, chifact: float = 1.0, invert_chi: bool = False) -> LineResult:
     """Laterally constrained inversion (LCI) of the soundings of one line segment.
 
     The idea of Auken & Christiansen (2004) and Auken et al. (2005) — every 1-D data set and model of a profile
@@ -311,6 +380,9 @@ def invert_line(sims: list, dobs: list[np.ndarray], std: list[np.ndarray], layer
     neighbouring soundings (at the median spacing) cost as much as the same change between neighbouring layers (at the
     median thickness): α_x = lateral · (median spacing / median thickness)². lateral → 0 gives back independent
     inversions with a common β; the stopping rule is the total misfit (χ² = 1 over the whole segment).
+
+    With ``invert_chi`` (FDEM simulations built with ``invert_chi=True``) each sounding also has its own
+    susceptibility, with the same weak regularisation and bounds as in ``invert_sounding`` and no lateral constraint.
     """
     import contextlib
     import io
@@ -332,15 +404,23 @@ def invert_line(sims: list, dobs: list[np.ndarray], std: list[np.ndarray], layer
     alpha_x = float(lateral) * (spacing / float(np.median(np.r_[layers.thicknesses]))) ** 2 if layers.thicknesses.size else float(lateral)
     with warnings.catch_warnings(), contextlib.redirect_stdout(io.StringIO()):
         warnings.simplefilter("ignore")
-        maps_ = [maps.Projection(n * m_, np.arange(m_) * n + i) for i in range(n)]
+        nt = n * m_ + (n if invert_chi else 0)  # ln σ in mesh order, then one χ per sounding
+        maps_ = [maps.Projection(nt, np.r_[np.arange(m_) * n + i, [n * m_ + i]] if invert_chi else np.arange(m_) * n + i) for i in range(n)]
         meta = MetaSimulation(sims, maps_)
         d_all = np.concatenate([np.where(o, d, 0.0) for d, o in zip(dobs, oks)])
         s_all = np.concatenate([np.where(o, s, 1e30) for s, o in zip(std, oks)])
         dat = sdata.Data(meta.survey, dobs=d_all, standard_deviation=s_all)
         dmis = data_misfit.L2DataMisfit(data=dat, simulation=meta)
-        m0 = np.full(n * m_, np.log(sigma0))
-        reg = regularization.WeightedLeastSquares(mesh, alpha_s=alpha_s, alpha_x=alpha_x, alpha_y=1.0, reference_model=m0)
-        opt = optimization.InexactGaussNewton(maxIter=max_iter, cg_maxiter=60)
+        m0 = np.r_[np.full(n * m_, np.log(sigma0)), np.zeros(nt - n * m_)]
+        if invert_chi:
+            reg = regularization.WeightedLeastSquares(mesh, mapping=maps.Projection(nt, np.arange(n * m_)), alpha_s=alpha_s, alpha_x=alpha_x,
+                                                      alpha_y=1.0, reference_model=m0) + _chi_regularisation(nt, np.arange(n * m_, nt))
+            lo = np.r_[np.full(n * m_, np.log(SIGMA_BOUNDS[0])), np.full(n, CHI_BOUNDS[0])]
+            hi = np.r_[np.full(n * m_, np.log(SIGMA_BOUNDS[1])), np.full(n, CHI_BOUNDS[1])]
+            opt = optimization.ProjectedGNCG(maxIter=max_iter, lower=lo, upper=hi, cg_maxiter=60)
+        else:
+            reg = regularization.WeightedLeastSquares(mesh, alpha_s=alpha_s, alpha_x=alpha_x, alpha_y=1.0, reference_model=m0)
+            opt = optimization.InexactGaussNewton(maxIter=max_iter, cg_maxiter=60)
         opt.tolF, opt.tolX = 1e-8, 1e-8
         prob = inverse_problem.BaseInvProblem(dmis, reg, opt)
         hist = []
@@ -358,8 +438,8 @@ def invert_line(sims: list, dobs: list[np.ndarray], std: list[np.ndarray], layer
     warn = []
     if total > 2 * chifact:
         warn.append(f"Line χ² {total:.2f}")
-    sig = np.exp(m.reshape(m_, n).T)  # (soundings, layers)
-    return LineResult(sig, preds, chi, total, len(hist), alpha_x, warn)
+    sig = np.exp(m[: n * m_].reshape(m_, n).T)  # (soundings, layers)
+    return LineResult(sig, preds, chi, total, len(hist), alpha_x, warn, chi=m[n * m_:].copy() if invert_chi else None)
 
 
 def line_segments(distance: np.ndarray, gap_factor: float = 3.0) -> list[np.ndarray]:

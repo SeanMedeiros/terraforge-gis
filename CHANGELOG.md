@@ -5,6 +5,12 @@ give the details, the validation and the limits. Versions follow [Semantic Versi
 while the version is 0.x, minor versions may add features and patch versions fix defects. This file is generated
 by `python scripts/docs.py changelog` from `docs/releases/`.
 
+## [0.58.0](docs/releases/v0.58.0.md)
+
+TerraForge GIS **0.58.0** adds the inversion of magnetic susceptibility to the frequency-domain (FDEM) 1-D inversion, with a synthetic helicopter FDEM line to try it on.
+
+- FDEM magnetic susceptibility
+
 ## [0.57.0](docs/releases/v0.57.0.md) — 2026-12-27
 
 TerraForge GIS **0.57.0** adds a laterally constrained inversion (LCI) of electromagnetic soundings: the soundings of a line are inverted together, so that neighbouring models share their structure.

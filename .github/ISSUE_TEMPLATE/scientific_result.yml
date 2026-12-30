@@ -12,7 +12,7 @@ body:
     id: version
     attributes:
       label: TerraForge GIS version
-      placeholder: "0.57.0"
+      placeholder: "0.58.0"
     validations:
       required: true
   - type: input
