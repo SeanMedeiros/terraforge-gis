@@ -163,11 +163,11 @@ If you use TerraForge GIS in your work, please cite it. Every release from 0.41.
 own DOI:
 
 - **all versions** (always resolves to the latest): [10.5281/zenodo.25308740](https://doi.org/10.5281/zenodo.25308740);
-- **each version** has its own, e.g. 0.58.0: [10.5281/zenodo.25790201](https://doi.org/10.5281/zenodo.25790201).
+- **each version** has its own, e.g. 0.59.0: [10.5281/zenodo.25850622](https://doi.org/10.5281/zenodo.25850622).
   Cite the DOI of the version you used; the Zenodo record lists the DOIs of all versions.
 
-> Medeiros Souza, S. C. TerraForge GIS (version 0.58.0) [Computer software]. Zenodo.
-> https://doi.org/10.5281/zenodo.25790201
+> Medeiros Souza, S. C. TerraForge GIS (version 0.59.0) [Computer software]. Zenodo.
+> https://doi.org/10.5281/zenodo.25850622
 
 Citation metadata is in [CITATION.cff](CITATION.cff); GitHub's *Cite this repository* button gives APA and BibTeX.
 When publishing a result, also cite the original references of the methods used, listed in the
