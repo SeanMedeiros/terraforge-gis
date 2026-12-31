@@ -3,7 +3,7 @@
 <!-- docs-header -->
 [Documentation](README.md) › Reference
 
-> All 55 operations of the processing toolbox, with their inputs, parameters, outputs, references and limitations. Generated from the processing registry by `python scripts/docs.py operations`; a test keeps it in step with the code.
+> All 56 operations of the processing toolbox, with their inputs, parameters, outputs, references and limitations. Generated from the processing registry by `python scripts/docs.py operations`; a test keeps it in step with the code.
 <!-- /docs-header -->
 
 <!-- toc -->
@@ -954,6 +954,103 @@ Limitations:
 
 ## Geophysics / Radiometrics
 
+### Gamma-ray spectra → K, eU, eTh (NASVD, background, stripping, height, sensitivities)
+
+`radiometrics.spectral` · version 1.0 · output: vector
+
+Reduces multichannel gamma-ray spectra to ground concentrations following IAEA-TECDOC-1363 ch. 5: live time, optional NASVD noise reduction, standard windows, aircraft + cosmic and radon backgrounds, Compton stripping at the STP height, attenuation to the nominal height and conversion with the window sensitivities. Output: a radiometric survey in %/ppm.
+
+Method and validation: [radiometrics](scientific/radiometrics.md)
+
+| Input | Kind | Required | Description |
+|---|---|---|---|
+| `spectra` | vector | yes | Point layer with one spectrum per point (fields prefix + channel number) |
+
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `spectrum_prefix` | string | `"CH"` | Spectrum fields are this prefix followed by the channel number (e.g. CH000 … CH255) |
+| `gain_kev` | number | *required* | Energy calibration: keV per channel |
+| `offset_kev` | number | `0.0` | Energy calibration: energy of channel 0 (keV, channel centre) |
+| `live_time_field` | string | — | Field with the live time of each spectrum (s) |
+| `live_time_s` | number | — | Constant live time (s), when there is no live-time field |
+| `cosmic_field` | string | *required* | Cosmic channel field (above 3 MeV) |
+| `cosmic_units` | string | `"counts"` | Units of the cosmic field: counts (divided by the live time) or cps |
+| `height_field` | string | *required* | Height above ground (radar altimeter, m) |
+| `temperature_field` | string | — | Air temperature field (°C) |
+| `temperature_c` | number | — | Constant air temperature (°C), when there is no field |
+| `pressure_field` | string | — | Air pressure field (kPa) |
+| `pressure_kpa` | number | — | Constant air pressure (kPa), when there is no field |
+| `nasvd_components` | integer | `8` | NASVD: spectral components kept (0 = no noise reduction; IAEA: typically 8) |
+| `calibration` | Calibration | *required* | Spectrometer calibration (system file) |
+
+*Calibration* fields:
+
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `aircraft_cps` | PerWindow | *required* | Aircraft background per window (cps) |
+| `cosmic_per_cps` | PerWindow | *required* | Cosmic background per window, per cps of the cosmic channel |
+| `radon_cps` | PerWindow | *required* | Radon background per window (cps), as estimated for the survey |
+| `stripping` | StrippingIn | *required* | Compton stripping ratios |
+| `attenuation_per_m` | Attenuation | *required* | Window attenuation coefficients in air at STP |
+| `sensitivity` | Radioelements | *required* | Window sensitivities at the nominal height (stripped, background-free cps per unit concentration) |
+| `nominal_height_m` | number | *required* | Nominal survey height the sensitivities refer to (m) |
+
+*PerWindow* fields:
+
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `K` | number | *required* | Potassium window (1370–1570 keV) |
+| `U` | number | *required* | Uranium window (1660–1860 keV) |
+| `Th` | number | *required* | Thorium window (2410–2810 keV) |
+| `TC` | number | `0.0` | Total count window (400–2810 keV) |
+
+*StrippingIn* fields:
+
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `alpha` | number | *required* | α: Th counts in the U window per Th-window count, on the ground |
+| `beta` | number | *required* | β: Th counts in the K window per Th-window count, on the ground |
+| `gamma` | number | *required* | γ: U counts in the K window per U-window count, on the ground |
+| `a` | number | `0.0` | a: U counts in the Th window per U-window count (reverse ratio) |
+| `b` | number | `0.0` | b: K counts in the Th window per K-window count (usually 0) |
+| `g` | number | `0.0` | g: K counts in the U window per K-window count (usually 0) |
+| `d_alpha` | number | `0.00049` | Increase of α per metre of STP height (IAEA Table 5.1: 0.00049) |
+| `d_beta` | number | `0.00065` | Increase of β per metre (IAEA: 0.00065) |
+| `d_gamma` | number | `0.00069` | Increase of γ per metre (IAEA: 0.00069) |
+
+*Attenuation* fields:
+
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `K` | number | *required* | Potassium window, 1/m |
+| `U` | number | *required* | Uranium window, 1/m |
+| `Th` | number | *required* | Thorium window, 1/m |
+| `TC` | number | — | Total count window, 1/m (optional: TC is then not height-corrected) |
+
+*Radioelements* fields:
+
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `K` | number | *required* | Potassium, cps per % K |
+| `U` | number | *required* | Uranium, cps per ppm eU |
+| `Th` | number | *required* | Thorium, cps per ppm eTh |
+
+References:
+
+- IAEA (2003). Guidelines for radioelement mapping using gamma ray spectrometry data. IAEA-TECDOC-1363, Vienna.
+- IAEA (1991). Airborne gamma ray spectrometer surveying. Technical Reports Series No. 323, Vienna.
+- Hovgaard, J. (1997). A new processing technique for airborne gamma-ray spectrometer data (noise adjusted singular value decomposition). ANS Sixth Topical Meeting on Emergency Preparedness and Response, 123–127.
+- Hovgaard, J. & Grasty, R.L. (1997). Reducing statistical noise in airborne gamma-ray data through spectral component analysis. Proceedings of Exploration 97, 753–764.
+- Minty, B. & McFadden, P. (1998). Improved NASVD smoothing of airborne gamma-ray spectra. Exploration Geophysics 29, 516–523.
+
+Limitations:
+
+- All calibration constants come from the system file: nothing is estimated from the survey (no radon estimation from upward detectors or spectral ratios: radon is a constant per window).
+- Energy calibration is linear and fixed for the survey (no spectrum-by-spectrum drift correction); dead time must already be in the live time.
+- Height correction: one exponential per window (eq. 5.12), adequate for about 50–250 m over subdued topography; no topographic or footprint (deconvolution) correction.
+- NASVD on the whole dataset at once (no clustering by spectral shape, no MNF); it can suppress real but rare spectral shapes. Too few components remove signal, too many keep noise: inspect the singular values.
+- No levelling or micro-levelling of the concentrations.
+
 ### Radiometric dose rate and ratios
 
 `radiometrics.derived` · version 1.0 · output: vector
@@ -978,7 +1075,7 @@ References:
 
 Limitations:
 
-- Requires corrected ground concentrations; no spectral processing is performed.
+- Requires corrected ground concentrations (from spectra: radiometrics.spectral).
 - Ratios are blank where the denominator is below the stated threshold.
 
 ### Ratio of two grids (masked)

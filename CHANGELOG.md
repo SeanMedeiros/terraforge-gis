@@ -5,7 +5,13 @@ give the details, the validation and the limits. Versions follow [Semantic Versi
 while the version is 0.x, minor versions may add features and patch versions fix defects. This file is generated
 by `python scripts/docs.py changelog` from `docs/releases/`.
 
-## [0.58.0](docs/releases/v0.58.0.md)
+## [0.59.0](docs/releases/v0.59.0.md)
+
+TerraForge GIS **0.59.0** processes raw multichannel gamma-ray spectra into potassium, uranium and thorium concentrations, following the IAEA guidelines (IAEA-TECDOC-1363, chapter 5).
+
+- Gamma-ray spectra → K, eU, eTh
+
+## [0.58.0](docs/releases/v0.58.0.md) — 2026-12-29
 
 TerraForge GIS **0.58.0** adds the inversion of magnetic susceptibility to the frequency-domain (FDEM) 1-D inversion, with a synthetic helicopter FDEM line to try it on.
 

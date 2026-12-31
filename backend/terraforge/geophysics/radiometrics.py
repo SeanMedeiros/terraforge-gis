@@ -1,6 +1,6 @@
 """Gamma-ray spectrometry (radiometrics) derived quantities (pure functions).
 
-TerraForge does not process spectra: the input are *corrected* concentrations (K in %, eU and eTh in
+Spectra are reduced to concentrations by ``gammaspec`` (operation radiometrics.spectral); here the input are *corrected* concentrations (K in %, eU and eTh in
 ppm equivalent) as delivered after the standard corrections (dead time, energy calibration, cosmic and
 aircraft background, radon, Compton stripping, height attenuation, conversion to ground concentrations;
 IAEA-TECDOC-1363, 2003). The status and the corrections applied are stated at registration.

@@ -99,7 +99,7 @@ function RadioFields({ f, setF, ds }: { f: RegForm; setF: (f: RegForm) => void; 
         <Field label="eU units"><select value={r.u_units} onChange={(e) => set({ u_units: e.target.value as 'ppm' | 'cps' })}><option>ppm</option><option>cps</option></select></Field>
         <Field label="eTh units"><select value={r.th_units} onChange={(e) => set({ th_units: e.target.value as 'ppm' | 'cps' })}><option>ppm</option><option>cps</option></select></Field>
       </div>
-      <Field label="Corrections applied by the source" hint="TerraForge does not process spectra (background, stripping, height attenuation)."><input value={r.corrections_applied ?? ''} onChange={(e) => set({ corrections_applied: e.target.value || null })} placeholder="IAEA-TECDOC-1363 processing by contractor…" /></Field>
+      <Field label="Corrections applied by the source" hint="For data corrected elsewhere. Raw multichannel spectra: Geophysics ▸ Process gamma-ray spectra."><input value={r.corrections_applied ?? ''} onChange={(e) => set({ corrections_applied: e.target.value || null })} placeholder="IAEA-TECDOC-1363 processing by contractor…" /></Field>
     </div>
   );
 }
@@ -466,6 +466,7 @@ function RadioProducts({ ds, meta }: { ds: Dataset; meta: GeoSurveyMeta }) {
   return (
     <div data-testid="rad-products">
       <h4>Radiometric products</h4>
+      {!!ds.metadata.gamma_spectral && <p className="small">From spectra (TerraForge spectral processing). <button className="btn" onClick={() => st.openDialog('gamma-view', { datasetId: ds.id })} data-testid="rad-spectra">Spectra and NASVD</button></p>}
       {(r.k_units === '%' && r.u_units === 'ppm' && r.th_units === 'ppm')
         ? <button className="btn" onClick={() => submit('radiometrics.derived', { survey: ds.id }, {}, 'Dose rate and ratios queued')} data-testid="rad-derived">Dose rate and ratios (IAEA 2003)</button>
         : <p className="small muted">Dose rate and ratios need K in % and eU/eTh in ppm.</p>}

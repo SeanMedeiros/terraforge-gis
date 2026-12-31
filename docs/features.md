@@ -274,8 +274,10 @@ EPSG search (from the PROJ database), a coordinate transformation tool that show
 
 ### Radiometrics
 
-(corrected K/eU/eTh window data; spectra are not processed):
-
+- Multichannel spectra → K %, eU ppm, eTh ppm (IAEA-TECDOC-1363 ch. 5): NASVD noise reduction, standard windows, aircraft, cosmic
+  and radon backgrounds, stripping at the STP height, attenuation to the nominal height and sensitivities, from the spectrometer's
+  calibration file; viewer of spectra, singular values and components.
+- Corrected K/eU/eTh window data from other processing can be registered directly.
 - Per-channel units, QC and gridding; QC flags are never borrowed from another channel.
 - IAEA (2003) air dose rate and masked U/Th, U/K and Th/K ratios.
 - Ternary K–eTh–eU composites with stated percentile stretch and transparent NoData.

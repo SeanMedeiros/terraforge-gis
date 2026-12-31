@@ -874,6 +874,160 @@ def radiometrics(out: Path, geology_path: Path) -> None:
     pd.DataFrame(rows).to_csv(out / "synthetic_radiometrics_utm23s.csv", index=False)
 
 
+# ---- SYNTHETIC multichannel gamma-ray spectrometer (simplified response model, not a Monte Carlo detector model)
+GS_GAIN, GS_NCH = 12.0, 256  # keV per channel, channels (0–3072 keV)
+GS_LINES = {  # main gamma lines (keV, relative intensity) — a simplified subset
+    "K": [(1461.0, 1.0)],
+    "U": [(352.0, 0.36), (609.0, 0.46), (1120.0, 0.15), (1765.0, 0.15), (2204.0, 0.05), (2448.0, 0.015)],
+    "Th": [(239.0, 0.43), (583.0, 0.31), (911.0, 0.26), (969.0, 0.16), (2614.0, 0.36)],
+}
+GS_AMP = {"K": 180.0, "U": 120.0, "Th": 40.0}  # peak count rate scale per % K / ppm eU / ppm eTh on the ground
+GS_NOMINAL_M = 100.0
+
+
+def _gs_peak(e, ep, area):
+    sig = 0.07 * math.sqrt(662.0 * ep) / 2.3548  # 7 % FWHM at 662 keV, ∝ sqrt(E)
+    return area * GS_GAIN * np.exp(-0.5 * ((e - ep) / sig) ** 2) / (sig * math.sqrt(2 * math.pi))
+
+
+def _gs_mu(ep):  # linear attenuation in air at STP (1/m), smooth in energy (SYNTHETIC)
+    return 0.0093 * (ep / 662.0) ** -0.45
+
+
+def gs_source(src, h_stp):
+    """Count-rate spectrum (cps per channel) of a unit concentration of K, U or Th at STP height h (SYNTHETIC)."""
+    e = np.arange(GS_NCH) * GS_GAIN
+    kappa = 5.0 * (1 + h_stp / 150.0)  # scattered/peak ratio grows with the air path
+    out = np.zeros(GS_NCH)
+    for ep, inten in GS_LINES[src]:
+        a = GS_AMP[src] * inten * (ep / 662.0) ** -0.7 * math.exp(-_gs_mu(ep) * h_stp)
+        out += _gs_peak(e, ep, a)
+        cont = np.where(e < ep, (2.0 / ep) * (1 - e / ep), 0.0) * 0.7 + np.exp(-e / 150.0) / 150.0 * 0.3
+        out += a * kappa * cont * GS_GAIN
+    out[e < 30.0] = 0.0  # lower-level discriminator
+    return out
+
+
+def gs_backgrounds():
+    """Aircraft spectrum (cps), cosmic spectrum per cosmic-channel cps, radon spectrum (cps) — SYNTHETIC."""
+    e = np.arange(GS_NCH) * GS_GAIN
+    air = 600.0 * np.exp(-e / 260.0) / 260.0 * GS_GAIN + _gs_peak(e, 1461.0, 6.0)
+    cos = 0.9 * np.exp(-e / 2500.0) / 2500.0 * GS_GAIN
+    rad = np.zeros(GS_NCH)
+    for ep, inten in GS_LINES["U"]:
+        a = 60.0 * inten * (ep / 662.0) ** -0.7
+        rad += _gs_peak(e, ep, a) + a * 0.8 * np.where(e < ep, (2.0 / ep) * (1 - e / ep), 0.0) * GS_GAIN
+    for arr in (air, cos, rad):
+        arr[e < 30.0] = 0.0
+    return air, cos, rad
+
+
+def gs_calibration() -> dict:
+    """Calibrate the SYNTHETIC system as pads and test lines would: stripping ratios on the ground and their
+    change with height, window attenuation coefficients and sensitivities at the nominal height, backgrounds."""
+    import sys as _sys
+
+    _sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
+    from terraforge.geophysics import gammaspec as gs
+
+    win = lambda spec: {k: float(v[0]) for k, v in gs.windows(spec[None, :], GS_GAIN, 0.0).items()}  # noqa: E731
+
+    def ratios(h):
+        k, u, t = (win(gs_source(s, h)) for s in ("K", "U", "Th"))
+        return {"alpha": t["U"] / t["Th"], "beta": t["K"] / t["Th"], "gamma": u["K"] / u["U"], "a": u["Th"] / u["U"],
+                "b": k["Th"] / k["K"], "g": k["U"] / k["K"]}
+
+    r0 = ratios(0.0)
+    hs = np.arange(40.0, 161.0, 10.0)
+    rr = [ratios(h) for h in hs]
+    slope = {k: float(np.polyfit(hs, [r[k] for r in rr], 1)[0]) for k in ("alpha", "beta", "gamma")}
+    strip = gs.Stripping(r0["alpha"], r0["beta"], r0["gamma"], r0["a"], 0.0, 0.0, slope["alpha"], slope["beta"], slope["gamma"])
+
+    def stripped(src, h):
+        w = win(gs_source(src, h))
+        k, u, t = gs.strip(w["K"], w["U"], w["Th"], strip, h)
+        return {"K": float(k), "U": float(u), "Th": float(t)}[src]
+
+    mu = {s: float(-np.polyfit(hs, np.log([stripped(s, h) for h in hs]), 1)[0]) for s in ("K", "U", "Th")}
+    tc = [sum(win(gs_source(s, h))["TC"] for s in ("K", "U", "Th")) for h in hs]
+    mu["TC"] = float(-np.polyfit(hs, np.log(tc), 1)[0])
+    sens = {s: stripped(s, GS_NOMINAL_M) for s in ("K", "U", "Th")}
+    air, cos, rad = gs_backgrounds()
+    rnd = lambda d: {k: round(v, 6) for k, v in d.items()}  # noqa: E731
+    return {
+        "aircraft_cps": rnd(win(air)), "cosmic_per_cps": rnd(win(cos)), "radon_cps": rnd(win(rad)),
+        "stripping": {"alpha": round(r0["alpha"], 5), "beta": round(r0["beta"], 5), "gamma": round(r0["gamma"], 5), "a": round(r0["a"], 5),
+                      "b": 0.0, "g": 0.0, "d_alpha": round(slope["alpha"], 7), "d_beta": round(slope["beta"], 7), "d_gamma": round(slope["gamma"], 7)},
+        "attenuation_per_m": rnd(mu), "sensitivity": {"K": round(sens["K"], 4), "U": round(sens["U"], 4), "Th": round(sens["Th"], 4)},
+        "nominal_height_m": GS_NOMINAL_M,
+    }
+
+
+def gamma_spectra(out: Path, geology_path: Path) -> None:
+    """SYNTHETIC 256-channel airborne gamma-ray spectra: 3 E-W lines, one 1-s spectrum every 40 m.
+
+    Ground concentrations as in the corrected radiometric sample (RADIO_UNITS, potassic alteration along the NE
+    fault), averaged over a 7-point footprint (centre + 6 at 100 m). Radar altitude 60–140 m, air temperature
+    and pressure (STP height), aircraft + cosmic background (cosmic channel 3–6 MeV in counts), constant radon,
+    dead time 5 µs; Poisson counts. Spectra from the simplified response model gs_source (peaks with 7 % FWHM at
+    662 keV and a height-dependent scatter continuum). The calibration in synthetic_gamma_system.json is derived
+    from the same model (gs_calibration), as pads and test lines would; the processing still approximates
+    the model (linear stripping-ratio change with height, one exponential per window).
+    """
+    rng = np.random.default_rng(SEED + 41)
+    units = gpd.read_file(geology_path, layer="geological_units")
+    faults = gpd.read_file(geology_path, layer="faults")
+    fault = max(faults.geometry, key=lambda g: g.length)
+    from shapely import STRtree
+
+    tree = STRtree(list(units.geometry))
+    codes = list(units.unit_code)
+
+    def conc(x, y):
+        hit = tree.query(Point(x, y), predicate="intersects")
+        if not len(hit):
+            return (2.0, 2.0, 10.0)
+        k, u, th = RADIO_UNITS[codes[int(hit[0])]]
+        if fault.distance(Point(x, y)) < RADIO_ALTERATION["half_width_m"]:
+            k, u, th = k + RADIO_ALTERATION["dK"], u + RADIO_ALTERATION["dU"], th + RADIO_ALTERATION["dTh"]
+        return (k, u, th)
+
+    ring = [(0.0, 0.0)] + [(100 * math.cos(a), 100 * math.sin(a)) for a in np.linspace(0, 2 * math.pi, 7)[:-1]]
+    air, cos, rad = gs_backgrounds()
+    rows, truth = [], []
+    fid = 0
+    for li, y in enumerate(Y0 - H * RES + 100.0 + 200.0 * np.array([9, 18, 27])):
+        for x in np.arange(X0 + 60.0, X0 + W * RES - 59.0, 40.0):
+            c = np.mean([conc(x + dx, y + dy) for dx, dy in ring], axis=0)
+            t = fid / 250.0
+            h = 100.0 + 30.0 * math.sin(2 * math.pi * x / 2300.0 + li) + rng.normal(0, 2.0)
+            temp = 24.0 + 4.0 * math.sin(t + li)
+            pres = 97.2 - 0.4 * math.sin(0.7 * t)
+            hs = h * (273.15 / (273.15 + temp)) * (pres / 101.325)
+            cosm = 150.0 + 12.0 * math.sin(0.5 * t)
+            rate = c[0] * gs_source("K", hs) + c[1] * gs_source("U", hs) + c[2] * gs_source("Th", hs) + air + cosm * cos + rad
+            live = 1.0 - 5e-6 * (rate.sum() + cosm)
+            counts = rng.poisson(rate * live)
+            r = {"LINE": 3000 + 10 * li, "FID": fid, "X": round(x, 2), "Y": round(y, 2), "RADALT_M": round(h, 2), "TEMP_C": round(temp, 2),
+                 "PRES_KPA": round(pres, 3), "LIVE_S": round(live, 5), "COSMIC": int(rng.poisson(cosm * live))}
+            r.update({f"CH{j:03d}": int(v) for j, v in enumerate(counts)})
+            r["data_origin"] = "SYNTHETIC"
+            rows.append(r)
+            truth.append({"FID": fid, "K_PCT": round(c[0], 4), "EU_PPM": round(c[1], 4), "ETH_PPM": round(c[2], 4), "H_STP_M": round(hs, 3)})
+            fid += 1
+    pd.DataFrame(rows).to_csv(out / "synthetic_gamma_spectra_utm23s.csv", index=False)
+    pd.DataFrame(truth).to_csv(out / "synthetic_gamma_truth.csv", index=False)
+    cal = gs_calibration()
+    (out / "synthetic_gamma_system.json").write_text(json.dumps({
+        "data_origin": "SYNTHETIC", "system": "synthetic 256-channel NaI airborne spectrometer (simplified response model)",
+        "spectrum_prefix": "CH", "n_channels": GS_NCH, "gain_kev": GS_GAIN, "offset_kev": 0.0,
+        "live_time_field": "LIVE_S", "cosmic_field": "COSMIC", "cosmic_units": "counts", "height_field": "RADALT_M",
+        "temperature_field": "TEMP_C", "pressure_field": "PRES_KPA",
+        **cal,
+        "calibration_note": "Derived from the synthetic response model itself (pads: ground stripping ratios; test lines: change with height, attenuation, sensitivities).",
+    }, indent=2))
+
+
 EM_SIGMA = {"Pmq": 0.0005, "Pms": 0.010, "Pmv": 0.004, "Ng": 0.001}  # S/m per unit (SYNTHETIC)
 EM_FAULT = {"half_width_m": 60.0, "sigma": 0.08}
 FDEM_CHANNELS = [(10.0, 6400.0), (20.0, 1600.0), (40.0, 400.0)]  # (separation m, frequency Hz), HCP (EM34-style)
@@ -1267,6 +1421,7 @@ def main() -> None:
     ert_monitor(out)
     ert3d(out, out / "synthetic_dem_utm23s.tif")
     radiometrics(out, g)
+    gamma_spectra(out, g)
     seismic(out, g)
     fdem(out, g)
     tdem(out, g)
@@ -1318,6 +1473,7 @@ def write_readme(out: Path) -> None:
         "| synthetic_radiometrics_utm23s.csv | airborne gamma-ray survey, corrected concentrations K_PCT (%), EU_PPM, ETH_PPM; LINE, FID, X/Y "
         "(EPSG:31983). Unit values: Pmq 0.5 % / 0.8 / 4 ppm, Pms 2.4 / 2.3 / 12, Pmv 0.7 / 0.6 / 2.5, Ng 4.2 / 5.5 / 26; potassic alteration "
         "(+2 % K, +0.8 ppm eU) within 150 m of the NE fault; footprint averaging and counting-like noise |\n"
+        '| synthetic_gamma_spectra_utm23s.csv | 744 airborne 256-channel gamma-ray spectra (12 keV per channel, counts CH000 … CH255) on 3 E-W lines (LINE 3000–3020), one 1-s spectrum every 40 m; LIVE_S, COSMIC (counts above 3 MeV), RADALT_M (60–140 m), TEMP_C, PRES_KPA; ground concentrations as in the corrected sample (footprint-averaged); simplified response model (photopeaks with 7 % FWHM at 662 keV and a height-dependent scatter continuum, not a Monte Carlo detector model), aircraft, cosmic and radon backgrounds, Poisson counts. Calibration: synthetic_gamma_system.json (derived from the same model, as pads and test lines would); truth: synthetic_gamma_truth.csv |\n'
         "| synthetic_seismic_line_utm23s.sgy | post-stack 2-D seismic line (SEG-Y rev 1, IEEE float, 2 ms, 1.5 s) along section A–A′: "
         "convolutional model with a 30 Hz Ricker wavelet, five reflectors offset 60 ms across the NE fault, 1/t amplitude decay, noise and a 3 Hz swell; "
         "CDP X/Y in cm with scalar -100 |\n"

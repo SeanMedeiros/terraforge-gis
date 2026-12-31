@@ -272,7 +272,17 @@ def build_demo(c, samples: Path, progress: Callable[[int, int, str], None] | Non
                                                                  "output_name": f"{ch} grid 50 m (synthetic)"}) for ch in ("K_PCT", "ETH_PPM", "EU_PPM")}
     tern_id = job("radiometrics.ternary", {"k": rgrid["K_PCT"], "th": rgrid["ETH_PPM"], "u": rgrid["EU_PPM"]}, {"output_name": "Ternary K–eTh–eU (synthetic)"})
     rad_der = job("radiometrics.derived", {"survey": rad["id"]}, {})
-    log(f"Radiometrics: grids {list(rgrid)}, ternary {tern_id}, derived {rad_der}")
+    # 256-channel spectra of three lines (SYNTHETIC) → system file → NASVD (3 components, from the singular values) and the
+    # IAEA-TECDOC-1363 corrections → K %, eU ppm, eTh ppm
+    gsys = json.loads((samples / "synthetic_gamma_system.json").read_text())
+    gspec = imp(upload(samples / "synthetic_gamma_spectra_utm23s.csv"), name="Gamma-ray spectra, 3 lines (synthetic)", x_field="X", y_field="Y", assign_crs="EPSG:31983")
+    gamma_id = job("radiometrics.spectral", {"spectra": gspec["id"]}, {
+        "spectrum_prefix": gsys["spectrum_prefix"], "gain_kev": gsys["gain_kev"], "offset_kev": gsys["offset_kev"], "live_time_field": gsys["live_time_field"],
+        "cosmic_field": gsys["cosmic_field"], "cosmic_units": gsys["cosmic_units"], "height_field": gsys["height_field"],
+        "temperature_field": gsys["temperature_field"], "pressure_field": gsys["pressure_field"], "nasvd_components": 3,
+        "calibration": {k: gsys[k] for k in ("aircraft_cps", "cosmic_per_cps", "radon_cps", "stripping", "attenuation_per_m", "sensitivity", "nominal_height_m")},
+        "output_name": "Gamma-ray spectra → K, eU, eTh (synthetic)"})
+    log(f"Radiometrics: grids {list(rgrid)}, ternary {tern_id}, derived {rad_der}, spectra {gamma_id}")
 
     step('Seismic: import and filtering')
     # Seismic (SYNTHETIC post-stack line along A–A′; CDP X/Y in the trace headers)

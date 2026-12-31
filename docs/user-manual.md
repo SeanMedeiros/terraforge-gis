@@ -44,7 +44,7 @@
   - **Demo project**: build it (the first time) or open it. The demo is built from **synthetic** sample data by the
     server, running every import and processing step for real, so it takes about 10–15 minutes; a progress bar shows the
     current stage. **Rebuild** deletes the existing demo project and builds it again.
-- **Demo tour** (opens with the demo project; **Help ▸ Demo tour** reopens it): 25 steps, each with a short
+- **Demo tour** (opens with the demo project; **Help ▸ Demo tour** reopens it): 26 steps, each with a short
   explanation and a **Show me** button that turns on the right layers, zooms to them and opens the right panel or
   viewer: the geological map, stereonet, drillholes, variography, declustering, indicator kriging, co-kriging,
   cross-section, fence diagram, 3-D model, magnetics, kriging of the magnetic grid, levelling, gravity,
@@ -577,13 +577,25 @@ See [scientific/resistivity-ip.md](scientific/resistivity-ip.md).
 ## 18. Radiometrics
 
 1. Import the point data (CSV with K, eU, eTh columns) through *Add data*, declaring its CRS.
-2. *Geophysics ▸ Geophysics panel*. The method is pre-selected as **Radiometrics** when K/eU/eTh columns are recognised: check the fields and the **units of each channel** (% / ppm / cps), the line and fiducial fields, and state which corrections the source applied. TerraForge works with corrected window data; it does not process spectra.
+2. *Geophysics ▸ Geophysics panel*. The method is pre-selected as **Radiometrics** when K/eU/eTh columns are recognised: check the fields and the **units of each channel** (% / ppm / cps), the line and fiducial fields, and state which corrections the source applied. Window data must already be corrected; raw multichannel spectra go through **Geophysics ▸ Process gamma-ray spectra** first (below).
 3. **QC** runs on the channel you choose; flags are kept per channel.
 4. **Grid** each channel with the same cell size. *Exclude QC-flagged records* is available only for a channel that has its own QC run.
 5. **Radiometric products**:
    - *Dose rate and ratios* (IAEA 2003 coefficients) creates a new point layer with `dose_ngy_h`, `u_th`, `u_k` and `th_k`. Ratios are blank where K < 0.25 % or eTh < 2 ppm.
    - *Ternary K–eTh–eU* combines the three grids (red, green, blue) with a 2–98 % stretch per channel; NoData is transparent.
    - Grid ratios are available in the processing toolbox (`radiometrics.grid_ratio`).
+
+**Raw multichannel spectra** (*Geophysics ▸ Process gamma-ray spectra*):
+1. Import the spectra as points: one row per spectrum, with the channels in fields named by a prefix and the channel number
+   (`CH000` … `CH255`), plus live time, cosmic channel, radar altitude, air temperature and pressure.
+2. In the dialog, choose the layer (the spectrum fields are detected) and **Load system file…**: the JSON with the spectrometer's
+   calibration (energy gain and offset, backgrounds, stripping ratios, attenuation coefficients, sensitivities, nominal height). The
+   table shows what was loaded. Fields named in the file are pre-selected; check them.
+3. Set the **NASVD components** (0 = none). Start with 8, open the result and look at the singular values: keep only the components
+   above the flat noise tail, then process again.
+4. **Process**. The result is a new radiometric survey (K %, eU ppm, eTh ppm, with corrected TC and the window rates), ready for
+   gridding and products. The spectral icon in the dialog, or *Spectra and NASVD* in the Geophysics panel, opens the viewer: mean
+   spectrum with the windows, singular values, any stored spectrum raw against cleaned, and the components.
 
 See [scientific/radiometrics.md](scientific/radiometrics.md).
 

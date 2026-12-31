@@ -35,7 +35,7 @@
 1. Open TerraForge GIS. On the start screen, click **Build demo project**.
    The server imports every sample dataset and runs every processing step for real, so it takes about 10–15
    minutes; a progress bar shows the stage. The project opens when it is ready.
-2. The **guided tour** opens with the project (reopen it with **Help ▸ Demo tour**). Each of its 25 steps explains
+2. The **guided tour** opens with the project (reopen it with **Help ▸ Demo tour**). Each of its 26 steps explains
    one workflow; **Show me** turns on the right layers, zooms to them and opens the right panel or viewer.
 3. Walk through a few steps, for example:
    - the **geological map** and the **stereonet** of its structural measurements;

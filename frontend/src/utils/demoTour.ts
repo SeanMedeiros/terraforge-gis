@@ -135,6 +135,10 @@ export function buildTour(datasets: Dataset[], layers: LayerNode[], sections: Se
     'Potassium, thorium and uranium grids combined into a ternary image; the potassic alteration along the fault shows in red.',
     ['l:Radiometric ternary K–eTh–eU', 'd:Gamma-ray survey (synthetic)'],
     () => ({ show: ['Radiometric ternary K–eTh–eU'], hide: [...GRIDS.filter((g) => g !== 'Radiometric ternary K–eTh–eU'), 'Geological units'], zoomTo: ds('Gamma-ray survey (synthetic)')!.id }));
+  add('gamma', 'Gamma-ray spectra and NASVD',
+    'Three lines of raw 256-channel spectra (synthetic) reduced to K, eU and eTh with the spectrometer calibration: NASVD noise reduction, aircraft, cosmic and radon backgrounds, stripping at the height of each spectrum, attenuation to 100 m and sensitivities (IAEA-TECDOC-1363). The singular values show three signal components above the noise tail; NASVD with three cuts the eU noise about four times.',
+    ['d:Gamma-ray spectra → K, eU, eTh (synthetic)'],
+    () => ({ dialog: { kind: 'gamma-view', payload: { datasetId: ds('Gamma-ray spectra → K, eU, eTh (synthetic)')!.id } } }));
   add('seismic', 'Seismic section',
     'A post-stack SEG-Y line along A–A′, band-pass filtered with AGC. The reflectors are offset across the fault.',
     ['d:Seismic line A–A′ — 8–60 Hz, AGC 250 ms (synthetic)'],

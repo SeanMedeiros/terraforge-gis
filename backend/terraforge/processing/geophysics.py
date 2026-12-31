@@ -1575,7 +1575,7 @@ class RadDerivedOp(Operation):
     Params = RadDerivedParams
     output_kind = "vector"
     references = [REF_IAEA, "Grasty, R.L. et al. (1984). Natural background radiation in Canada. GSC Bulletin 360."]
-    limitations = ["Requires corrected ground concentrations; no spectral processing is performed.",
+    limitations = ["Requires corrected ground concentrations (from spectra: radiometrics.spectral).",
                    "Ratios are blank where the denominator is below the stated threshold."]
 
     def validate(self, inputs, params) -> list[str]:

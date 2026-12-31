@@ -1624,6 +1624,47 @@ def test_airborne_fdem_susceptibility(page: Page):
     page.locator("[data-testid=em1d-viewer] button[aria-label=Close]").click()
 
 
+def test_gamma_spectral_processing(page: Page):
+    """256-channel gamma-ray spectra → system file → NASVD + IAEA corrections → K/eU/eTh survey; the spectra viewer."""
+    import httpx
+
+    name = f"E2E gamma {int(time.time())}"
+    c = httpx.Client(base_url=URL, timeout=120)
+    pid = c.post("/api/projects", json={"name": name, "crs": "EPSG:31983"}).raise_for_status().json()["id"]
+    f = SAMPLES / "synthetic_gamma_spectra_utm23s.csv"
+    u = c.post("/api/uploads", files=[("files", (f.name, f.read_bytes()))]).raise_for_status().json()
+    c.post(f"/api/projects/{pid}/datasets/import", params={"upload_id": u["upload_id"]},
+           json={"path": u["items"][0]["path"], "x_field": "X", "y_field": "Y", "assign_crs": "EPSG:31983", "name": "Gamma spectra (synthetic)"}).raise_for_status()
+    page.goto(URL)
+    page.locator(".project-open", has_text=name).click()
+    expect(page.get_by_test_id("project-title")).to_contain_text(name)
+    page.get_by_test_id("menu-geophysics").click()
+    page.get_by_test_id("menu-gamma").click()
+    expect(page.get_by_test_id("gamma-prefix")).to_contain_text("CH0 … CH255 (256 channels)")
+    expect(page.get_by_test_id("gamma-run")).to_be_disabled()  # no system file yet
+    page.get_by_test_id("gamma-system-file").set_input_files(str(SAMPLES / "synthetic_gamma_system.json"))
+    expect(page.get_by_test_id("gamma-system-name")).to_have_text("synthetic_gamma_system.json")
+    expect(page.get_by_test_id("gamma-calibration")).to_contain_text("cps/ppm")
+    expect(page.get_by_test_id("gamma-height")).to_have_value("RADALT_M")  # fields taken from the system file
+    expect(page.get_by_test_id("gamma-cosmic")).to_have_value("COSMIC")
+    page.get_by_test_id("gamma-nasvd").fill("4")
+    page.get_by_test_id("gamma-run").click()
+    expect(page.get_by_test_id("gamma-outputs")).to_contain_text("744/744 spectra · NASVD 4", timeout=180000)
+    page.locator("[data-testid^=gamma-open-]").first.click()
+    expect(page.get_by_test_id("gamma-viewer")).to_contain_text("256 channels")
+    expect(page.get_by_test_id("gamma-scree")).to_contain_text("kept: 4")
+    expect(page.get_by_test_id("gamma-mean")).to_contain_text("after NASVD (4)")
+    expect(page.get_by_test_id("gamma-chain")).to_contain_text("stripping at STP height")
+    first = page.get_by_test_id("gamma-sample-label").inner_text()
+    page.get_by_test_id("gamma-sample").fill("10")
+    expect(page.get_by_test_id("gamma-sample-label")).not_to_have_text(first)
+    shot(page, "m4_gamma_spectra")
+    page.locator("[data-testid=gamma-viewer] button[aria-label=Close]").click()
+    # the output is a radiometric survey (K %, eU ppm, eTh ppm)
+    out = [d for d in c.get(f"/api/projects/{pid}/datasets").json() if d["metadata"].get("gamma_spectral")][0]
+    assert out["metadata"]["geophysics"]["radiometrics"]["k_units"] == "%"
+
+
 def test_geomodel_workflow(page: Page):
     """Phase 6: build a 3-D model in the UI from mapped contacts and structural data, check constraints, compute (GemPy),
     view it in 3-D (surfaces, slice, legend) and get the modelled geological map as a layer."""
@@ -3225,7 +3266,7 @@ def test_demo_project_and_tour(page: Page):
         "map": None, "stereonet": "structural-panel", "drillholes": "bh-panel", "variogram": "vg-dialog", "declustering": "gs-dialog", "indicators": "ik-dialog", "cokriging": "cok-dialog",
         "section": "section-viewer", "fence": "fence-viewer", "model3d": "gm-viewer", "magnetics": "geo-panel", "kriging": "geo-panel",
         "levelling": None, "gravity": None, "ert": "ert-viewer", "radiometrics": None, "seismic": "seis-viewer",
-        "em": "em-viewer", "em1d": "em1d-viewer", "lci": "em1d-viewer", "aem": "em1d-viewer", "hem": "em1d-viewer", "lidar": "pc-viewer", "layout": "layout-composer", "history": "layer-props",
+        "em": "em-viewer", "em1d": "em1d-viewer", "lci": "em1d-viewer", "aem": "em1d-viewer", "hem": "em1d-viewer", "gamma": "gamma-viewer", "lidar": "pc-viewer", "layout": "layout-composer", "history": "layer-props",
     }
     steps = page.locator("[data-testid^='tour-step-']")
     assert steps.count() == len(expects)
@@ -3254,7 +3295,7 @@ def test_demo_project_and_tour(page: Page):
             expect(page.get_by_test_id("ik-summary")).to_contain_text("3 thresholds", timeout=30000)
         if sid == "cokriging":
             expect(page.get_by_test_id("cok-summary")).to_contain_text("Estimates Au_ppm", timeout=30000)
-        if target in ("vg-dialog", "gs-dialog", "ik-dialog", "cok-dialog", "section-viewer", "fence-viewer", "gm-viewer", "ert-viewer", "seis-viewer", "em-viewer", "em1d-viewer", "pc-viewer",
+        if target in ("vg-dialog", "gs-dialog", "ik-dialog", "cok-dialog", "section-viewer", "fence-viewer", "gm-viewer", "ert-viewer", "seis-viewer", "em-viewer", "em1d-viewer", "gamma-viewer", "pc-viewer",
                       "layout-composer", "layer-props"):
             # each window's own close button (some viewers keep Escape for their editing tools)
             page.get_by_test_id(target).locator("button[aria-label='Close'], button[title='Close']").first.click()

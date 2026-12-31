@@ -100,6 +100,7 @@ export function MenuBar() {
       { label: 'Import survey points / stations (CSV/XYZ)…', action: () => st.openDialog('import'), testId: 'menu-geo-import' },
       { label: 'Geophysics panel (magnetics, gravity, radiometrics, electromagnetics: metadata, QC, products, gridding)', action: () => st.togglePanel('geophysics', true), testId: 'menu-geo-panel' },
       { label: 'Potential-field operators (processing toolbox)', action: () => st.togglePanel('processing', true) },
+      { label: 'Process gamma-ray spectra (NASVD, stripping, K / eU / eTh)…', action: () => st.openDialog('gamma-process', null), testId: 'menu-gamma' },
       { sep: true, label: '' },
       { label: 'Import resistivity / IP line (.ohm/.dat)…', action: () => st.openDialog('ert-import', null), testId: 'menu-ert-import' },
       { label: 'Resistivity / IP panel (QC, pseudosection, inversion)', action: () => st.togglePanel('ert', true), testId: 'menu-ert-panel' },

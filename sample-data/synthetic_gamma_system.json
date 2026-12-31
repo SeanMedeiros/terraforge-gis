@@ -1,0 +1,56 @@
+{
+  "data_origin": "SYNTHETIC",
+  "system": "synthetic 256-channel NaI airborne spectrometer (simplified response model)",
+  "spectrum_prefix": "CH",
+  "n_channels": 256,
+  "gain_kev": 12.0,
+  "offset_kev": 0.0,
+  "live_time_field": "LIVE_S",
+  "cosmic_field": "COSMIC",
+  "cosmic_units": "counts",
+  "height_field": "RADALT_M",
+  "temperature_field": "TEMP_C",
+  "pressure_field": "PRES_KPA",
+  "aircraft_cps": {
+    "TC": 134.822375,
+    "K": 7.650899,
+    "U": 0.543258,
+    "Th": 0.044429
+  },
+  "cosmic_per_cps": {
+    "TC": 0.47445,
+    "K": 0.040002,
+    "U": 0.03562,
+    "Th": 0.050748
+  },
+  "radon_cps": {
+    "TC": 49.573796,
+    "K": 0.218598,
+    "U": 4.583779,
+    "Th": 0.302966
+  },
+  "stripping": {
+    "alpha": 0.17152,
+    "beta": 0.23093,
+    "gamma": 0.20109,
+    "a": 0.06316,
+    "b": 0.0,
+    "g": 0.0,
+    "d_alpha": 0.0010875,
+    "d_beta": 0.0014554,
+    "d_gamma": 0.0012375
+  },
+  "attenuation_per_m": {
+    "K": 0.006423,
+    "U": 0.00555,
+    "Th": 0.004876,
+    "TC": 0.004095
+  },
+  "sensitivity": {
+    "K": 55.0951,
+    "U": 5.5066,
+    "Th": 3.4536
+  },
+  "nominal_height_m": 100.0,
+  "calibration_note": "Derived from the synthetic response model itself (pads: ground stripping ratios; test lines: change with height, attenuation, sensitivities)."
+}

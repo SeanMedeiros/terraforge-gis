@@ -1,3 +1,4 @@
+import { GammaProcessDialog, GammaViewer } from './components/Gamma';
 import { CompositeDialog } from './components/Compositing';
 import { OgcBrowserDialog } from './components/OgcBrowser';
 import { GradeStatsDialog } from './components/GradeStats';
@@ -96,6 +97,8 @@ function DialogHost() {
     case 'geo-profile': return <ProfileViewer payload={p} onClose={close} />;
     case 'em-view': return <EmViewer payload={p} onClose={close} />;
     case 'em1d-view': return <Em1DViewer payload={p} onClose={close} />;
+    case 'gamma-process': return <GammaProcessDialog onClose={close} />;
+    case 'gamma-view': return <GammaViewer payload={p} onClose={close} />;
     case 'gm-builder': return <GeoModelBuilder payload={p} onClose={close} />;
     case 'gm-view': return <GeoModelViewer payload={p} onClose={close} />;
     case 'bm-krige': return <KrigeDialog payload={p} onClose={close} />;

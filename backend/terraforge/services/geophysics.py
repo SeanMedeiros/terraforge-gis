@@ -312,7 +312,7 @@ def register(db: Session, ds: Dataset, body: GeophysicsIn) -> dict:
     elif body.method == "radiometrics":
         ri = body.radiometrics
         if body.data_status == "raw":
-            warnings.append("Raw radiometric data: TerraForge does not apply spectral corrections (background, stripping, height attenuation); derived products assume corrected concentrations.")
+            warnings.append("Raw radiometric window data: background, stripping and height corrections are applied only to multichannel spectra (Geophysics ▸ Process gamma-ray spectra); derived products assume corrected concentrations.")
         if "cps" in (ri.k_units, ri.u_units, ri.th_units):
             warnings.append("Channels in cps: dose rate and ratios of concentrations are not available until converted to %/ppm.")
     elif body.field is None:

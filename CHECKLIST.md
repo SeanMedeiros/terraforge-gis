@@ -226,7 +226,8 @@ Last update: 2026-12-16 (session 65: release 0.40.0; Bingham statistics).
 | IAEA (2003) dose rate and masked ratios (`radiometrics.derived`), grid ratios | ✅ | coefficients and masking tested |
 | Ternary K–eTh–eU RGBA composite (percentile stretch, transparent NoData) | ✅ | granite bright / quartzite dark; alpha tile test |
 | Radiometrics UI (registration, channel QC/grid, products) and demo | ☑️ | E2E |
-| Spectral processing (NASVD, stripping, height attenuation, cps→concentration) | ⬜ | out of scope; documented |
+| Spectral processing of multichannel spectra (`radiometrics.spectral`): live time, NASVD, standard windows with partial channels, aircraft + cosmic background, radon constant, stripping at the STP height (eq. 5.11, Table 5.1), attenuation to the nominal height, sensitivities; system (calibration) file; output registered in %/ppm; spectra/NASVD viewer; synthetic 256-channel sample with calibration, demo and tour step | ✅ | noise-free spectra recover the truth within 1 % (K, eTh) / 3 % (eU); NASVD 3 components: eU error 0.99 → 0.25 ppm, eTh 1.65 → 0.51 ppm; stripping inverts the mixing exactly; API; E2E |
+| Radon estimation (upward detectors, spectral ratio), NASVD clustering / MNF, energy drift correction, footprint deconvolution, levelling of concentrations | ⬜ | |
 | SEG-Y import (segyio): CDP/source/manual positions with coordinate scalar, stated CRS and domain, line layer, original preserved | ✅ | scalar −100 sample |
 | Zero-phase Butterworth band-pass, RMS AGC, clip, amplitude spectrum | ✅ | 3 Hz swell removed; 1/t equalised |
 | Section viewer (display filters, CDP/distance/time axes, spectrum, headers, SVG) | ☑️ | E2E |

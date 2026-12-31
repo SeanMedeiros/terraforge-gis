@@ -247,5 +247,6 @@ export const api = {
   ert3dCsvUrl: (datasetId: string) => `/api/datasets/${datasetId}/ert3d/model.csv`,
   emModel: (datasetId: string, line?: string) => req<Record<string, any>>('GET', `/api/datasets/${datasetId}/em/model${line !== undefined ? `?line=${encodeURIComponent(line)}` : ''}`),
   emModelCsvUrl: (datasetId: string) => `/api/datasets/${datasetId}/em/model.csv`,
+  gammaSpectra: (datasetId: string, sample?: number) => req<Record<string, any>>('GET', `/api/datasets/${datasetId}/gamma/spectra${sample !== undefined ? `?sample=${sample}` : ''}`),
   colormaps: () => req<{ name: string; colors: string[] }[]>('GET', '/api/tiles/colormaps'),
 };
