@@ -148,7 +148,9 @@ interface State {
   setEdit: (e: EditSession | null) => void;
   togglePanel: (k: keyof State['panels'], value?: boolean | string | null) => void;
   processingOp: string | null;
-  openOperation: (id: string | null) => void;
+  /** inputs to preselect when the toolbox opens on processingOp */
+  processingInputs: Record<string, string> | null;
+  openOperation: (id: string | null, inputs?: Record<string, string>) => void;
   openDialog: (kind: string, payload?: unknown) => void;
   saveConnection: (c: ServiceConnection) => void;
   removeConnection: (id: string) => void;
@@ -216,7 +218,8 @@ export const useStore = create<State>((set, get) => ({
   edit: null,
   panels: { attributes: null, identify: false, processing: false, history: false, bookmarks: false, structural: false, boreholes: false, sections: false, geophysics: false, ert: false, seismic: false, geomodels: false, pointclouds: false, tour: false },
   processingOp: null,
-  openOperation: (id) => set((s) => ({ processingOp: id, panels: { ...s.panels, processing: id ? true : s.panels.processing } })),
+  processingInputs: null,
+  openOperation: (id, inputs) => set((s) => ({ processingOp: id, processingInputs: id ? (inputs ?? null) : s.processingInputs, panels: { ...s.panels, processing: id ? true : s.panels.processing } })),
   dialog: null,
   toasts: [],
   tileVersion: {},

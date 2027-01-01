@@ -1728,7 +1728,20 @@ def test_seismic_horizon_picking(page: Page):
             break
         time.sleep(1)
     assert pts and pts[0]["data_status"] == "interpreted" and pts[0]["feature_count"] == 409
-    page.locator("[data-testid=seis-viewer] button[aria-label=Close]").click()
+    # to depth with the synthetic checkshot of well SYN-S1, from the toolbox opened on this line
+    cs = pd.read_csv(SAMPLES / "synthetic_seismic_checkshot_syn_s1.csv", comment="#")
+    page.get_by_test_id("hz-depth").click()
+    expect(page.get_by_test_id("param-table")).to_be_visible(timeout=10000)
+    page.get_by_test_id("param-table").fill(", ".join(f"{t}:{z}" for t, z in zip(cs.TWT_MS, cs.DEPTH_M)))
+    expect(page.get_by_test_id("run-op")).to_be_enabled(timeout=10000)
+    page.get_by_test_id("run-op").click()
+    for _ in range(90):
+        dep = [d for d in c.get(f"/api/projects/{pid}/datasets").json() if d["metadata"].get("time_depth")]
+        if dep:
+            break
+        time.sleep(1)
+    assert dep and dep[0]["feature_count"] == 409 and dep[0]["metadata"]["time_depth"]["model"] == "table"
+    shot(page, "s2_seismic_horizon_depth")
 
 
 def test_geomodel_workflow(page: Page):

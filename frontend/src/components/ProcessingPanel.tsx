@@ -1,5 +1,5 @@
 import { Cpu, History, Loader2, Play, X } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api/client';
 import type { JsonSchemaProp, OperationDef, Run } from '../api/types';
 import { addDatasetsAsLayers } from '../store/projectActions';
@@ -35,7 +35,8 @@ export function ProcessingPanel() {
   const [val, setVal] = useState<{ valid: boolean; errors: string[]; warnings: string[] } | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => { api.operations().then(setOps).catch((e) => st.toast('error', e.message)); }, []);
-  useEffect(() => { if (st.processingOp) { setOpId(st.processingOp); st.openOperation(null); } }, [st.processingOp]);
+  const preset = useRef<Record<string, string> | null>(null);
+  useEffect(() => { if (st.processingOp) { preset.current = st.processingInputs; setOpId(st.processingOp); st.openOperation(null); } }, [st.processingOp]);
   const op = ops.find((o) => o.id === opId);
   const datasets = Object.values(st.datasets);
 
@@ -52,6 +53,7 @@ export function ProcessingPanel() {
       const cand = act?.datasetId && st.datasets[act.datasetId]?.kind === i.kind ? act.datasetId : datasets.find((d) => d.kind === i.kind)?.id;
       if (cand) inp[i.name] = cand;
     }
+    if (preset.current) { for (const [k, v] of Object.entries(preset.current)) if (op.inputs.some((i) => i.name === k)) inp[k] = v; preset.current = null; }
     setInputs(inp);
   }, [opId, op !== undefined]);  // also once the operation list has loaded (panel opened on a preselected operation)
 

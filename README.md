@@ -59,7 +59,7 @@ server** with Docker Compose. Everything is open source and built on open standa
 | **Geological mapping** | Configurable schemas for units, contacts, faults, folds and measurements; structural symbols; ICS chronostratigraphic colours; stereonets with Fisher, Bingham and Kamb statistics |
 | **Drillholes and estimation** | Collar/survey/interval import, minimum-curvature desurvey, QC, LAS and DLIS logs; compositing; variography; ordinary, simple, indicator and co-kriging block models; change of support and uniform conditioning |
 | **Sections and 3-D models** | Cross-sections with projected drillholes, apparent dips and interpretation; fence diagrams; 3-D implicit geological models (GemPy) with Monte Carlo uncertainty |
-| **Geophysics** | Magnetics (QC, gridding, levelling, IGRF-14, RTP, derivatives, continuation); gravity (drift, Bouguer and terrain corrections); resistivity/IP (2.5-D, time-lapse and 3-D inversion); electromagnetics (FDEM/TDEM, 1-D and laterally constrained inversion, airborne systems, FDEM susceptibility); radiometrics (spectra to K, eU, eTh with NASVD); 2-D seismic with horizon picking |
+| **Geophysics** | Magnetics (QC, gridding, levelling, IGRF-14, RTP, derivatives, continuation); gravity (drift, Bouguer and terrain corrections); resistivity/IP (2.5-D, time-lapse and 3-D inversion); electromagnetics (FDEM/TDEM, 1-D and laterally constrained inversion, airborne systems, FDEM susceptibility); radiometrics (spectra to K, eU, eTh with NASVD); 2-D seismic with horizon picking and time–depth conversion |
 | **Terrain and point clouds** | Hillshade, slope, aspect; raster calculator, contours, zonal and focal statistics, viewshed; lidar ground classification and DTM/DSM |
 | **Server** | Accounts and project roles, audit log, Docker Compose deployment, verified backup and restore |
 
@@ -135,7 +135,7 @@ with stated tolerances. A few examples:
 
 | Test suite | Command | Tests |
 |---|---|---|
-| Backend (real PostGIS) | `cd backend && pytest` | 674 |
+| Backend (real PostGIS) | `cd backend && pytest` | 679 |
 | Frontend unit | `cd frontend && npm test` | 149 |
 | Browser end-to-end | `pytest e2e/` | 35 workflows |
 | Documentation | `python scripts/docs.py check` | links, anchors, page standard |
@@ -147,7 +147,7 @@ All suites run in CI on every change. The validation of each method is summarise
 
 TerraForge GIS is in **beta (0.x)**. The features are implemented and tested, but the software has not yet been
 used in production by third parties: check important results against independent software before relying on them.
-Latest release: **[v0.60.0](https://github.com/SeanMedeiros/terraforge-gis/releases/tag/v0.60.0)**. What changed
+Latest release: **[v0.61.0](https://github.com/SeanMedeiros/terraforge-gis/releases/tag/v0.61.0)**. What changed
 in each release is in the [changelog](CHANGELOG.md).
 
 ## Contributing and support

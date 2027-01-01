@@ -293,6 +293,8 @@ EPSG search (from the PROJ database), a coordinate transformation tool that show
 - Filtered copies written as new SEG-Y files with processing history.
 - Horizon picking: seeds, manual picks and seeded best-first auto-tracking on peaks, troughs or zero crossings; horizons
   stored as versioned interpretations, drawn on the section, exported as two-way-time points or CSV.
+- Time–depth conversion of horizons and TWT point layers: constant, linear v(z) = v0 + k·z, checkshot table, linear fit to
+  a checkshot, or layer cake with interval velocities; depth, elevation and average velocity per pick.
 
 *See:* [Seismic (2-D post-stack lines, SEG-Y)](scientific/seismic.md)
 

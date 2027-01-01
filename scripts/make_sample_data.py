@@ -1368,6 +1368,23 @@ def seismic_horizons_truth(out: Path, geology_path: Path) -> None:
             "events: " + ", ".join(f"{k} {v}" for k, v in df.attrs["events"].items()) + f"; NE fault between traces {int(np.sum(dist <= d_fault)) - 1} and {int(np.sum(dist <= d_fault))}, throw 60 ms\n")
     (out / "synthetic_seismic_horizons_truth.csv").write_text(head + df.to_csv(index=False))
 
+CHECKSHOT_V0, CHECKSHOT_K = 1800.0, 0.6
+
+
+def seismic_checkshot(out: Path) -> None:
+    """SYNTHETIC checkshot survey of a vertical well SYN-S1 on the seismic line (trace 100), datum = seismic reference
+    datum (TWT 0). True velocity v(z) = 1800 + 0.6·z m/s, so the true two-way time is t = (2/k)·ln(1 + k·z/v0); the
+    recorded TWT has 0.5 ms (1σ) Gaussian picking noise. TWT_TRUE_MS is kept for validation."""
+    rng = np.random.default_rng(SEED + 23)
+    z = np.arange(50.0, 1551.0, 50.0)
+    t_true = 2 / CHECKSHOT_K * np.log1p(CHECKSHOT_K * z / CHECKSHOT_V0) * 1000
+    t_obs = t_true + 0.5 * rng.standard_normal(z.size)
+    df = pd.DataFrame({"WELL": "SYN-S1", "DEPTH_M": z, "TWT_MS": np.round(t_obs, 2), "TWT_TRUE_MS": np.round(t_true, 3)})
+    head = (f"# SYNTHETIC checkshot survey, well SYN-S1 at trace 100 (CDP 1100) of synthetic_seismic_line_utm23s.sgy; depth below "
+            f"the seismic reference datum; true v(z) = {CHECKSHOT_V0:.0f} + {CHECKSHOT_K}*z m/s; TWT_MS has 0.5 ms Gaussian noise; "
+            "TWT_TRUE_MS = exact model time\n")
+    (out / "synthetic_seismic_checkshot_syn_s1.csv").write_text(head + df.to_csv(index=False))
+
 
 def seismic(out: Path, geology_path: Path) -> None:
     """SYNTHETIC post-stack 2-D seismic line (SEG-Y rev 1, IEEE float) along section A–A' of the demo.
@@ -1454,6 +1471,7 @@ def main() -> None:
     gamma_spectra(out, g)
     seismic(out, g)
     seismic_horizons_truth(out, g)
+    seismic_checkshot(out)
     fdem(out, g)
     tdem(out, g)
     aem(out, g)
@@ -1508,6 +1526,10 @@ def write_readme(out: Path) -> None:
         "| synthetic_seismic_line_utm23s.sgy | post-stack 2-D seismic line (SEG-Y rev 1, IEEE float, 2 ms, 1.5 s) along section A–A′: "
         "convolutional model with a 30 Hz Ricker wavelet, five reflectors offset 60 ms across the NE fault, 1/t amplitude decay, noise and a 3 Hz swell; "
         "CDP X/Y in cm with scalar -100 |\n"
+        "| synthetic_seismic_horizons_truth.csv | true two-way times (ms) of the five reflectors on every trace of the seismic line, the event "
+        "(peak/trough) each makes and the fault side: validation of horizon picking |\n"
+        "| synthetic_seismic_checkshot_syn_s1.csv | checkshot survey of a vertical well SYN-S1 at trace 100 of the seismic line: DEPTH_M every "
+        "50 m to 1550 m below the seismic reference datum, TWT_MS with 0.5 ms Gaussian noise, TWT_TRUE_MS exact; true v(z) = 1800 + 0.6·z m/s |\n"
         "| synthetic_fdem_ground_utm23s.csv | ground FDEM survey, horizontal coplanar coils on the ground (EM34-style pairs 10 m / 6400 Hz, "
         "20 m / 1600 Hz, 40 m / 400 Hz): in-phase and quadrature in ppm (I_/Q_<sep>M_PPM), STATION, LINE, FID, X/Y (EPSG:31983); exact "
         "half-space response per station, noise 0.5 % + 20 ppm. System description: synthetic_fdem_system.json; true conductivities: "

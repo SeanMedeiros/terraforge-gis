@@ -3,7 +3,7 @@
 <!-- docs-header -->
 [Documentation](../README.md) › [Scientific reference](README.md)
 
-> 2-D post-stack seismic lines from SEG-Y: import and georeferencing, non-destructive display processing, processed copies and horizon picking.
+> 2-D post-stack seismic lines from SEG-Y: import and georeferencing, non-destructive display processing, processed copies, horizon picking and time–depth conversion.
 <!-- /docs-header -->
 
 <!-- toc -->
@@ -14,6 +14,7 @@
 - [Display (non-destructive)](#display-non-destructive)
 - [Saving a processed copy](#saving-a-processed-copy)
 - [Horizon picking](#horizon-picking)
+- [Time–depth conversion](#timedepth-conversion)
 - [References](#references)
 - [Synthetic sample](#synthetic-sample)
 <!-- /toc -->
@@ -21,15 +22,17 @@
 Implementation:
 - `backend/terraforge/geophysics/seismic.py`: band-pass, AGC, spectrum, Ricker wavelet (pure functions);
 - `backend/terraforge/geophysics/horizons.py`: event detection and seeded horizon tracking (pure functions);
+- `backend/terraforge/geophysics/timedepth.py`: velocity models for time–depth conversion (pure functions);
 - `backend/terraforge/services/horizons.py` and the `seismic_horizons` table: stored horizons; API under `/api/datasets/{id}/seismic/horizons` and `/api/seismic/horizons/{id}`;
 - `backend/terraforge/services/seismic.py`: SEG-Y import through **segyio** (LGPL-3.0-or-later, used as an unmodified library), georeferencing, rendering;
-- the `seismic.filter` and `seismic.horizon_export` operations;
+- the `seismic.filter`, `seismic.horizon_export`, `seismic.time_to_depth` and `seismic.horizons_to_depth` operations;
 - UI: `frontend/src/components/Seismic.tsx`.
 
 Tests:
 - `tests/test_seismic_dsp.py`: Ricker peak frequency, removal of a 3 Hz swell by the band-pass, AGC equalising 1/t decay;
 - `tests/test_seismic_api.py`: headers, coordinate scalar, rendering, filtered SEG-Y round trip;
 - `tests/test_seismic_horizons.py`: sub-sample events on a Ricker wavelet, tracking across a dipping event and a fault, the sample line against its true reflector times, API, export, project file and duplication;
+- `tests/test_time_depth.py`: closed forms against numerical integration, table interpolation and extrapolation, linear fit, layer cake, both operations on the sample line with the sample checkshot;
 - E2E `test_seismic_workflow`, `test_seismic_horizon_picking`.
 
 ## Scope
@@ -40,9 +43,9 @@ TerraForge displays and QCs **stacked/migrated 2-D lines**. It does not process 
 - stacking;
 - migration;
 - velocity analysis;
-- time–depth conversion.
+- depth conversion of the traces themselves (only interpreted times are converted).
 
-Horizons are picked on 2-D lines (below). 3-D volumes, time–depth conversion and well ties are not implemented.
+Horizons are picked on 2-D lines and converted to depth with a vertical velocity model (below). 3-D volumes and well ties (synthetic seismograms) are not implemented.
 
 ## Import
 
@@ -149,10 +152,69 @@ every trace). Defaults, band-pass 10–60 Hz; seeds 4 ms off the event; errors e
 
 **Limitations:**
 - 2-D lines only: no 3-D volumes or tie of horizons between intersecting lines;
-- times stay in two-way time: no depth conversion;
+- picks are in two-way time; convert them with the operations in the next section;
 - the tracker follows waveform continuity only, not geology. Where reflectors converge it can jump to a neighbouring
   event within the search window; check the picks, and narrow the window or add seeds;
 - no fault interpretation: faults appear as gaps or as jumps between seeds.
+
+## Time–depth conversion
+
+Two operations convert interpreted **two-way times** (TWT) to depth below the **seismic reference datum** (SRD, where
+TWT = 0), assuming vertical propagation (dτ/dz = 2/v(z)):
+
+- `seismic.time_to_depth`: a point layer with a TWT field in ms (for example horizon points from `seismic.horizon_export`);
+- `seismic.horizons_to_depth`: every pick of the horizons of a line in one point layer (HORIZON, TRACE, CDP, X, Y, DIST_M,
+  TWT_MS, …).
+
+Both add `DEPTH_M`, `ELEV_M` (= SRD elevation − depth) and `VAVG_MS` (average velocity 2z/t). Outputs are marked
+*interpreted*; the velocity model (with every table point and its interval velocity, or the fitted parameters) is stored in
+the dataset metadata and in the processing history.
+
+**Velocity models:**
+
+| Model | Parameters | Depth from two-way time τ |
+|---|---|---|
+| `constant` | v | z = v·τ/2 |
+| `linear` | v0 (at the datum), k | v(z) = v0 + k·z ⇒ z = (v0/k)·(exp(k·τ/2) − 1), τ = (2/k)·ln(1 + k·z/v0) |
+| `table` | checkshot/VSP pairs "TWT ms : depth m" | piecewise linear in τ (constant interval velocity 2Δz/Δτ between points); (0, 0) is added; below the last point, the last interval velocity |
+| `linear_fit` | the same pairs | v0 and k fitted to the table by least squares in time (depths taken as exact), then as `linear` |
+| layer cake (`horizons_to_depth`, `method = layer_cake`) | one interval velocity per horizon, top first | z_n = z_(n−1) + v_n·(τ_n − τ_(n−1))/2 on each trace |
+
+In the toolbox the table is typed as comma-separated pairs, e.g. `0:0, 250:230, 500:480`. A table must increase in both
+time and depth and give interval velocities between 100 and 10 000 m/s; otherwise the job is refused with the reason.
+For the layer cake, horizons are ordered by their median time. Where a horizon lies above the one before it on a trace
+(crossing picks), or the horizon above is not picked there, the depth is left empty and counted in a warning.
+
+**Validation:**
+- the linear closed form equals 2∫dz/v(z) integrated numerically (relative error < 10⁻¹²), and depth → time → depth
+  round-trips;
+- a table sampled every 50 m from the linear model reproduces it within 0.11 m (the chord error of a convex curve);
+- layer-cake depths equal the formula above on the stored picks (to the 0.01 m rounding of the output).
+
+**Synthetic checkshot** (`synthetic_seismic_checkshot_syn_s1.csv`, well SYN-S1 at trace 100; true v(z) = 1800 + 0.6·z m/s;
+0.5 ms Gaussian noise on the times; 50–1550 m):
+- `linear_fit` recovers v0 = 1800.0 m/s and k = 0.599 1/s; RMS time residual 0.57 ms (the noise);
+- depths of the true reflector times with the `table` model: RMS 0.35–0.41 m for R1–R4 (≤ 1550 m); R5 reaches 1654 m,
+  below the deepest checkshot, and the extrapolated last interval velocity (noisy over one 50 m interval) gives RMS 3.0 m,
+  max 7.3 m (the job warns);
+- horizons as picked in the demo (table model; traces next to the fault excluded), against the true depth of the true time:
+
+| Horizon | Depth range | RMS error | Max error |
+|---|---|---|---|
+| R1 | 234–500 m | 0.96 m | 2.8 m |
+| R2 | 434–661 m | 1.39 m | 6.5 m |
+| R3 | 701–1067 m | 1.01 m | 4.2 m |
+| R5 (152 of 409 picks below the table) | 1300–1654 m | 3.38 m | 9.9 m |
+
+  The errors down to R3 are those of the picks (about 1 ms × v/2). With `linear_fit` instead, R5 drops to 1.4 m RMS,
+  because the fitted curve extrapolates the velocity gradient rather than one noisy interval.
+
+**Limitations:**
+- one velocity function per operation: no lateral velocity variation, no velocity maps or grids;
+- vertical rays from the datum: no ray bending, no anisotropy, no image-ray correction of time-migrated data;
+- the datum elevation is a parameter: TerraForge does not read or apply datum statics from the SEG-Y headers;
+- well tops are not used to calibrate the model, and there is no synthetic seismogram (well tie) yet;
+- the seismic traces themselves are not converted to depth.
 
 ## References
 
@@ -160,6 +222,8 @@ every trace). Defaults, band-pass 10–60 Hz; seeds 4 ms off the event; errors e
 - Ricker, N. (1953). The form and laws of propagation of seismic wavelets. *Geophysics* 18(1), 10–40.
 - SEG Technical Standards Committee (2017). *SEG-Y rev 2.0 Data Exchange Format*.
 - Dorn, G.A. (1998). Modern 3-D seismic interpretation. *The Leading Edge* 17(9), 1262–1272. doi:10.1190/1.1438121
+- Al-Chalabi, M. (1997). Time–depth relationships for multilayer depth conversion. *Geophysical Prospecting* 45(4), 715–720.
+- Claerbout, J.F. *Basic Earth Imaging*. Stanford Exploration Project (interval velocity increasing linearly with depth). https://sepwww.stanford.edu/sep/prof/bei/
 
 ## Synthetic sample
 
@@ -175,3 +239,7 @@ CDP X/Y are stored in centimetres with scalar −100, to exercise the scalar han
 `synthetic_seismic_horizons_truth.csv` gives the true two-way time of the five reflectors on every trace, from the same
 geometry: R1, R3 and R5 are peaks (positive reflection coefficient), R2 and R4 troughs; the fault lies between traces 235
 and 236.
+
+`synthetic_seismic_checkshot_syn_s1.csv` is a **synthetic** checkshot survey of a vertical well SYN-S1 at trace 100 (CDP
+1100): depth every 50 m from 50 to 1550 m below the seismic reference datum, the two-way time of the linear model
+v(z) = 1800 + 0.6·z m/s with 0.5 ms Gaussian noise (`TWT_MS`), and the exact time (`TWT_TRUE_MS`).

@@ -92,6 +92,10 @@ def test_demo_build_through_the_api(client):
     assert all(h["n_picks"] == 409 for h in hzs.values()), {k: h["n_picks"] for k, h in hzs.items()}
     pts = next(d for d in ds if d["name"] == "Horizon R3 — two-way time (synthetic)")
     assert pts["data_status"] == "interpreted" and pts["feature_count"] == 409
+    # the four horizons in depth with the SYN-S1 checkshot table (true v(z) = 1800 + 0.6·z m/s)
+    dep = next(d for d in ds if d["name"] == "Horizons A–A′ — depth, checkshot SYN-S1 (synthetic)")
+    assert dep["feature_count"] == 4 * 409 and dep["metadata"]["time_depth"]["model"] == "table"
+    assert [h["name"][:2] for h in dep["metadata"]["seismic_horizons"]] == ["R1", "R2", "R3", "R5"]
     vgs = client.get(f"/api/projects/{pid}/variograms").json()
     lmc = [v for v in vgs if v["model"].get("kind") == "lmc"]
     assert len(lmc) == 1 and lmc[0]["source"]["secondary_field"] == "Cu_ppm" and "SYNTHETIC" in lmc[0]["notes"]

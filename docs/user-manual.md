@@ -628,6 +628,16 @@ See [scientific/radiometrics.md](scientific/radiometrics.md).
 Horizons are saved with the project (and its project file), each change increases their version, and the traces are
 never changed.
 
+**Depth conversion** (*Processing ▸ Toolbox ▸ Geophysics / Seismic*):
+- *Seismic horizons → depth points* converts every pick of the horizons of a line; *Two-way time → depth* converts a
+  point layer with a TWT field (ms), for example exported horizon points.
+- Choose the velocity model: `table` (checkshot pairs typed as `TWT ms:depth m`, comma-separated, e.g.
+  `0:0, 250:230, 500:480`), `linear_fit` (v0 and k fitted to the same pairs), `linear` (v0, k) or `constant`. For
+  horizons, `layer_cake` takes one interval velocity per horizon, top first.
+- Set the elevation of the seismic reference datum (TWT = 0). The output has `DEPTH_M` (below the datum), `ELEV_M` and
+  `VAVG_MS`, and is marked *interpreted*; the model is kept in the processing history. Times below the last checkshot
+  are converted with the last interval velocity, and the job warns.
+
 See [scientific/seismic.md](scientific/seismic.md).
 
 ## 20. Electromagnetics (FDEM / TDEM)

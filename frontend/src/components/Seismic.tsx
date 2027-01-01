@@ -408,6 +408,7 @@ export function SeismicViewer({ payload, onClose }: { payload: { id: string } | 
             <button className="btn" disabled={hbusy || !hz.n_picks} onClick={() => hzCall(() => api.editHorizon(hz.id, { base_version: hz.version, ops: [{ op: 'clear_auto' }] }))} data-testid="hz-clear-auto">Clear auto</button>
             <button className="btn" disabled={!hz.n_picks} onClick={exportHz} title="Point layer with the two-way time at each picked CDP" data-testid="hz-export">Export as points</button>
             <button className="btn" disabled={!hz.n_picks} onClick={() => downloadUrl(api.horizonCsvUrl(hz.id))}><Download size={13} /> CSV</button>
+            <button className="btn" disabled={!hz.n_picks} title="Convert the horizons of this line to depth (checkshot table, linear or constant velocity, or layer cake) in the processing toolbox (closes this viewer)" onClick={() => { st.openOperation('seismic.horizons_to_depth', { line: payload!.id }); onClose(); }} data-testid="hz-depth">To depth…</button>
             <button className="icon-btn" title="Delete horizon" onClick={async () => {
               if (!window.confirm(`Delete horizon ${hz.name}?`)) return;
               try { await api.deleteHorizon(hz.id); setPending([]); await loadHz(''); } catch (e) { st.toast('error', (e as Error).message); }

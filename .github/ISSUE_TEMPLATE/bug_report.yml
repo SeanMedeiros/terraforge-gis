@@ -12,7 +12,7 @@ body:
     attributes:
       label: TerraForge GIS version
       description: Help ▸ About TerraForge GIS, or /api/system/health.
-      placeholder: "0.60.0"
+      placeholder: "0.61.0"
     validations:
       required: true
   - type: dropdown

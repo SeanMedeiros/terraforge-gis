@@ -144,8 +144,8 @@ export function buildTour(datasets: Dataset[], layers: LayerNode[], sections: Se
     ['d:Seismic line A–A′ — 8–60 Hz, AGC 250 ms (synthetic)'],
     () => ({ panel: 'seismic', dialog: { kind: 'seis-view', payload: { id: ds('Seismic line A–A′ — 8–60 Hz, AGC 250 ms (synthetic)')!.id } } }));
   add('horizons', 'Seismic horizons',
-    'Four reflectors picked on the stored line: a seed on each side of the fault (◆), then best-first tracking on band-passed traces follows each event and stops at the 60 ms throw. The weaker R2 needed more seeds; R4 is too noisy to track. Horizons are interpretations, kept apart from the traces; R3 is also exported as points with its two-way time.',
-    ['d:Seismic line A–A′ (synthetic)'],
+    'Four reflectors picked on the stored line: a seed on each side of the fault (◆), then best-first tracking on band-passed traces follows each event and stops at the 60 ms throw. The weaker R2 needed more seeds; R4 is too noisy to track. Horizons are interpretations, kept apart from the traces; R3 is also exported as points with its two-way time, and all four are converted to depth with the checkshot survey of a synthetic well (SYN-S1, 0.5 ms noise): about 1 m RMS from the true depths down to R3; a third of R5 lies below the deepest checkshot, where the last interval velocity is extrapolated (3.4 m RMS).',
+    ['d:Seismic line A–A′ (synthetic)', 'd:Horizons A–A′ — depth, checkshot SYN-S1 (synthetic)'],
     () => ({ panel: 'seismic', dialog: { kind: 'seis-view', payload: { id: ds('Seismic line A–A′ (synthetic)')!.id } } }));
   add('em', 'Electromagnetics',
     'Ground FDEM converted to apparent conductivity and gridded, and central-loop TDEM soundings converted to apparent resistivity (open a sounding to see its decay curve).',

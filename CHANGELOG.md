@@ -5,7 +5,13 @@ give the details, the validation and the limits. Versions follow [Semantic Versi
 while the version is 0.x, minor versions may add features and patch versions fix defects. This file is generated
 by `python scripts/docs.py changelog` from `docs/releases/`.
 
-## [0.60.0](docs/releases/v0.60.0.md)
+## [0.61.0](docs/releases/v0.61.0.md)
+
+TerraForge GIS **0.61.0** converts interpreted seismic times to depth: horizons and two-way-time point layers, with a checkshot table, a linear velocity function, a constant velocity or a layer cake.
+
+- Time–depth conversion
+
+## [0.60.0](docs/releases/v0.60.0.md) — 2027-01-01
 
 TerraForge GIS **0.60.0** adds horizon picking on 2-D seismic lines: seeds, manual picks and automatic tracking, with horizons stored as interpretations and exported as two-way-time points.
 

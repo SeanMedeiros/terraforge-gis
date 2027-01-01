@@ -304,7 +304,15 @@ def build_demo(c, samples: Path, progress: Callable[[int, int, str], None] | Non
         c.post(f"/api/seismic/horizons/{h['id']}/track", json={"base_version": h["version"], "seeds": [
             {"trace": s_, "t_ms": float(tru[s_][f"{r}_TWT_MS"]) + (3.0 if i % 2 else -3.0)} for i, s_ in enumerate(seeds)]}).raise_for_status()
     hz_pts = job("seismic.horizon_export", {"line": seis["id"]}, {"horizon": "R3 (synthetic reflector)", "output_name": "Horizon R3 — two-way time (synthetic)"})
-    log(f"Seismic: {seis['metadata']['seismic']['n_traces']} traces, filtered copy {seis_f}, horizons {len(hz_def)}, R3 points {hz_pts}")
+    # Time → depth with the checkshot survey of well SYN-S1 (SYNTHETIC, 0.5 ms picking noise); the sample defines no datum
+    # elevation, so the seismic reference datum is left at 0 m and ELEV_M = −depth.
+    with open(samples / "synthetic_seismic_checkshot_syn_s1.csv", newline="") as fh:
+        chk = list(_csv.DictReader(line for line in fh if not line.startswith("#")))
+    hz_depth = job("seismic.horizons_to_depth", {"line": seis["id"]}, {
+        "model": "table", "table": [f"{r_['TWT_MS']}:{r_['DEPTH_M']}" for r_ in chk], "datum_elevation_m": 0,
+        "output_name": "Horizons A–A′ — depth, checkshot SYN-S1 (synthetic)"})
+    log(f"Seismic: {seis['metadata']['seismic']['n_traces']} traces, filtered copy {seis_f}, horizons {len(hz_def)}, R3 points {hz_pts}, "
+        f"depth points {hz_depth}")
 
     step('Electromagnetics: FDEM conductivity, TDEM resistivity')
     # Electromagnetics (SYNTHETIC): ground FDEM (EM34-style HCP), central-loop TDEM soundings along A–A′, an airborne TDEM line

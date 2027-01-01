@@ -3,7 +3,7 @@
 <!-- docs-header -->
 [Documentation](README.md) › Reference
 
-> All 57 operations of the processing toolbox, with their inputs, parameters, outputs, references and limitations. Generated from the processing registry by `python scripts/docs.py operations`; a test keeps it in step with the code.
+> All 59 operations of the processing toolbox, with their inputs, parameters, outputs, references and limitations. Generated from the processing registry by `python scripts/docs.py operations`; a test keeps it in step with the code.
 <!-- /docs-header -->
 
 <!-- toc -->
@@ -1317,6 +1317,75 @@ Limitations:
 
 - Times stay in two-way time (ms): no depth conversion.
 - Points sit at the CDP positions of the line; picks are interpretations, not measurements.
+
+### Seismic horizons → depth points
+
+`seismic.horizons_to_depth` · version 1.0 · output: vector
+
+Converts the horizons of a seismic line to depth below the seismic reference datum, either with one velocity function for all (constant, linear, checkshot table) or layer by layer with an interval velocity per layer (layer cake: z_n = z_(n−1) + v_n·(t_n − t_(n−1))/2 on every trace). Output: one point layer with every pick, its two-way time, depth, elevation and average velocity.
+
+Method and validation: [seismic](scientific/seismic.md)
+
+| Input | Kind | Required | Description |
+|---|---|---|---|
+| `line` | seismic | yes | 2-D seismic line with horizons |
+
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `model` | `table` \| `linear_fit` \| `linear` \| `constant` | `"table"` | Velocity model: constant, linear (v = v0 + k·z), a time–depth table (checkshot) or linear_fit (v0, k fitted to the table) |
+| `velocity_ms` | number | — | constant: velocity (m/s) |
+| `v0_ms` | number | — | linear: velocity at the datum (m/s) |
+| `k_per_s` | number | — | linear: velocity gradient k (m/s per m) |
+| `table` | list of string | — | table / linear_fit: 'two-way time ms : depth m' pairs below the datum, increasing (e.g. 0:0, 250:230, 500:480) |
+| `datum_elevation_m` | number | `0.0` | Elevation of the seismic reference datum (m); ELEV_M = datum − depth |
+| `horizons` | list of string | — | Horizons to convert (empty = all on the line), in any order |
+| `method` | `function` \| `layer_cake` | `"function"` | function: the velocity model for every horizon; layer_cake: one interval velocity per layer |
+| `interval_velocities` | list of number | — | layer_cake: interval velocity (m/s) of the layer above each horizon, top horizon first |
+
+References:
+
+- Claerbout, J.F. Basic Earth Imaging. Stanford Exploration Project (velocity increasing linearly with depth).
+- Al-Chalabi, M. (1997). Time–depth relationships for multilayer depth conversion. Geophysical Prospecting 45(4), 715–720.
+
+Limitations:
+
+- Vertical propagation from the seismic reference datum (where two-way time is zero): no ray bending, no lateral velocity change — one velocity function for the whole layer or line.
+- Depths are only as good as the velocity model: tie them to wells (checkshots, VSP, well tops) before relying on them.
+- Table: piecewise linear in time (constant interval velocity between points); below the last point the last interval velocity is extrapolated. linear_fit: least squares in two-way time, depths taken as exact.
+- Layer cake: horizons are ordered by their median time; where a horizon lies above the one before it on a trace (crossing picks) or a horizon above is not picked, the depth is left empty there.
+
+### Two-way time → depth (constant, linear or checkshot velocity)
+
+`seismic.time_to_depth` · version 1.0 · output: vector
+
+Converts a two-way-time field to depth below the seismic reference datum with a vertical velocity model: constant, linear in depth (v = v0 + k·z) or a time–depth table (checkshot/VSP). Adds DEPTH_M, ELEV_M (datum − depth) and VAVG_MS (average velocity 2z/t). Typically run on horizon points exported from a seismic line.
+
+Method and validation: [seismic](scientific/seismic.md)
+
+| Input | Kind | Required | Description |
+|---|---|---|---|
+| `layer` | vector | yes | Layer with a two-way-time field (e.g. exported horizon points) |
+
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `model` | `table` \| `linear_fit` \| `linear` \| `constant` | `"table"` | Velocity model: constant, linear (v = v0 + k·z), a time–depth table (checkshot) or linear_fit (v0, k fitted to the table) |
+| `velocity_ms` | number | — | constant: velocity (m/s) |
+| `v0_ms` | number | — | linear: velocity at the datum (m/s) |
+| `k_per_s` | number | — | linear: velocity gradient k (m/s per m) |
+| `table` | list of string | — | table / linear_fit: 'two-way time ms : depth m' pairs below the datum, increasing (e.g. 0:0, 250:230, 500:480) |
+| `datum_elevation_m` | number | `0.0` | Elevation of the seismic reference datum (m); ELEV_M = datum − depth |
+| `twt_field` | string | `"TWT_MS"` | Field with the two-way time (ms below the datum) |
+
+References:
+
+- Claerbout, J.F. Basic Earth Imaging. Stanford Exploration Project (velocity increasing linearly with depth).
+- Al-Chalabi, M. (1997). Time–depth relationships for multilayer depth conversion. Geophysical Prospecting 45(4), 715–720.
+
+Limitations:
+
+- Vertical propagation from the seismic reference datum (where two-way time is zero): no ray bending, no lateral velocity change — one velocity function for the whole layer or line.
+- Depths are only as good as the velocity model: tie them to wells (checkshots, VSP, well tops) before relying on them.
+- Table: piecewise linear in time (constant interval velocity between points); below the last point the last interval velocity is extrapolated. linear_fit: least squares in two-way time, depths taken as exact.
 
 ## Geostatistics
 

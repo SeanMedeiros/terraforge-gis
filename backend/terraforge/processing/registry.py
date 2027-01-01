@@ -13,6 +13,7 @@ from .boreholes import BOREHOLE_OPS
 from .em import EM_OPS
 from .gamma import GAMMA_OPS
 from .horizons import HORIZON_OPS
+from .timedepth import TIMEDEPTH_OPS
 from .geomodel import GEOMODEL_OPS
 from .pointcloud import POINTCLOUD_OPS
 from .rasterops import RASTER_OPS
@@ -35,7 +36,7 @@ def register(op: Operation) -> None:
     _OPS[op.id] = op
 
 
-for _cls in (HillshadeOp, SlopeOp, AspectOp, RasterReprojectOp, VectorReprojectOp, *GEOPHYSICS_OPS, *LEVELLING_OPS, *IGRF_OPS, *MICROLEVEL_OPS, *LAG_HEADING_OPS, *DRAPE_OPS, *EM_OPS, *GAMMA_OPS, *HORIZON_OPS, *GEOMODEL_OPS, *POINTCLOUD_OPS, *RASTER_OPS, *RASTER_TOOL_OPS, *BOREHOLE_OPS, *BLOCKMODEL_OPS, *IK_OPS, *COK_OPS, *UC_OPS, *IK_SUPPORT_OPS, *CCK_OPS):
+for _cls in (HillshadeOp, SlopeOp, AspectOp, RasterReprojectOp, VectorReprojectOp, *GEOPHYSICS_OPS, *LEVELLING_OPS, *IGRF_OPS, *MICROLEVEL_OPS, *LAG_HEADING_OPS, *DRAPE_OPS, *EM_OPS, *GAMMA_OPS, *HORIZON_OPS, *TIMEDEPTH_OPS, *GEOMODEL_OPS, *POINTCLOUD_OPS, *RASTER_OPS, *RASTER_TOOL_OPS, *BOREHOLE_OPS, *BLOCKMODEL_OPS, *IK_OPS, *COK_OPS, *UC_OPS, *IK_SUPPORT_OPS, *CCK_OPS):
     register(_cls())
 
 
