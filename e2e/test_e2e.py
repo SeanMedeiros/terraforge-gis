@@ -1665,6 +1665,72 @@ def test_gamma_spectral_processing(page: Page):
     assert out["metadata"]["geophysics"]["radiometrics"]["k_units"] == "%"
 
 
+def test_seismic_horizon_picking(page: Page):
+    """Horizon on the synthetic line: seeds by click on either side of the fault, best-first tracking, erase a range,
+    retrack, export as points (two-way time)."""
+    import httpx
+    import pandas as pd
+
+    truth = pd.read_csv(SAMPLES / "synthetic_seismic_horizons_truth.csv", comment="#")
+    name = f"E2E horizons {int(time.time())}"
+    c = httpx.Client(base_url=URL, timeout=120)
+    pid = c.post("/api/projects", json={"name": name, "crs": "EPSG:31983"}).raise_for_status().json()["id"]
+    page.goto(URL)
+    page.locator(".project-open", has_text=name).click()
+    expect(page.get_by_test_id("project-title")).to_contain_text(name)
+    page.get_by_test_id("menu-geophysics").click()
+    page.get_by_test_id("menu-seis-import").click()
+    page.get_by_test_id("seis-file").set_input_files(str(SAMPLES / "synthetic_seismic_line_utm23s.sgy"))
+    expect(page.get_by_test_id("seis-inspect")).to_contain_text("409 traces", timeout=30000)
+    page.get_by_test_id("seis-crs").fill("EPSG:31983")
+    page.get_by_test_id("seis-import-btn").click()
+    expect(page.get_by_test_id("seis-summary")).to_contain_text("409 traces", timeout=30000)
+    page.get_by_test_id("seis-open-view").click()
+    expect(page.get_by_test_id("seis-image")).to_be_attached(timeout=30000)
+    page.get_by_test_id("hz-new").click()
+    page.get_by_test_id("hz-new-name").fill("R3 top")
+    page.get_by_test_id("hz-new-event").select_option("peak")
+    page.get_by_test_id("hz-create").click()
+    expect(page.get_by_test_id("hz-select")).to_contain_text("R3 top (peak, 0 picks)")
+
+    def click_at(trace: int, t_ms: float):  # viewBox coordinates → screen, as the viewer draws them
+        xy = page.evaluate("""([tr, t]) => { const s = document.querySelector('[data-testid=seis-svg]'); const ML = 70, W = 1180 - 70 - 30, top = 64, H = 560;
+            const p = new DOMPoint(ML + tr / 408 * W, top + t / 1500 * H).matrixTransform(s.getScreenCTM()); return [p.x, p.y]; }""", [trace, t_ms])
+        page.mouse.click(xy[0], xy[1])
+
+    click_at(20, float(truth.R3_TWT_MS[20]) + 4)  # seeds a little off the peak: snapped
+    click_at(380, float(truth.R3_TWT_MS[380]) - 4)
+    expect(page.get_by_test_id("hz-track")).to_contain_text("Track (2 new seeds)")
+    page.get_by_test_id("hz-track").click()
+    expect(page.get_by_test_id("hz-status")).to_contain_text("409/409 traces · 2 seeds · 0 manual", timeout=60000)
+    h = c.get(f"/api/datasets/{c.get(f'/api/projects/{pid}/datasets').json()[0]['id']}/seismic/horizons").json()
+    if not h:
+        h = [x for d in c.get(f"/api/projects/{pid}/datasets").json() if d["kind"] == "seismic" for x in c.get(f"/api/datasets/{d['id']}/seismic/horizons").json()]
+    t = pd.Series(h[0]["picks"]["t_ms"], index=h[0]["picks"]["trace"])
+    err = (t - truth.set_index("TRACE").R3_TWT_MS).abs().drop([234, 235, 236, 237])
+    assert err.max() < 6, err.max()
+    # erase a range of auto picks, then retrack fills it again
+    page.get_by_test_id("hz-mode-erase").click()
+    click_at(100, 800)
+    click_at(150, 800)
+    expect(page.get_by_test_id("hz-status")).to_contain_text("358/409 traces", timeout=30000)
+    expect(page.get_by_test_id("hz-status")).to_contain_text("1 gap")
+    shot(page, "s2_seismic_horizon_gap")
+    page.get_by_test_id("hz-retrack").click()
+    expect(page.get_by_test_id("hz-status")).to_contain_text("409/409 traces", timeout=60000)
+    expect(page.get_by_test_id("hz-legend")).to_have_text("1 horizon (interpreted) · ◆ seed  □ manual")
+    expect(page.get_by_test_id("seis-horizons")).to_contain_text("R3 top")
+    shot(page, "s2_seismic_horizon")
+    page.get_by_test_id("hz-export").click()
+    for _ in range(60):
+        pts = [d for d in c.get(f"/api/projects/{pid}/datasets").json() if d["metadata"].get("seismic_horizon")]
+        if pts:
+            break
+        time.sleep(1)
+    assert pts and pts[0]["data_status"] == "interpreted" and pts[0]["feature_count"] == 409
+    page.locator("[data-testid=seis-viewer] button[aria-label=Close]").click()
+
+
 def test_geomodel_workflow(page: Page):
     """Phase 6: build a 3-D model in the UI from mapped contacts and structural data, check constraints, compute (GemPy),
     view it in 3-D (surfaces, slice, legend) and get the modelled geological map as a layer."""
@@ -3265,7 +3331,7 @@ def test_demo_project_and_tour(page: Page):
     expects = {  # what each step must open (None: only layers change)
         "map": None, "stereonet": "structural-panel", "drillholes": "bh-panel", "variogram": "vg-dialog", "declustering": "gs-dialog", "indicators": "ik-dialog", "cokriging": "cok-dialog",
         "section": "section-viewer", "fence": "fence-viewer", "model3d": "gm-viewer", "magnetics": "geo-panel", "kriging": "geo-panel",
-        "levelling": None, "gravity": None, "ert": "ert-viewer", "radiometrics": None, "seismic": "seis-viewer",
+        "levelling": None, "gravity": None, "ert": "ert-viewer", "radiometrics": None, "seismic": "seis-viewer", "horizons": "seis-viewer",
         "em": "em-viewer", "em1d": "em1d-viewer", "lci": "em1d-viewer", "aem": "em1d-viewer", "hem": "em1d-viewer", "gamma": "gamma-viewer", "lidar": "pc-viewer", "layout": "layout-composer", "history": "layer-props",
     }
     steps = page.locator("[data-testid^='tour-step-']")

@@ -290,7 +290,21 @@ def build_demo(c, samples: Path, progress: Callable[[int, int, str], None] | Non
     seis = c.post(f"/api/projects/{pid}/seismic/import", params={"upload_id": up_s["upload_id"]}, json={
         "name": "Seismic line A–A′ (synthetic)", "path": up_s["items"][0]["path"], "crs": "EPSG:31983", "coordinates": "cdp", "domain": "time"}).raise_for_status().json()
     seis_f = job("seismic.filter", {"line": seis["id"]}, {"low": 8, "high": 60, "agc_ms": 250, "output_name": "Seismic line A–A′ — 8–60 Hz, AGC 250 ms (synthetic)"})
-    log(f"Seismic: {seis['metadata']['seismic']['n_traces']} traces, filtered copy {seis_f}")
+    # Horizons picked on the stored line as an interpreter would: seeds clicked on each reflector on both sides of the fault
+    # (times a few ms off the event, then snapped), best-first tracking on 10–60 Hz band-passed traces; the weaker R2 needs
+    # seeds every ~100 traces. R4, the weakest reflector, is left unpicked: the tracker stops in its noise.
+    import csv as _csv
+
+    with open(samples / "synthetic_seismic_horizons_truth.csv", newline="") as fh:
+        tru = list(_csv.DictReader(line for line in fh if not line.startswith("#")))
+    hz_def = [("R1", "peak", "#e8590c", (20, 380)), ("R2", "trough", "#1c7ed6", (20, 120, 220, 300, 390)), ("R3", "peak", "#2f9e44", (20, 380)),
+              ("R5", "peak", "#ae3ec9", (20, 380))]
+    for r, ev, col, seeds in hz_def:
+        h = c.post(f"/api/datasets/{seis['id']}/seismic/horizons", json={"name": f"{r} (synthetic reflector)", "event": ev, "colour": col}).raise_for_status().json()
+        c.post(f"/api/seismic/horizons/{h['id']}/track", json={"base_version": h["version"], "seeds": [
+            {"trace": s_, "t_ms": float(tru[s_][f"{r}_TWT_MS"]) + (3.0 if i % 2 else -3.0)} for i, s_ in enumerate(seeds)]}).raise_for_status()
+    hz_pts = job("seismic.horizon_export", {"line": seis["id"]}, {"horizon": "R3 (synthetic reflector)", "output_name": "Horizon R3 — two-way time (synthetic)"})
+    log(f"Seismic: {seis['metadata']['seismic']['n_traces']} traces, filtered copy {seis_f}, horizons {len(hz_def)}, R3 points {hz_pts}")
 
     step('Electromagnetics: FDEM conductivity, TDEM resistivity')
     # Electromagnetics (SYNTHETIC): ground FDEM (EM34-style HCP), central-loop TDEM soundings along A–A′, an airborne TDEM line

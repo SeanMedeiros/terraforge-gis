@@ -85,6 +85,13 @@ def test_demo_build_through_the_api(client):
     fence = client.get(f"/api/projects/{pid}/fence", params={"ids": f"{sec['id']},{secs['B–B′']['id']}"}).json()
     assert len(fence["ties"]) == 1 and len(fence["holes"]) >= 3
     assert p["state"]["layouts"][0]["name"] == "Geological map A3 (demo)"
+    # seismic horizons: four reflectors tracked over the whole line (seeds on both sides of the fault), R3 exported as points
+    line = next(d for d in ds if d["name"] == "Seismic line A–A′ (synthetic)")
+    hzs = {h["name"]: h for h in client.get(f"/api/datasets/{line['id']}/seismic/horizons").json()}
+    assert sorted(hzs) == ["R1 (synthetic reflector)", "R2 (synthetic reflector)", "R3 (synthetic reflector)", "R5 (synthetic reflector)"]
+    assert all(h["n_picks"] == 409 for h in hzs.values()), {k: h["n_picks"] for k, h in hzs.items()}
+    pts = next(d for d in ds if d["name"] == "Horizon R3 — two-way time (synthetic)")
+    assert pts["data_status"] == "interpreted" and pts["feature_count"] == 409
     vgs = client.get(f"/api/projects/{pid}/variograms").json()
     lmc = [v for v in vgs if v["model"].get("kind") == "lmc"]
     assert len(lmc) == 1 and lmc[0]["source"]["secondary_field"] == "Cu_ppm" and "SYNTHETIC" in lmc[0]["notes"]

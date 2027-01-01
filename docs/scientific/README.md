@@ -44,7 +44,7 @@ limitations. Use these pages to judge whether a result is fit for your purpose, 
 | [Resistivity and IP](resistivity-ip.md) | Geometric factors, QC, 2.5-D inversion (smooth, blocky, DOI), time-lapse and 3-D inversion | SimPEG | Synthetic fault zone recovered on an independent finer mesh (17.6 vs 15 Ω·m) |
 | [Electromagnetics](electromagnetics.md) | FDEM/TDEM apparent values, layered-earth kernel, 1-D inversion, airborne geometry and waveforms, LCI | SimPEG; own layered-earth kernel with libdlf Hankel filters | Kernel against SimPEG to 1e-6; vertical-dipole closed form to 1e-3; LCI derivatives to 1e-6 |
 | [Radiometrics](radiometrics.md) | Spectra → K, eU, eTh (NASVD, backgrounds, stripping, height, sensitivities); window data registration, per-channel QC, air absorbed dose rate, ratios, ternary images | NumPy | Noise-free synthetic spectra within 1–3 %; NASVD noise reduction measured; IAEA (2003) coefficients; unit recovery on the synthetic survey |
-| [Seismic](seismic.md) | SEG-Y import and georeferencing, display filters, processed copies | segyio, SciPy | Band-pass removes a 3 Hz swell; AGC equalises 1/t decay; filtered SEG-Y round trip |
+| [Seismic](seismic.md) | SEG-Y import and georeferencing, display filters, processed copies, horizon picking and tracking | segyio, SciPy, NumPy | Band-pass removes a 3 Hz swell; AGC equalises 1/t decay; filtered SEG-Y round trip; tracked horizons against the true reflector times (RMS ≤ 1.3 ms) |
 | [Point clouds](pointcloud.md) | LAS/LAZ import, low-noise detection, ground classification, derived rasters | laspy, NumPy, SciPy | 60/60 outliers and 99.998 % ground on the synthetic tile; DTM RMSE 2.2 cm |
 
 The inputs, parameters and limitations of each processing operation are listed in the

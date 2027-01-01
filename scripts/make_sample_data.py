@@ -1339,6 +1339,36 @@ def lidar(out: Path, dem_path: Path) -> None:
                                       "the bare earth is synthetic_dem_utm23s.tif (bilinear)"))
 
 
+SEIS_REFLECTORS = [(0.25, 0.00004, 0.12), (0.45, 0.00003, -0.10), (0.70, 0.00005, 0.15), (0.95, 0.00002, -0.08), (1.20, 0.00004, 0.11)]
+
+
+def seismic_horizons_truth(out: Path, geology_path: Path) -> None:
+    """True two-way times of the five reflectors of synthetic_seismic_line_utm23s.sgy, per trace (same geometry as
+    ``seismic``): the sample each reflection coefficient was placed at, the event a positive/negative coefficient makes
+    with the zero-phase Ricker wavelet (peak/trough), and which side of the NE fault (60 ms throw) the trace lies on."""
+    h4, h3 = np.array([606300.0, 7795500.0]), np.array([605200.0, 7796800.0])
+    dvec = h3 - h4
+    a, b = h4 - 0.8 * dvec, h3 + 1.2 * dvec
+    L = float(np.hypot(*(b - a)))
+    dist = np.arange(0, L, 12.5)
+    faults = gpd.read_file(geology_path, layer="faults")
+    fault = max(faults.geometry, key=lambda g: g.length)
+    inter = fault.intersection(LineString([tuple(a), tuple(b)]))
+    d_fault = float(np.hypot(inter.x - a[0], inter.y - a[1])) if not inter.is_empty and inter.geom_type == "Point" else L / 2
+    dt = 0.002
+    rows = []
+    for i, d in enumerate(dist):
+        r = {"TRACE": i, "CDP": 1001 + i, "DIST_M": round(float(d), 2), "SIDE": "NE" if d > d_fault else "SW"}
+        for j, (t0, dip, rc) in enumerate(SEIS_REFLECTORS):
+            r[f"R{j + 1}_TWT_MS"] = round(round((t0 + dip * d + (0.06 if d > d_fault else 0.0)) / dt) * dt * 1000, 3)
+        rows.append(r)
+    df = pd.DataFrame(rows)
+    df.attrs["events"] = {f"R{j + 1}": ("peak" if rc > 0 else "trough") for j, (_, _, rc) in enumerate(SEIS_REFLECTORS)}
+    head = ("# SYNTHETIC: true two-way times (ms) of the reflectors of synthetic_seismic_line_utm23s.sgy; TRACE = 0-based trace position; "
+            "events: " + ", ".join(f"{k} {v}" for k, v in df.attrs["events"].items()) + f"; NE fault between traces {int(np.sum(dist <= d_fault)) - 1} and {int(np.sum(dist <= d_fault))}, throw 60 ms\n")
+    (out / "synthetic_seismic_horizons_truth.csv").write_text(head + df.to_csv(index=False))
+
+
 def seismic(out: Path, geology_path: Path) -> None:
     """SYNTHETIC post-stack 2-D seismic line (SEG-Y rev 1, IEEE float) along section A–A' of the demo.
 
@@ -1366,7 +1396,7 @@ def seismic(out: Path, geology_path: Path) -> None:
     d_fault = float(np.hypot(inter.x - a[0], inter.y - a[1])) if not inter.is_empty and inter.geom_type == "Point" else L / 2
     dt, ns = 0.002, 751
     t = np.arange(ns) * dt
-    refl = [(0.25, 0.00004, 0.12), (0.45, 0.00003, -0.10), (0.70, 0.00005, 0.15), (0.95, 0.00002, -0.08), (1.20, 0.00004, 0.11)]
+    refl = SEIS_REFLECTORS
     _, w = ricker(30.0, dt)
     data = np.zeros((len(dist), ns), dtype=np.float32)
     for i, d in enumerate(dist):
@@ -1423,6 +1453,7 @@ def main() -> None:
     radiometrics(out, g)
     gamma_spectra(out, g)
     seismic(out, g)
+    seismic_horizons_truth(out, g)
     fdem(out, g)
     tdem(out, g)
     aem(out, g)

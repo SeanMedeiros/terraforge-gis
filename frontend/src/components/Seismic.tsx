@@ -1,9 +1,10 @@
-import { AudioWaveform, Download, FileDown, FileUp, Loader2, Play, X } from 'lucide-react';
+import { AudioWaveform, Crosshair, Download, Eraser, FileDown, FileUp, Loader2, MousePointer2, Play, Plus, Trash2, Waypoints, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { api } from '../api/client';
+import { api, type Horizon } from '../api/client';
 import type { Dataset, InspectItem } from '../api/types';
 import { addDatasetsAsLayers } from '../store/projectActions';
 import { useStore } from '../store/store';
+import { coverage, runs, toTraceTime } from '../utils/horizons';
 import { ticks } from '../utils/sectionGeom';
 import { trackJob } from './ProcessingPanel';
 import { downloadSvg } from './StructuralPanel';
@@ -179,6 +180,58 @@ export function SeismicViewer({ payload, onClose }: { payload: { id: string } | 
   const [spec, setSpec] = useState<{ raw: Awaited<ReturnType<typeof api.seismicSpectrum>>; disp: Awaited<ReturnType<typeof api.seismicSpectrum>> | null } | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const svgRef = useRef<SVGSVGElement>(null);
+  // ---- horizons (interpretation)
+  const [hzs, setHzs] = useState<Horizon[]>([]);
+  const [hid, setHid] = useState<string>('');
+  const [mode, setMode] = useState<'none' | 'seed' | 'manual' | 'erase'>('none');
+  const [pending, setPending] = useState<{ trace: number; t: number }[]>([]);
+  const [eraseFrom, setEraseFrom] = useState<number | null>(null);
+  const [onlyAuto, setOnlyAuto] = useState(true);
+  const [tp, setTp] = useState({ low: '10', high: '60', search: 8, corr: 20, minc: 0.5, amp: '3' });
+  const [newH, setNewH] = useState<{ name: string; event: Horizon['event']; colour: string } | null>(null);
+  const [hbusy, setHbusy] = useState(false);
+  const hz = hzs.find((h) => h.id === hid);
+  const loadHz = async (keep?: string) => {
+    if (!ds) return;
+    const l = await api.horizons(ds.id);
+    setHzs(l);
+    setHid((cur) => keep ?? (l.some((h) => h.id === cur) ? cur : l[0]?.id ?? ''));
+  };
+  useEffect(() => { loadHz().catch((e) => setErr((e as Error).message)); }, [ds?.id]);
+  const putHz = (h: Horizon & { notes?: string[] }) => {
+    setHzs((l) => l.map((x) => (x.id === h.id ? h : x)));
+    for (const n of (h.notes ?? []).slice(0, 4)) st.toast('info', n);
+  };
+  const hzCall = async (fn: () => Promise<Horizon & { notes?: string[] }>) => {
+    setHbusy(true);
+    try { putHz(await fn()); } catch (e) {
+      st.toast('error', (e as Error).message);
+      if (/version/.test((e as Error).message)) await loadHz(hid);
+    } finally { setHbusy(false); }
+  };
+  const createHz = async () => {
+    if (!ds || !newH?.name.trim()) return;
+    try {
+      const h = await api.createHorizon(ds.id, { ...newH, name: newH.name.trim() });
+      setHzs((l) => [...l, h].sort((a, b) => a.name.localeCompare(b.name)));
+      setHid(h.id); setNewH(null); setMode('seed'); setPending([]);
+      st.toast('info', `Horizon ${h.name}: click on the ${h.event.replace('_', ' ')} to place seeds, then Track.`);
+    } catch (e) { st.toast('error', (e as Error).message); }
+  };
+  const trackHz = (retrack = false) => hz && hzCall(async () => {
+    const r = await api.trackHorizon(hz.id, { base_version: hz.version, seeds: pending.map((s) => ({ trace: s.trace, t_ms: s.t })), retrack,
+      low: tp.low === '' ? null : +tp.low, high: tp.high === '' ? null : +tp.high, search_ms: tp.search, corr_half_ms: tp.corr, min_corr: tp.minc,
+      max_amp_ratio: tp.amp === '' ? null : +tp.amp });
+    setPending([]);
+    return r;
+  });
+  const exportHz = async () => {
+    if (!st.project || !ds || !hz) return;
+    try {
+      trackJob((await api.submitJob(st.project.id, 'seismic.horizon_export', { line: ds.id }, { horizon: hz.name })).id);
+      st.toast('info', `Exporting ${hz.name} as points (two-way time) — the layer appears when the job finishes`);
+    } catch (e) { st.toast('error', (e as Error).message); }
+  };
   const params = useMemo(() => ({ low: applied.low || null, high: applied.high || null, agc_ms: applied.agc || null, clip_pct: applied.clip, cmap: applied.cmap }), [applied]);
 
   useEffect(() => { if (ds) api.seismicAxes(ds.id).then(setAxes).catch((e) => setErr((e as Error).message)); }, [ds?.id]);
@@ -220,14 +273,50 @@ export function SeismicViewer({ payload, onClose }: { payload: { id: string } | 
   const tt = ticks(0, tmax, 10);
   const proc = [applied.low || applied.high ? `band-pass ${applied.low || '—'}–${applied.high || '—'} Hz` : null, applied.agc ? `AGC ${applied.agc} ms` : null].filter(Boolean).join(' · ') || 'no display processing';
   const synthetic = /synthetic/i.test(`${ds.name} ${ds.source_filename ?? ''}`);
+  const onSectionClick = (ev: React.MouseEvent<SVGSVGElement>) => {
+    if (mode === 'none' || !hz || !svgRef.current) return;
+    const ctm = svgRef.current.getScreenCTM();
+    if (!ctm) return;
+    const pt = new DOMPoint(ev.clientX, ev.clientY).matrixTransform(ctm.inverse());
+    const at = toTraceTime(pt.x, pt.y, { left: ML, top, width: W, height: H }, n, tmax);
+    if (!at) return;
+    if (mode === 'seed') setPending((l) => [...l.filter((s) => s.trace !== at.trace), at]);
+    else if (mode === 'manual') hzCall(() => api.editHorizon(hz.id, { base_version: hz.version, ops: [{ op: 'manual', trace: at.trace, t_ms: at.t, snap: true, search_ms: tp.search }] }));
+    else if (eraseFrom === null) setEraseFrom(at.trace);
+    else {
+      const a = eraseFrom;
+      setEraseFrom(null);
+      hzCall(() => api.editHorizon(hz.id, { base_version: hz.version, ops: [{ op: 'erase', trace: a, trace_to: at.trace, only_auto: onlyAuto }] }));
+    }
+  };
+  const overlay = () => (
+    <g data-testid="seis-horizons" clipPath="url(#seis-clip)">
+      {hzs.map((h) => (
+        <g key={h.id} opacity={h.id === hid ? 1 : 0.55}>
+          {runs(h.picks.trace, h.picks.t_ms, 2 * (Number(h.settings?.search_ms) || 8)).map((r, i) => r.trace.length > 1
+            ? <polyline key={i} fill="none" stroke={h.colour} strokeWidth={h.id === hid ? 2 : 1.4} points={r.trace.map((tr, j) => `${PX(tr).toFixed(1)},${PY(r.t[j]).toFixed(1)}`).join(' ')} />
+            : <circle key={i} cx={PX(r.trace[0])} cy={PY(r.t[0])} r={1.8} fill={h.colour} />)}
+          {h.picks.trace.map((tr, j) => h.picks.kind[j] === 'seed'
+            ? <rect key={`s${tr}`} x={PX(tr) - 4} y={PY(h.picks.t_ms[j]) - 4} width={8} height={8} transform={`rotate(45 ${PX(tr)} ${PY(h.picks.t_ms[j])})`} fill={h.colour} stroke="#fff" strokeWidth={1}><title>{`${h.name}: seed, trace ${tr}, ${fmtNum(h.picks.t_ms[j], 1)} ms`}</title></rect>
+            : h.picks.kind[j] === 'manual' ? <rect key={`m${tr}`} x={PX(tr) - 3} y={PY(h.picks.t_ms[j]) - 3} width={6} height={6} fill="#fff" stroke={h.colour} strokeWidth={1.5}><title>{`${h.name}: manual pick, trace ${tr}`}</title></rect> : null)}
+          <text x={PX(h.picks.trace[0] ?? 0) + 4} y={PY(h.picks.t_ms[0] ?? 0) - 6} fontSize={10.5} fontWeight={600} fill={h.colour} stroke="#fff" strokeWidth={3} paintOrder="stroke" fontFamily={FONT}>{h.picks.trace.length ? h.name : ''}</text>
+        </g>
+      ))}
+      {pending.map((s) => <g key={`p${s.trace}`} stroke="#fa5252" strokeWidth={2}><line x1={PX(s.trace) - 6} x2={PX(s.trace) + 6} y1={PY(s.t) - 6} y2={PY(s.t) + 6} /><line x1={PX(s.trace) - 6} x2={PX(s.trace) + 6} y1={PY(s.t) + 6} y2={PY(s.t) - 6} /></g>)}
+      {eraseFrom !== null && <line x1={PX(eraseFrom)} x2={PX(eraseFrom)} y1={top} y2={top + H} stroke="#fa5252" strokeDasharray="5 4" />}
+    </g>
+  );
 
   const section = () => (
-    <svg ref={svgRef} viewBox={`0 0 ${VW} ${top + H + 70}`} width="100%" style={{ background: '#fff', maxWidth: VW }} xmlns="http://www.w3.org/2000/svg" data-testid="seis-svg">
+    <svg ref={svgRef} viewBox={`0 0 ${VW} ${top + H + 70}`} width="100%" style={{ background: '#fff', maxWidth: VW, cursor: mode !== 'none' && hz ? 'crosshair' : 'default' }} xmlns="http://www.w3.org/2000/svg" data-testid="seis-svg" onClick={onSectionClick}>
       <rect width={VW} height={top + H + 70} fill="#fff" />
       <text x={ML} y={22} fontSize={15} fontWeight={700} fontFamily={FONT}>{ds.name}</text>
       <text x={ML} y={40} fontSize={11} fontFamily={FONT} fill="#333">{`${n} traces · Δt ${fmtNum(m.dt_ms, 3)} ${unit} · display: ${proc} · clip ${applied.clip} % · ${ds.crs?.name ?? ''}`}</text>
       {synthetic && <text x={VW - MR} y={22} textAnchor="end" fontSize={12} fontWeight={700} fill="#c92a2a" fontFamily={FONT}>SYNTHETIC DATA</text>}
       {img && <image href={img} x={ML} y={top} width={W} height={H} preserveAspectRatio="none" style={{ imageRendering: 'pixelated' }} data-testid="seis-image" />}
+      <defs><clipPath id="seis-clip"><rect x={ML} y={top} width={W} height={H} /></clipPath></defs>
+      {overlay()}
+      {!!hzs.some((h) => h.n_picks) && <text x={VW - MR} y={40} textAnchor="end" fontSize={10.5} fill="#555" fontFamily={FONT} data-testid="hz-legend">{(() => { const k = hzs.filter((h) => h.n_picks).length; return `${k} horizon${k > 1 ? 's' : ''} (interpreted) · ◆ seed  □ manual`; })()}</text>}
       <rect x={ML} y={top} width={W} height={H} fill="none" stroke="#333" />
       {xt.map((x) => <g key={`x${x}`}><line x1={PX(idxOf(x))} x2={PX(idxOf(x))} y1={top + H} y2={top + H + 5} stroke="#333" /><text x={PX(idxOf(x))} y={top + H + 18} textAnchor="middle" fontSize={10.5} fontFamily={FONT}>{fmtNum(x, 0)}</text></g>)}
       <text x={ML + W / 2} y={top + H + 36} textAnchor="middle" fontSize={11} fontFamily={FONT}>Distance along line (m)</text>
@@ -282,6 +371,51 @@ export function SeismicViewer({ payload, onClose }: { payload: { id: string } | 
         <Field label="Colours"><select value={d.cmap} onChange={(e) => setD({ ...d, cmap: e.target.value as typeof d.cmap })} data-testid="seis-d-cmap"><option value="gray">Grey (black = +)</option><option value="seismic">Seismic (blue–white–red)</option><option value="RdBu_r">Red–blue</option></select></Field>
         <button className="btn primary" onClick={() => setApplied(d)} data-testid="seis-apply">Apply</button>
       </div>
+      {tab === 'section' && (
+        <div className="row gap wrap small" style={{ padding: '6px 12px', alignItems: 'flex-end', borderBottom: '1px solid var(--border, #ddd)' }} data-testid="hz-bar">
+          <Waypoints size={15} />
+          <Field label="Horizon"><select value={hid} onChange={(e) => { setHid(e.target.value); setPending([]); setEraseFrom(null); }} data-testid="hz-select">
+            {!hzs.length && <option value="">— none —</option>}{hzs.map((h) => <option key={h.id} value={h.id}>{`${h.name} (${h.event.replace('_', ' ')}, ${h.n_picks} picks)`}</option>)}</select></Field>
+          <button className="btn" onClick={() => setNewH({ name: `Horizon ${hzs.length + 1}`, event: 'peak', colour: ['#e8590c', '#1c7ed6', '#2f9e44', '#ae3ec9', '#f08c00', '#0b7285'][hzs.length % 6] })} data-testid="hz-new"><Plus size={13} /> New</button>
+          {newH && <>
+            <Field label="Name"><input value={newH.name} onChange={(e) => setNewH({ ...newH, name: e.target.value })} style={{ width: 130 }} data-testid="hz-new-name" /></Field>
+            <Field label="Event"><select value={newH.event} onChange={(e) => setNewH({ ...newH, event: e.target.value as Horizon['event'] })} data-testid="hz-new-event">
+              <option value="peak">peak</option><option value="trough">trough</option><option value="zero_pos">zero crossing − → +</option><option value="zero_neg">zero crossing + → −</option></select></Field>
+            <Field label="Colour"><input type="color" value={newH.colour} onChange={(e) => setNewH({ ...newH, colour: e.target.value })} /></Field>
+            <button className="btn primary" onClick={createHz} data-testid="hz-create">Create</button>
+            <button className="btn" onClick={() => setNewH(null)}>Cancel</button>
+          </>}
+          {hz && !newH && <>
+            <div className="tabs" role="group" aria-label="Picking tool">
+              <button className={`tab ${mode === 'none' ? 'active' : ''}`} title="No picking (pan/inspect)" onClick={() => { setMode('none'); setEraseFrom(null); }}><MousePointer2 size={13} /></button>
+              <button className={`tab ${mode === 'seed' ? 'active' : ''}`} title="Place seeds for tracking (click near the event)" onClick={() => { setMode('seed'); setEraseFrom(null); }} data-testid="hz-mode-seed"><Crosshair size={13} /> Seeds</button>
+              <button className={`tab ${mode === 'manual' ? 'active' : ''}`} title="Manual pick on one trace (snapped to the event); never moved by tracking" onClick={() => { setMode('manual'); setEraseFrom(null); }} data-testid="hz-mode-manual">Manual</button>
+              <button className={`tab ${mode === 'erase' ? 'active' : ''}`} title="Erase picks: click the first and the last trace of the range" onClick={() => setMode('erase')} data-testid="hz-mode-erase"><Eraser size={13} /> Erase</button>
+            </div>
+            {mode === 'erase' && <label className="small"><input type="checkbox" checked={onlyAuto} onChange={(e) => setOnlyAuto(e.target.checked)} /> auto picks only{eraseFrom !== null ? ` · from trace ${eraseFrom}: click the last trace` : ''}</label>}
+            <button className="btn primary" disabled={hbusy || (!pending.length && !hz.n_seeds && !hz.n_manual)} onClick={() => trackHz(false)} data-testid="hz-track">{hbusy ? <Loader2 size={13} className="spin" /> : null} Track{pending.length ? ` (${pending.length} new seed${pending.length > 1 ? 's' : ''})` : ''}</button>
+            <button className="btn" disabled={hbusy || (!hz.n_seeds && !hz.n_manual)} title="Remove the auto picks and track again from the seeds and manual picks" onClick={() => trackHz(true)} data-testid="hz-retrack">Retrack</button>
+            <details className="small"><summary>Tracking settings</summary>
+              <div className="row gap wrap" style={{ marginTop: 4 }}>
+                <Field label="Band-pass (Hz)"><span><input type="number" value={tp.low} onChange={(e) => setTp({ ...tp, low: e.target.value })} style={{ width: 50 }} />–<input type="number" value={tp.high} onChange={(e) => setTp({ ...tp, high: e.target.value })} style={{ width: 50 }} /></span></Field>
+                <Field label={`Search ± (${unit})`}><input type="number" min={1} value={tp.search} onChange={(e) => setTp({ ...tp, search: +e.target.value })} style={{ width: 55 }} data-testid="hz-search" /></Field>
+                <Field label={`Correlation ± (${unit})`}><input type="number" min={2} value={tp.corr} onChange={(e) => setTp({ ...tp, corr: +e.target.value })} style={{ width: 55 }} /></Field>
+                <Field label="Min. similarity"><input type="number" min={0.05} max={1} step={0.05} value={tp.minc} onChange={(e) => setTp({ ...tp, minc: +e.target.value })} style={{ width: 55 }} data-testid="hz-minc" /></Field>
+                <Field label="Max. amplitude ratio"><input type="number" min={1} value={tp.amp} onChange={(e) => setTp({ ...tp, amp: e.target.value })} style={{ width: 55 }} /></Field>
+              </div>
+              <p className="muted" style={{ maxWidth: 520 }}>Best-first tracking: on each next trace, the event within ± search whose waveform best matches (normalised cross-correlation over ± correlation) is kept if the similarity and amplitude ratio are within the limits. It stops at faults, pinch-outs and noise — add a seed on the other side.</p>
+            </details>
+            <button className="btn" disabled={hbusy || !hz.n_picks} onClick={() => hzCall(() => api.editHorizon(hz.id, { base_version: hz.version, ops: [{ op: 'clear_auto' }] }))} data-testid="hz-clear-auto">Clear auto</button>
+            <button className="btn" disabled={!hz.n_picks} onClick={exportHz} title="Point layer with the two-way time at each picked CDP" data-testid="hz-export">Export as points</button>
+            <button className="btn" disabled={!hz.n_picks} onClick={() => downloadUrl(api.horizonCsvUrl(hz.id))}><Download size={13} /> CSV</button>
+            <button className="icon-btn" title="Delete horizon" onClick={async () => {
+              if (!window.confirm(`Delete horizon ${hz.name}?`)) return;
+              try { await api.deleteHorizon(hz.id); setPending([]); await loadHz(''); } catch (e) { st.toast('error', (e as Error).message); }
+            }}><Trash2 size={14} /></button>
+            <span className="muted" data-testid="hz-status">{(() => { const c = coverage(hz.picks.trace, n); return `${c.picked}/${n} traces · ${hz.n_seeds} seeds · ${hz.n_manual} manual${c.gaps.length ? ` · ${c.gaps.length} gap${c.gaps.length > 1 ? 's' : ''}` : ''} · v${hz.version}`; })()}</span>
+          </>}
+        </div>
+      )}
       <div className="composer-body" style={{ display: 'block', overflow: 'auto', padding: 12 }}>
         {err && <div className="box warn-text" data-testid="seis-error">{err}</div>}
         {tab === 'section' && (img ? section() : <Loader2 className="spin" />)}

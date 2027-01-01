@@ -5,7 +5,13 @@ give the details, the validation and the limits. Versions follow [Semantic Versi
 while the version is 0.x, minor versions may add features and patch versions fix defects. This file is generated
 by `python scripts/docs.py changelog` from `docs/releases/`.
 
-## [0.59.0](docs/releases/v0.59.0.md)
+## [0.60.0](docs/releases/v0.60.0.md)
+
+TerraForge GIS **0.60.0** adds horizon picking on 2-D seismic lines: seeds, manual picks and automatic tracking, with horizons stored as interpretations and exported as two-way-time points.
+
+- Seismic horizon picking
+
+## [0.59.0](docs/releases/v0.59.0.md) — 2026-12-31
 
 TerraForge GIS **0.59.0** processes raw multichannel gamma-ray spectra into potassium, uranium and thorium concentrations, following the IAEA guidelines (IAEA-TECDOC-1363, chapter 5).
 

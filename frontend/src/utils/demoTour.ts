@@ -143,6 +143,10 @@ export function buildTour(datasets: Dataset[], layers: LayerNode[], sections: Se
     'A post-stack SEG-Y line along A–A′, band-pass filtered with AGC. The reflectors are offset across the fault.',
     ['d:Seismic line A–A′ — 8–60 Hz, AGC 250 ms (synthetic)'],
     () => ({ panel: 'seismic', dialog: { kind: 'seis-view', payload: { id: ds('Seismic line A–A′ — 8–60 Hz, AGC 250 ms (synthetic)')!.id } } }));
+  add('horizons', 'Seismic horizons',
+    'Four reflectors picked on the stored line: a seed on each side of the fault (◆), then best-first tracking on band-passed traces follows each event and stops at the 60 ms throw. The weaker R2 needed more seeds; R4 is too noisy to track. Horizons are interpretations, kept apart from the traces; R3 is also exported as points with its two-way time.',
+    ['d:Seismic line A–A′ (synthetic)'],
+    () => ({ panel: 'seismic', dialog: { kind: 'seis-view', payload: { id: ds('Seismic line A–A′ (synthetic)')!.id } } }));
   add('em', 'Electromagnetics',
     'Ground FDEM converted to apparent conductivity and gridded, and central-loop TDEM soundings converted to apparent resistivity (open a sounding to see its decay curve).',
     ['l:FDEM σa HCP 1600 Hz 20 m', 'd:TDEM ρa — half-space (synthetic)', 'd:FDEM ground survey (synthetic)'],

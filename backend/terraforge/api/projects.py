@@ -16,7 +16,7 @@ from .. import __version__
 from ..auth import ROLE_RANK, add_owner, principal_of, project_role, visible_project_filter
 from ..config import get_settings
 from ..db import get_db
-from ..models import Dataset, Project, ProjectMember, Section, utcnow
+from ..models import Dataset, Project, ProjectMember, SeismicHorizon, Section, utcnow
 from ..schemas import (
     PROJECT_STATE_SCHEMA_VERSION,
     ProjectCreate,
@@ -233,6 +233,8 @@ def export_project_file(project: Project = Depends(get_project)):
         ],
         # Sections are project objects (line, settings, interpretation) — small, embedded.
         "sections": [_section_doc(s) for s in project_sections(project)],
+        # Seismic horizons are interpretations tied to a seismic dataset (by id) — small, embedded.
+        "seismic_horizons": [_horizon_doc(h) for h in project_horizons(project)],
     }
     safe = "".join(c if c.isalnum() or c in "-_" else "_" for c in project.name)
     return Response(
@@ -281,15 +283,26 @@ async def import_project_file(request: Request, file: UploadFile = File(...), db
         add_owner(db, target.id)
         db.commit()
     db.refresh(target)
+    known = {str(d.id) for d in target.datasets}
+    skipped_horizons = []
     if existing is None:
         for sd in doc.get("sections", []):
             _section_from_doc(db, target.id, sd)
         db.commit()
-    known = {str(d.id) for d in target.datasets}
+    if existing is not None:
+        # Re-opened project: restore horizons of its seismic lines that are missing from the database (never overwrite)
+        have = {(str(h.dataset_id), h.name) for h in project_horizons(target)}
+        for hd in doc.get("seismic_horizons", []):
+            if hd.get("dataset_id") in known and (hd["dataset_id"], hd["name"]) not in have:
+                _horizon_from_doc(db, target.id, hd["dataset_id"], hd)
+        db.commit()
+    else:
+        skipped_horizons = [{"name": hd.get("name"), "dataset_id": hd.get("dataset_id")} for hd in doc.get("seismic_horizons", [])]
     missing = [d for d in doc.get("datasets", []) if d["id"] not in known]
     return project_out(target) | {
         "missing_datasets": missing,
         "note": "Datasets are referenced, not embedded. Missing datasets must be re-imported." if missing else None,
+        "seismic_horizons_not_restored": skipped_horizons,
     }
 
 
@@ -344,6 +357,10 @@ def duplicate_project(project: Project = Depends(get_project), db: Session = Dep
     for s in project_sections(project):
         sd = json.loads(_remap_json(json.dumps(_section_doc(s)), idmap))
         _section_from_doc(db, new.id, sd)
+    db.flush()
+    for h in project_horizons(project):
+        if str(h.dataset_id) in idmap:
+            _horizon_from_doc(db, new.id, idmap[str(h.dataset_id)], _horizon_doc(h))
     state_json = json.dumps(project.state or {})
     for old, newid in idmap.items():
         state_json = state_json.replace(old, newid)
@@ -379,6 +396,35 @@ def _copy_boreholes(db: Session, old_id, new_id) -> None:
 def project_sections(project: Project) -> list[Section]:
     db = Session.object_session(project)
     return list(db.scalars(select(Section).where(Section.project_id == project.id).order_by(Section.created_at)).all())
+
+
+def project_horizons(project: Project) -> list[SeismicHorizon]:
+    db = Session.object_session(project)
+    return list(db.scalars(select(SeismicHorizon).where(SeismicHorizon.project_id == project.id).order_by(SeismicHorizon.name)).all())
+
+
+def _horizon_doc(h: SeismicHorizon) -> dict:
+    return {"id": str(h.id), "dataset_id": str(h.dataset_id), "name": h.name, "colour": h.colour, "event": h.event, "picks": h.picks or {},
+            "settings": h.settings or {}, "notes": h.notes, "version": h.version, "created_by": h.created_by}
+
+
+def _horizon_from_doc(db: Session, project_id, dataset_id: str, hd: dict) -> SeismicHorizon:
+    import re
+
+    from ..geophysics.horizons import EVENTS
+
+    picks = hd.get("picks") or {}
+    keys = ("trace", "t_ms", "kind", "corr")
+    if not all(isinstance(picks.get(k, []), list) for k in keys) or len({len(picks.get(k, [])) for k in keys}) > 1:
+        raise HTTPException(422, f"Horizon '{hd.get('name')}': malformed picks")
+    colour = hd.get("colour", "")
+    h = SeismicHorizon(id=uuid.uuid4(), project_id=project_id, dataset_id=uuid.UUID(dataset_id), name=str(hd["name"])[:255],
+                       colour=colour if re.fullmatch(r"#[0-9a-fA-F]{6}", str(colour)) else "#e8590c",
+                       event=hd.get("event") if hd.get("event") in EVENTS else "peak",
+                       picks={k: picks.get(k, []) for k in keys},
+                       settings=hd.get("settings") or {}, notes=hd.get("notes", ""), version=int(hd.get("version", 1)), created_by=hd.get("created_by"))
+    db.add(h)
+    return h
 
 
 def _section_doc(s: Section) -> dict:

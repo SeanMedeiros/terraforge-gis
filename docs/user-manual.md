@@ -44,7 +44,7 @@
   - **Demo project**: build it (the first time) or open it. The demo is built from **synthetic** sample data by the
     server, running every import and processing step for real, so it takes about 10–15 minutes; a progress bar shows the
     current stage. **Rebuild** deletes the existing demo project and builds it again.
-- **Demo tour** (opens with the demo project; **Help ▸ Demo tour** reopens it): 26 steps, each with a short
+- **Demo tour** (opens with the demo project; **Help ▸ Demo tour** reopens it): 27 steps, each with a short
   explanation and a **Show me** button that turns on the right layers, zooms to them and opens the right panel or
   viewer: the geological map, stereonet, drillholes, variography, declustering, indicator kriging, co-kriging,
   cross-section, fence diagram, 3-D model, magnetics, kriging of the magnetic grid, levelling, gravity,
@@ -609,6 +609,24 @@ See [scientific/radiometrics.md](scientific/radiometrics.md).
    - the *Headers* tab shows the textual header, format and scalars;
    - export the section as SVG.
 4. To keep a processed version, use *Band-pass / AGC → new SEG-Y*. A new line is written (headers copied, float samples) and recorded in the processing history; the original is untouched. *SEG-Y* downloads the file.
+
+**Horizons** (*Section* tab, *Horizon* bar):
+1. **New**: name, event (peak, trough or a zero crossing) and colour.
+2. **Seeds**: click near the event on a few traces — at least one on each side of every fault. Seeds snap to the nearest
+   event of that type.
+3. **Track**. The horizon grows from the seeds across the line and stops where the event can no longer be followed (fault,
+   pinch-out, noise). The status shows the picked traces and the gaps; the notes list where tracking stopped.
+4. Fix it:
+   - **Manual** picks a single trace;
+   - **Erase** removes a range: click its first and last trace;
+   - **Retrack** tracks again from the seeds and manual picks;
+   - *Tracking settings* change the band-pass, search and correlation windows, minimum similarity and maximum
+     amplitude ratio.
+5. **Export as points** writes a point layer with the two-way time at each picked CDP, marked *interpreted*; **CSV**
+   downloads the picks.
+
+Horizons are saved with the project (and its project file), each change increases their version, and the traces are
+never changed.
 
 See [scientific/seismic.md](scientific/seismic.md).
 

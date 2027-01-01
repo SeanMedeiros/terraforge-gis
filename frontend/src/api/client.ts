@@ -49,6 +49,12 @@ const q = (o: Record<string, string | number | boolean | undefined | null>) => {
   return s ? `?${s}` : '';
 };
 
+export interface Horizon {
+  id: string; dataset_id: string; name: string; colour: string; event: 'peak' | 'trough' | 'zero_pos' | 'zero_neg'; notes: string; version: number;
+  picks: { trace: number[]; t_ms: number[]; kind: ('seed' | 'manual' | 'auto')[]; corr: (number | null)[] };
+  settings: Record<string, unknown>; n_picks: number; n_seeds: number; n_manual: number;
+}
+
 export const api = {
   authStatus: () => req<AuthStatus>('GET', '/api/auth/status'),
   login: (email: string, password: string) => req<{ user: AuthUser }>('POST', '/api/auth/login', { email, password }),
@@ -241,6 +247,13 @@ export const api = {
   seismicSpectrum: (datasetId: string, p: Record<string, string | number | null | undefined>) => req<{ frequency_hz: number[]; amplitude_db: number[] }>('GET', `/api/datasets/${datasetId}/seismic/spectrum${q(p)}`),
   seismicImageUrl: (datasetId: string, p: Record<string, string | number | null | undefined>) => `/api/datasets/${datasetId}/seismic/image.png${q(p)}`,
   seismicSegyUrl: (datasetId: string) => `/api/datasets/${datasetId}/seismic/download.sgy`,
+  horizons: (datasetId: string) => req<Horizon[]>('GET', `/api/datasets/${datasetId}/seismic/horizons`),
+  createHorizon: (datasetId: string, body: { name: string; event: string; colour: string; notes?: string }) => req<Horizon>('POST', `/api/datasets/${datasetId}/seismic/horizons`, body),
+  patchHorizon: (id: string, body: { base_version: number; name?: string; colour?: string; notes?: string }) => req<Horizon>('PATCH', `/api/seismic/horizons/${id}`, body),
+  deleteHorizon: (id: string) => req<void>('DELETE', `/api/seismic/horizons/${id}`),
+  trackHorizon: (id: string, body: Record<string, unknown>) => req<Horizon & { notes: string[] }>('POST', `/api/seismic/horizons/${id}/track`, body),
+  editHorizon: (id: string, body: { base_version: number; ops: Record<string, unknown>[] }) => req<Horizon & { notes: string[] }>('POST', `/api/seismic/horizons/${id}/edit`, body),
+  horizonCsvUrl: (id: string) => `/api/seismic/horizons/${id}/picks.csv`,
   ertModelCsvUrl: (datasetId: string) => `/api/datasets/${datasetId}/ert/model.csv`,
   ert3dModel: (datasetId: string) => req<Record<string, any>>('GET', `/api/datasets/${datasetId}/ert3d/model`),
   ert3dVtiUrl: (datasetId: string) => `/api/datasets/${datasetId}/ert3d/model.vti`,

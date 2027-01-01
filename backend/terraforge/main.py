@@ -22,6 +22,7 @@ from .api import (
     demo,
     em,
     gamma,
+    horizons,
     ert,
     features,
     geology,
@@ -93,7 +94,7 @@ def create_app() -> FastAPI:
     app.middleware("http")(auth_middleware)
     app.middleware("http")(security_headers)
     app.middleware("http")(desktop_guard)  # added last = outermost: checked before anything else
-    for r in (auth_api.router, projects.router, datasets.router, features.router, tiles.router, crs.router, processing.router, geology.router, cartography.router, boreholes.router, sections.router, geophysics.router, ert.router, seismic.router, em.router, gamma.router, geomodel.router, pointcloud.router, variography.router, coregionalisation.router, blockmodel.router, ogc_api.router, demo.router):
+    for r in (auth_api.router, projects.router, datasets.router, features.router, tiles.router, crs.router, processing.router, geology.router, cartography.router, boreholes.router, sections.router, geophysics.router, ert.router, seismic.router, em.router, gamma.router, horizons.router, geomodel.router, pointcloud.router, variography.router, coregionalisation.router, blockmodel.router, ogc_api.router, demo.router):
         app.include_router(r)
 
     @app.get("/api/system/health")

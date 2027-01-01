@@ -232,7 +232,8 @@ Last update: 2026-12-16 (session 65: release 0.40.0; Bingham statistics).
 | Zero-phase Butterworth band-pass, RMS AGC, clip, amplitude spectrum | ✅ | 3 Hz swell removed; 1/t equalised |
 | Section viewer (display filters, CDP/distance/time axes, spectrum, headers, SVG) | ☑️ | E2E |
 | `seismic.filter` → new SEG-Y with copied headers and processing history | ✅ | round trip tested |
-| Horizon picking, 3-D volumes, time–depth conversion, well ties | ⬜ | |
+| Horizon picking on 2-D lines: peak/trough/zero-crossing events with sub-sample refinement; seeds, manual picks, range erase; best-first tracking by similarity (normalised cross-correlation) and amplitude ratio on band-passed traces; versioned horizons stored apart from the traces (`seismic_horizons`), in project files and duplicates; overlay in the section viewer; CSV and `seismic.horizon_export` (interpreted TWT points); demo (4 horizons) and tour step | ✅ | sample line against the true reflector times: R1/R3/R5 whole line from 2 seeds, RMS 0.8–1.0 ms, max 5.1 ms; R2 with 5 seeds; no cycle skip or fault crossing; weakest reflector stops; API, project file, E2E |
+| 3-D volumes, time–depth conversion, well ties, horizon ties between intersecting lines, fault interpretation | ⬜ | |
 | EM registration: FDEM channels (f, HCP/VCP, separation, I/Q, units, quadrature sign), TDEM gates (times, normalised units, loop, ramp), height, system-description JSON | ✅ | refusals tested |
 | HCP half-space response: Key (2009) Hankel filter and W&H closed form (series at small γr) | ✅ | agree to 1e-8 |
 | FDEM σa: exact half-space (rising branch, sensor height) and McNeill LIN with induction number | ✅ | synthetic σ recovered (median 1.000); LIN bias −(16/15)B verified |

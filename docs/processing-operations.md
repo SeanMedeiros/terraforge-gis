@@ -3,7 +3,7 @@
 <!-- docs-header -->
 [Documentation](README.md) › Reference
 
-> All 56 operations of the processing toolbox, with their inputs, parameters, outputs, references and limitations. Generated from the processing registry by `python scripts/docs.py operations`; a test keeps it in step with the code.
+> All 57 operations of the processing toolbox, with their inputs, parameters, outputs, references and limitations. Generated from the processing registry by `python scripts/docs.py operations`; a test keeps it in step with the code.
 <!-- /docs-header -->
 
 <!-- toc -->
@@ -1292,6 +1292,31 @@ Limitations:
 
 - AGC destroys relative amplitudes: do not use AGC'd data for amplitude analysis.
 - Output samples are IEEE float32 (format 5) whatever the input format.
+
+### Seismic horizon → points (two-way time)
+
+`seismic.horizon_export` · version 1.0 · output: vector
+
+Writes the picks of an interpreted horizon as a point layer: one point per picked trace at the CDP position, with TWT_MS (two-way time), trace, CDP, distance along the line, pick kind (seed, manual, auto) and tracking similarity. The layer is marked as interpreted and records the horizon version it was made from.
+
+Method and validation: [seismic](scientific/seismic.md)
+
+| Input | Kind | Required | Description |
+|---|---|---|---|
+| `line` | seismic | yes | 2-D seismic line with the horizon |
+
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `horizon` | string | *required* | Name of the horizon on the line |
+
+References:
+
+- Dorn, G.A. (1998). Modern 3-D seismic interpretation. The Leading Edge 17(9), 1262–1272. doi:10.1190/1.1438121
+
+Limitations:
+
+- Times stay in two-way time (ms): no depth conversion.
+- Points sit at the CDP positions of the line; picks are interpretations, not measurements.
 
 ## Geostatistics
 

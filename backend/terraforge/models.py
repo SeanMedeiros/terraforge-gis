@@ -283,6 +283,32 @@ class Section(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
 
+class SeismicHorizon(Base):
+    """An interpreted horizon on a 2-D seismic line: two-way time per trace on one event of the wavelet.
+
+    ``picks`` = {"trace": [...], "t_ms": [...], "kind": ["seed" | "manual" | "auto", ...], "corr": [... or null]}, sorted
+    by trace (trace = 0-based position in the SEG-Y file). Interpretation, kept apart from the observed traces, which
+    are never changed. ``version`` increases on every change.
+    """
+
+    __tablename__ = "seismic_horizons"
+    __table_args__ = (UniqueConstraint("dataset_id", "name", name="uq_seismic_horizon_name"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=new_uuid)
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    dataset_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("datasets.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(255))
+    colour: Mapped[str] = mapped_column(String(16))
+    event: Mapped[str] = mapped_column(String(16))
+    picks: Mapped[dict] = mapped_column(JSONB)
+    settings: Mapped[dict] = mapped_column(JSONB, default=dict)  # last tracking parameters
+    notes: Mapped[str] = mapped_column(Text, default="")
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    created_by: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
 class VariogramModel(Base):
     """A saved variogram model. Saving under an existing name adds a new version; versions are never overwritten."""
 

@@ -291,6 +291,8 @@ EPSG search (from the PROJ database), a coordinate transformation tool that show
 - Trace positions from CDP or source headers (coordinate scalar applied and reported) or manual georeferencing; the CRS must be stated.
 - Section viewer with display-only zero-phase band-pass, RMS AGC, clip and colour maps; amplitude spectrum; headers.
 - Filtered copies written as new SEG-Y files with processing history.
+- Horizon picking: seeds, manual picks and seeded best-first auto-tracking on peaks, troughs or zero crossings; horizons
+  stored as versioned interpretations, drawn on the section, exported as two-way-time points or CSV.
 
 *See:* [Seismic (2-D post-stack lines, SEG-Y)](scientific/seismic.md)
 
